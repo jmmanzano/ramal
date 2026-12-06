@@ -231,65 +231,61 @@ impl RepoTab {
         let left = ed.unresolved();
 
         // Header.
-        egui::Frame::new()
-            .fill(t.chrome)
-            .inner_margin(egui::Margin::symmetric(10, 6))
-            .stroke(Stroke::new(1.0, t.separator))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    icons::inline(ui, "git-merge", 16.0, t.danger);
-                    ui.label(RichText::new(&ed.path).font(theme::medium(13.0)));
-                    super::widgets::chip(
+        super::widgets::pane_header_frame(t).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                icons::inline(ui, "git-merge", 16.0, t.danger);
+                ui.label(RichText::new(&ed.path).font(theme::medium(13.0)));
+                super::widgets::chip(
+                    ui,
+                    &format!(
+                        "{} of {total} resolved",
+                        total.saturating_sub(left).min(total)
+                    ),
+                    if left == 0 { t.success } else { t.warning },
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if icons::small_button(ui, "x", "Close (Esc)").clicked() {
+                        acts.push(Action::CloseDiff);
+                    }
+                    if super::widgets::primary_button(
                         ui,
-                        &format!(
-                            "{} of {total} resolved",
-                            total.saturating_sub(left).min(total)
-                        ),
-                        if left == 0 { t.success } else { t.warning },
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icons::small_button(ui, "x", "Close (Esc)").clicked() {
-                            acts.push(Action::CloseDiff);
-                        }
-                        if super::widgets::primary_button(
-                            ui,
-                            "Save and mark resolved",
-                            idle && left == 0,
-                            0.0,
-                        )
-                        .on_disabled_hover_text("Resolve every conflict first")
-                        .clicked()
+                        "Save and mark resolved",
+                        idle && left == 0,
+                        0.0,
+                    )
+                    .on_disabled_hover_text(crate::i18n::tr("Resolve every conflict first"))
+                    .clicked()
+                    {
+                        acts.push(Action::SaveConflict);
+                    }
+                    // Whole file: git's own sides (swapped during a rebase).
+                    let (mine, theirs) = if ed.rebase {
+                        ("--theirs", "--ours")
+                    } else {
+                        ("--ours", "--theirs")
+                    };
+                    for (label, side, tip) in [
+                        ("Use theirs", theirs, "Take their version of the whole file"),
+                        ("Use mine", mine, "Keep your version of the whole file"),
+                    ] {
+                        if ui
+                            .add_enabled(idle, egui::Button::new(crate::i18n::tr(label)))
+                            .on_hover_text(crate::i18n::tr(tip))
+                            .clicked()
                         {
-                            acts.push(Action::SaveConflict);
+                            acts.push(Action::Ops {
+                                label: format!("{label} for {}", ed.path),
+                                ops: ops(&[
+                                    &["checkout", side, "--", &ed.path],
+                                    &["add", "--", &ed.path],
+                                ]),
+                                refresh: Refresh::Status,
+                            });
                         }
-                        // Whole file: git's own sides (swapped during a rebase).
-                        let (mine, theirs) = if ed.rebase {
-                            ("--theirs", "--ours")
-                        } else {
-                            ("--ours", "--theirs")
-                        };
-                        for (label, side, tip) in [
-                            ("Use theirs", theirs, "Take their version of the whole file"),
-                            ("Use mine", mine, "Keep your version of the whole file"),
-                        ] {
-                            if ui
-                                .add_enabled(idle, egui::Button::new(label))
-                                .on_hover_text(tip)
-                                .clicked()
-                            {
-                                acts.push(Action::Ops {
-                                    label: format!("{label} for {}", ed.path),
-                                    ops: ops(&[
-                                        &["checkout", side, "--", &ed.path],
-                                        &["add", "--", &ed.path],
-                                    ]),
-                                    refresh: Refresh::Status,
-                                });
-                            }
-                        }
-                    });
+                    }
                 });
             });
+        });
 
         // Bottom: the result.
         egui::Panel::bottom("conflict_result")
@@ -304,13 +300,20 @@ impl RepoTab {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new("RESULT")
+                        RichText::new(crate::i18n::tr("RESULT"))
                             .font(theme::semibold(10.5))
                             .color(t.text_faint),
                     );
                     if ed.manual {
-                        ui.label(RichText::new("edited by hand").color(t.warning).small());
-                        if ui.small_button("Back to choices").clicked() {
+                        ui.label(
+                            RichText::new(crate::i18n::tr("edited by hand"))
+                                .color(t.warning)
+                                .small(),
+                        );
+                        if ui
+                            .small_button(crate::i18n::tr("Back to choices"))
+                            .clicked()
+                        {
                             ed.manual = false;
                             ed.result = render(
                                 &ed.segments,
@@ -366,9 +369,9 @@ impl RepoTab {
                                 ] {
                                     let on = chosen == Some(choice);
                                     let text = if on {
-                                        RichText::new(label).color(t.accent_text)
+                                        RichText::new(crate::i18n::tr(label)).color(t.accent_text)
                                     } else {
-                                        RichText::new(label)
+                                        RichText::new(crate::i18n::tr(label))
                                     };
                                     let b = egui::Button::new(text).fill(if on {
                                         t.accent

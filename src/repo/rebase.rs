@@ -121,9 +121,9 @@ impl RebaseEditor {
 
     /// Writes the todo list and the new messages to a fresh temporary folder and returns the
     /// git command that runs the rebase with them.
-    pub fn command(&self) -> Result<Vec<String>, String> {
+    pub fn command(&self, repo: &Path) -> Result<Vec<String>, String> {
         let dir = std::env::temp_dir().join(format!(
-            "gitcraft-rebase-{}-{}",
+            "ramal-rebase-{}-{}",
             std::process::id(),
             crate::git::now()
         ));
@@ -137,18 +137,24 @@ impl RebaseEditor {
         let mut files = Vec::new();
         for (i, e) in self.entries.iter().enumerate() {
             files.push(if self.changed(e) {
-                Some(write(&format!("message-{i}.txt"), &e.message)?)
+                let path = write(&format!("message-{i}.txt"), &e.message)?;
+                Some(crate::git::process_path_for_repo(repo, &path)?)
             } else {
                 None
             });
         }
         let todo = todo(&self.entries, |i| {
-            files.get(i).cloned().flatten().map(|p| sh_path(&p))
+            files
+                .get(i)
+                .cloned()
+                .flatten()
+                .map(|p| sh_path(Path::new(&p)))
         });
         let todo_file = write("todo.txt", &todo)?;
+        let todo_file = crate::git::process_path_for_repo(repo, &todo_file)?;
         Ok(vec![
             "-c".to_owned(),
-            format!("sequence.editor=cp {}", sh_path(&todo_file)),
+            format!("sequence.editor=cp {}", sh_path(Path::new(&todo_file))),
             "rebase".to_owned(),
             "-i".to_owned(),
             "--autostash".to_owned(),
@@ -201,27 +207,23 @@ impl RepoTab {
             return;
         };
 
-        egui::Frame::new()
-            .fill(t.chrome)
-            .inner_margin(egui::Margin::symmetric(10, 6))
-            .stroke(Stroke::new(1.0, t.separator))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    icons::inline(ui, "git-merge", 16.0, t.icon);
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "Interactive rebase · {branch} onto {}",
-                            editor.onto_label
-                        ))
-                        .font(theme::medium(13.0)),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icons::small_button(ui, "x", "Cancel (Esc)").clicked() {
-                            acts.push(Action::CloseRebase);
-                        }
-                    });
+        widgets::pane_header_frame(t).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                icons::inline(ui, "git-merge", 16.0, t.icon);
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Interactive rebase · {branch} onto {}",
+                        editor.onto_label
+                    ))
+                    .font(theme::medium(13.0)),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if icons::small_button(ui, "x", "Cancel (Esc)").clicked() {
+                        acts.push(Action::CloseRebase);
+                    }
                 });
             });
+        });
 
         let problem = editor.problem();
         egui::Panel::bottom("rebase_footer")
@@ -259,7 +261,7 @@ impl RepoTab {
                         {
                             acts.push(Action::RunRebase);
                         }
-                        if ui.button("Cancel").clicked() {
+                        if ui.button(crate::i18n::tr("Cancel")).clicked() {
                             acts.push(Action::CloseRebase);
                         }
                     });
@@ -301,7 +303,7 @@ impl RepoTab {
                                 .show_ui(ui, |ui| {
                                     for step in Step::ALL {
                                         ui.selectable_value(&mut e.step, step, step.label())
-                                            .on_hover_text(step.explain());
+                                            .on_hover_text(crate::i18n::tr(step.explain()));
                                     }
                                 });
                             let dim = e.step == Step::Drop;

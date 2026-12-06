@@ -105,7 +105,7 @@ pub fn menu(ui: &mut Ui, look: &TabLook) -> Option<TabLook> {
     let mut picked = None;
     let heading = |ui: &mut Ui, text: &str| {
         ui.label(
-            RichText::new(text)
+            RichText::new(crate::i18n::tr(text))
                 .font(theme::semibold(10.5))
                 .color(t.text_faint),
         );
@@ -139,7 +139,7 @@ pub fn menu(ui: &mut Ui, look: &TabLook) -> Option<TabLook> {
                             15.0,
                             tint,
                         );
-                        if resp.on_hover_text(what).clicked() {
+                        if resp.on_hover_text(crate::i18n::tr(what)).clicked() {
                             picked = Some(TabLook {
                                 icon: (name != ICONS[0].0).then(|| name.to_owned()),
                                 ..look.clone()
@@ -164,7 +164,7 @@ pub fn menu(ui: &mut Ui, look: &TabLook) -> Option<TabLook> {
                             .circle_stroke(c, 10.0, Stroke::new(1.5, t.text_faint));
                     }
                     ui.painter().circle_filled(c, 7.0, color.color(&t));
-                    if resp.on_hover_text(color.label()).clicked() {
+                    if resp.on_hover_text(crate::i18n::tr(color.label())).clicked() {
                         picked = Some(TabLook {
                             color,
                             ..look.clone()
@@ -176,7 +176,10 @@ pub fn menu(ui: &mut Ui, look: &TabLook) -> Option<TabLook> {
 
     if *look != TabLook::default() {
         ui.separator();
-        if ui.button("Reset to the default look").clicked() {
+        if ui
+            .button(crate::i18n::tr("Reset to the default look"))
+            .clicked()
+        {
             picked = Some(TabLook::default());
         }
     }

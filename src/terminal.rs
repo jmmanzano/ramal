@@ -36,6 +36,20 @@ impl ShellSpec {
     }
 }
 
+/// Extract the distribution and Linux directory from either form of WSL UNC path.
+#[cfg(any(windows, test))]
+fn wsl_directory(path: &Path) -> Option<(String, String)> {
+    let distribution = crate::git::wsl_distribution(path)?;
+    let normalized = crate::git::windows_slash_path(path);
+    let mut parts = normalized.trim_start_matches('/').splitn(3, '/');
+    parts.next()?;
+    parts.next()?;
+    Some((
+        distribution,
+        format!("/{}", parts.next().unwrap_or_default()),
+    ))
+}
+
 /// The shells installed on this machine, the platform default first.
 pub fn available_shells() -> Vec<ShellSpec> {
     let mut list = Vec::new();
@@ -132,7 +146,28 @@ impl Terminal {
             .map_err(|e| format!("could not open a terminal: {e}"))?;
         let program = shell.program.clone();
         let mut cmd = CommandBuilder::new(&program);
+        #[cfg(windows)]
+        let wsl_cwd = if shell.args.is_empty()
+            && Path::new(&program)
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("wsl.exe"))
+        {
+            wsl_directory(cwd)
+        } else {
+            None
+        };
+        #[cfg(windows)]
+        if let Some((distribution, directory)) = &wsl_cwd {
+            cmd.args(["--distribution", distribution, "--cd", directory]);
+        }
         cmd.args(&shell.args);
+        #[cfg(windows)]
+        if wsl_cwd.is_some() {
+            cmd.cwd(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()));
+        } else {
+            cmd.cwd(cwd);
+        }
+        #[cfg(not(windows))]
         cmd.cwd(cwd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
@@ -332,11 +367,8 @@ impl Terminal {
                     }
                     // egui turns Ctrl+C / Ctrl+X into clipboard events: copy a selection,
                     // otherwise the shell gets them.
-                    Event::Copy => {
-                        if !self.copy_selection(ui.ctx()) {
-                            self.send(b"\x03");
-                        }
-                    }
+                    Event::Copy if !self.copy_selection(ui.ctx()) => self.send(b"\x03"),
+                    Event::Copy => {}
                     Event::Cut => self.send(b"\x18"),
                     Event::Key {
                         key,
@@ -667,6 +699,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn wsl_directory_handles_unc_paths() {
+        for path in [
+            r"\\wsl.localhost\Ubuntu\home\josemi\mi repo",
+            r"\\?\UNC\wsl.localhost\Ubuntu\home\josemi\mi repo",
+            r"\\wsl$\Ubuntu\home\josemi\mi repo",
+        ] {
+            assert_eq!(
+                wsl_directory(Path::new(path)),
+                Some(("Ubuntu".into(), "/home/josemi/mi repo".into()))
+            );
+        }
+        assert_eq!(
+            wsl_directory(Path::new(r"\\wsl.localhost\Ubuntu")),
+            Some(("Ubuntu".into(), "/".into()))
+        );
+        assert_eq!(wsl_directory(Path::new(r"C:\repo")), None);
+    }
+
+    #[test]
     fn keys_to_bytes() {
         assert_eq!(
             key_bytes(Key::Enter, Modifiers::NONE, false),
@@ -699,5 +750,83 @@ mod tests {
             p.color(vt100::Color::Idx(255)),
             Some(Color32::from_gray(238))
         );
+    }
+
+    #[test]
+    #[ignore = "requires ssh-keygen and a working pseudo-terminal"]
+    fn keygen_accepts_passphrase_without_echoing_it() -> Result<(), Box<dyn std::error::Error>> {
+        use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let dir = std::env::temp_dir().join(format!("ramal-keygen-test-{unique}"));
+        std::fs::create_dir(&dir)?;
+        let key = dir.join("id_test");
+        #[allow(unused_mut)]
+        let mut shell = ShellSpec {
+            label: "ssh-keygen".into(),
+            program: "ssh-keygen".into(),
+            args: vec![
+                "-t".into(),
+                "ed25519".into(),
+                "-f".into(),
+                key.to_string_lossy().into_owned(),
+                "-C".into(),
+                "ramal-test".into(),
+            ],
+        };
+        #[cfg(windows)]
+        if let Ok(distribution) = std::env::var("RAMAL_TEST_WSL_DISTRO") {
+            let output = std::process::Command::new("wsl.exe")
+                .args(["--distribution", &distribution, "--exec", "wslpath", "-u"])
+                .arg(&key)
+                .output()?;
+            if !output.status.success() {
+                return Err("wslpath failed".into());
+            }
+            let path = String::from_utf8(output.stdout)?.trim().to_owned();
+            shell.program = "wsl.exe".into();
+            shell.args = vec![
+                "--distribution".into(),
+                distribution,
+                "--exec".into(),
+                "ssh-keygen".into(),
+                "-t".into(),
+                "ed25519".into(),
+                "-f".into(),
+                path,
+                "-C".into(),
+                "ramal-test".into(),
+            ];
+        }
+        let mut term = Terminal::spawn(&dir, &shell, &egui::Context::default())?;
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut phase = 0;
+        let mut echoed = false;
+        while Instant::now() < deadline {
+            let screen = lock(&term.parser).screen().contents();
+            echoed |= screen.contains("ramal-test-passphrase");
+            if phase == 0 && screen.contains("Enter passphrase") {
+                term.send(b"ramal-test-passphrase\r");
+                phase = 1;
+            } else if phase == 1 && screen.contains("Enter same passphrase again") {
+                term.send(b"ramal-test-passphrase\r");
+                phase = 2;
+            }
+            if term.has_exited() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let created = key.is_file() && key.with_extension("pub").is_file();
+        drop(term);
+        let _ = std::fs::remove_file(&key);
+        let _ = std::fs::remove_file(key.with_extension("pub"));
+        let _ = std::fs::remove_dir(&dir);
+        assert_eq!(
+            phase, 2,
+            "ssh-keygen did not complete its passphrase prompts"
+        );
+        assert!(created, "ssh-keygen did not create its key pair");
+        assert!(!echoed, "the terminal echoed the passphrase");
+        Ok(())
     }
 }

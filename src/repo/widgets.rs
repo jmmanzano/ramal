@@ -7,6 +7,14 @@ use crate::theme::{self, Tokens};
 
 pub const ROW_H: f32 = 24.0;
 
+/// Shared frame for the header of a repository pane.
+pub fn pane_header_frame(t: Tokens) -> egui::Frame {
+    egui::Frame::new()
+        .fill(t.chrome)
+        .inner_margin(egui::Margin::symmetric(10, 6))
+        .stroke(egui::Stroke::new(1.0, t.separator))
+}
+
 pub fn toolbar_separator(ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     ui.add_space(4.0);
@@ -39,7 +47,7 @@ pub fn panel_header(ui: &mut Ui, title: &str, add_buttons: impl FnOnce(&mut Ui))
     let painter = ui.painter();
     painter.rect_filled(rect, 0.0, t.tab_strip);
     let font = theme::semibold(11.5);
-    let galley = painter.layout_no_wrap(title.to_owned(), font, t.text);
+    let galley = painter.layout_no_wrap(crate::i18n::tr(title).to_owned(), font, t.text);
     let tab = Rect::from_min_size(
         pos2(rect.left() + 4.0, rect.top() + 4.0),
         vec2(galley.size().x + 24.0, rect.height() - 4.0),
@@ -129,7 +137,7 @@ pub fn section_with_button(
     painter.text(
         pos2(rect.left() + 46.0, y),
         Align2::LEFT_CENTER,
-        title,
+        crate::i18n::tr(title),
         theme::semibold(11.5),
         t.text_dim,
     );
@@ -216,18 +224,28 @@ pub fn file_row_in(
     }
     let y = rect.center().y;
 
-    // Status letter in a small rounded square.
-    let color = status_color(&t, code);
-    let badge = Rect::from_center_size(pos2(rect.left() + 18.0 + shift, y), vec2(16.0, 16.0));
-    painter.rect_filled(badge, CornerRadius::same(3), color.gamma_multiply(0.22));
-    let letter = if code == '?' { 'A' } else { code };
-    painter.text(
-        badge.center(),
-        Align2::CENTER_CENTER,
-        letter.to_string(),
-        theme::semibold(10.5),
-        color,
-    );
+    if code == ' ' {
+        icons::paint(
+            ui,
+            Rect::from_center_size(pos2(rect.left() + 18.0 + shift, y), vec2(15.0, 15.0)),
+            "code",
+            13.0,
+            t.text_faint,
+        );
+    } else {
+        // Status letter in a small rounded square.
+        let color = status_color(&t, code);
+        let badge = Rect::from_center_size(pos2(rect.left() + 18.0 + shift, y), vec2(16.0, 16.0));
+        painter.rect_filled(badge, CornerRadius::same(3), color.gamma_multiply(0.22));
+        let letter = if code == '?' { 'A' } else { code };
+        painter.text(
+            badge.center(),
+            Align2::CENTER_CENTER,
+            letter.to_string(),
+            theme::semibold(10.5),
+            color,
+        );
+    }
 
     // Right edge first, so the name is clipped before it.
     let mut right = rect.right() - 8.0;
@@ -337,6 +355,7 @@ pub fn file_row_in(
 
 /// A primary (accent-filled) button.
 pub fn primary_button(ui: &mut Ui, text: &str, enabled: bool, width: f32) -> Response {
+    let text = crate::i18n::tr(text);
     let t = Tokens::get(ui.ctx());
     let fill = if enabled { t.accent } else { t.hover };
     let text_color = if enabled { t.accent_text } else { t.text_faint };
@@ -455,7 +474,7 @@ pub fn terminal_tabs(
             Rect::from_center_size(pos2(rect.right() - 11.0, rect.center().y), vec2(16.0, 16.0));
         let x = ui
             .interact(x_rect, resp.id.with("close"), Sense::click())
-            .on_hover_text("Close (ends the shell)");
+            .on_hover_text(crate::i18n::tr("Close (ends the shell)"));
         if x.hovered() {
             ui.painter().rect_filled(x_rect, t.radius_sm, t.pressed);
         }
@@ -507,6 +526,34 @@ pub fn terminal_tabs(
     });
 }
 
+/// A shortcut applies only to the item whose context menu is open.
+pub fn context_menu_item(
+    ui: &mut Ui,
+    label: impl Into<egui::WidgetText>,
+    key: egui::Key,
+    enabled: bool,
+) -> bool {
+    let command = if cfg!(target_os = "macos") {
+        "Cmd"
+    } else {
+        "Ctrl"
+    };
+    let shortcut = format!("{command}+Shift+{}", key.name());
+    let clicked = ui
+        .add_enabled(enabled, egui::Button::new(label).shortcut_text(shortcut))
+        .clicked();
+    let pressed = enabled
+        && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, key));
+    if pressed {
+        ui.close();
+    }
+    clicked || pressed
+}
+
+pub fn file_view_menu_item(ui: &mut Ui, label: &str, key: egui::Key) -> bool {
+    context_menu_item(ui, crate::i18n::tr(label), key, true)
+}
+
 /// Right-click menu for a file of the working tree or a commit: open it, its folder, copy path.
 /// Right-click menu of a file. `rev`: the commit it is shown in (history and blame start there);
 /// `ignorable`: a working-tree file that can be added to `.gitignore`.
@@ -523,26 +570,26 @@ pub fn file_menu(
         .style(crate::theme::menu_style)
         .show(|ui| {
             let rel = std::path::PathBuf::from(path);
-            if ui.button("Open file").clicked() {
+            if context_menu_item(ui, crate::i18n::tr("Open file"), egui::Key::O, true) {
                 acts.push(Action::OpenPath(rel.clone()));
             }
-            if ui.button("Open in editor").clicked() {
+            if context_menu_item(ui, crate::i18n::tr("Open in editor"), egui::Key::E, true) {
                 acts.push(Action::OpenInEditor(rel.clone()));
             }
-            if ui.button(super::reveal_label()).clicked() {
+            if ui.button(crate::i18n::tr(super::reveal_label())).clicked() {
                 acts.push(Action::OpenPath(
                     rel.parent().map(|p| p.to_path_buf()).unwrap_or_default(),
                 ));
             }
             ui.separator();
-            if ui.button("File history").clicked() {
+            if file_view_menu_item(ui, "File history", egui::Key::H) {
                 acts.push(Action::FileView {
                     path: path.to_owned(),
                     rev: rev.map(str::to_owned),
                     tab: FileTab::History,
                 });
             }
-            if ui.button("Blame").clicked() {
+            if file_view_menu_item(ui, "Blame", egui::Key::B) {
                 acts.push(Action::FileView {
                     path: path.to_owned(),
                     rev: rev.map(str::to_owned),
@@ -550,7 +597,7 @@ pub fn file_menu(
                 });
             }
             if ignorable {
-                ui.menu_button("Ignore", |ui| {
+                ui.menu_button(crate::i18n::tr("Ignore"), |ui| {
                     for (label, pattern, untrack) in ignore_patterns(path) {
                         if ui.button(label).clicked() {
                             acts.push(Action::Ignore {
@@ -562,7 +609,7 @@ pub fn file_menu(
                 });
             }
             ui.separator();
-            if ui.button("Copy path").clicked() {
+            if context_menu_item(ui, crate::i18n::tr("Copy path"), egui::Key::C, true) {
                 ui.ctx().copy_text(path.to_owned());
             }
         });
@@ -571,16 +618,24 @@ pub fn file_menu(
 /// The ways to ignore `path`: (menu label, `.gitignore` line, what to stop tracking).
 fn ignore_patterns(path: &str) -> Vec<(String, String, String)> {
     let p = std::path::Path::new(path);
-    let mut out = vec![("This file".to_owned(), format!("/{path}"), path.to_owned())];
+    let mut out = vec![(
+        crate::i18n::tr("This file").to_owned(),
+        format!("/{path}"),
+        path.to_owned(),
+    )];
     if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
         out.push((
-            format!("All .{ext} files"),
+            crate::i18n::message("All .{ext} files", &[("ext", ext)]),
             format!("*.{ext}"),
             path.to_owned(),
         ));
     }
     if let Some(dir) = path.rsplit_once('/').map(|(d, _)| d) {
-        out.push((format!("Folder {dir}/"), format!("/{dir}/"), dir.to_owned()));
+        out.push((
+            crate::i18n::message("Folder {dir}/", &[("dir", dir)]),
+            format!("/{dir}/"),
+            dir.to_owned(),
+        ));
     }
     out
 }

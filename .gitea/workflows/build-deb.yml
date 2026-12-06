@@ -1,0 +1,87 @@
+name: Build and release Ramal deb
+
+on:
+  push:
+    tags: ['v*', 'release/*']
+
+jobs:
+  build-deb:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgtk-3-dev libdbus-1-dev
+      - name: Install Rust
+        uses: https://github.com/dtolnay/rust-toolchain@stable
+      - name: Cache Cargo
+        uses: actions/cache@v3
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-ramal-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - name: Run tests
+        run: cargo test --locked
+      - name: Build Debian package
+        run: |
+          cargo install cargo-deb --locked
+          cargo deb --locked --output target/debian/ramal.deb
+      - name: Verify package
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          package=target/debian/ramal.deb
+          dpkg-deb --info "$package"
+          dpkg-deb --contents "$package"
+          test "$(dpkg-deb --field "$package" Package)" = ramal
+          echo "path=$package" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$package")" >> "$GITHUB_OUTPUT"
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v3
+        with:
+          name: ramal-deb
+          path: ${{ steps.package.outputs.path }}
+          retention-days: 30
+      - name: Prepare release notes
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          cat > /tmp/ramal-release-notes.md <<'NOTES'
+          ## Ramal for Debian and Ubuntu
+
+          Download the attached package and install it with:
+
+          ```bash
+          sudo apt install ./ramal.deb
+          ```
+
+          Git must also be installed. Start Ramal from the applications menu or run `ramal`.
+          NOTES
+      - name: Set up Go for release action
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: https://github.com/actions/setup-go@v4
+        with:
+          go-version: '>=1.20.1'
+      - name: Publish Gitea release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: https://gitea.com/actions/release-action@main
+        with:
+          files: ${{ steps.package.outputs.path }}
+          api_key: ${{ secrets.RELEASE_TOKEN }}
+          body_path: /tmp/ramal-release-notes.md
+      - name: Upload to Gitea Debian registry
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          PACKAGE: ${{ steps.package.outputs.path }}
+          SERVER_URL: ${{ github.server_url }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: token $RELEASE_TOKEN" \
+            --upload-file "$PACKAGE" \
+            "$SERVER_URL/api/packages/$OWNER/debian/pool/stable/main/upload"

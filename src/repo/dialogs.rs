@@ -46,6 +46,8 @@ pub enum Dialog {
     Stash {
         message: String,
         focus: bool,
+        files: Vec<super::patch::PatchFile>,
+        snapshot: crate::git::WorkStatus,
     },
     Tag {
         at: String,
@@ -82,6 +84,7 @@ pub enum Dialog {
         noun: String,
         branch: String,
         base: String,
+        base_suggestions_open: bool,
         title: String,
         body: String,
         draft: bool,
@@ -137,10 +140,12 @@ impl Dialog {
         }
     }
 
-    pub fn stash() -> Self {
+    pub fn stash(status: &crate::git::WorkStatus) -> Self {
         Dialog::Stash {
             message: String::new(),
             focus: true,
+            files: super::patch::files(status),
+            snapshot: status.clone(),
         }
     }
 
@@ -179,6 +184,7 @@ impl Dialog {
             noun: noun.to_owned(),
             branch: branch.to_owned(),
             base: base.to_owned(),
+            base_suggestions_open: false,
             title: title.to_owned(),
             body: String::new(),
             draft: false,
@@ -255,13 +261,8 @@ impl RepoTab {
             return;
         };
         let t = Tokens::get(ctx);
-        let frame = egui::Frame::new()
-            .fill(t.card)
-            .stroke(egui::Stroke::new(1.0, t.field_border))
-            .corner_radius(t.radius_lg)
-            .inner_margin(egui::Margin::same(18))
-            .shadow(ctx.global_style().visuals.window_shadow);
-        let modal = egui::Modal::new(egui::Id::new("gitcraft-dialog"))
+        let frame = crate::theme::modal_frame(ctx, t);
+        let modal = egui::Modal::new(egui::Id::new("ramal-dialog"))
             .frame(frame)
             .backdrop_color(egui::Color32::from_black_alpha(110));
 
@@ -284,8 +285,8 @@ impl RepoTab {
                     checkout,
                     focus,
                 } => {
-                    ui.label(RichText::new("Create branch").font(theme::semibold(15.0)));
-                    ui.label(RichText::new(format!("Starting at {at_label}")).color(t.text_dim));
+                    ui.label(RichText::new(crate::i18n::tr("Create branch")).font(theme::semibold(15.0)));
+                    ui.label(RichText::new(crate::i18n::message("Starting at {ref}", &[("ref", at_label)])).color(t.text_dim));
                     ui.add_space(10.0);
                     let edit = ui.add(
                         egui::TextEdit::singleline(name)
@@ -302,7 +303,7 @@ impl RepoTab {
                         *name = name.replace(' ', "-");
                     }
                     ui.add_space(6.0);
-                    ui.checkbox(checkout, "Check it out");
+                    ui.checkbox(checkout, crate::i18n::tr("Check it out"));
                     ui.add_space(12.0);
                     let valid = !name.trim().is_empty();
                     let mut outcome = Outcome::Open;
@@ -329,7 +330,7 @@ impl RepoTab {
                             });
                         }
                         if ui
-                            .add(egui::Button::new("Cancel").min_size(egui::vec2(80.0, 30.0)))
+                            .add(egui::Button::new(crate::i18n::tr("Cancel")).min_size(egui::vec2(80.0, 30.0)))
                             .clicked()
                         {
                             outcome = Outcome::Cancel;
@@ -347,10 +348,10 @@ impl RepoTab {
                     focus,
                     ..
                 } => {
-                    ui.label(RichText::new("Add worktree").font(theme::semibold(15.0)));
+                    ui.label(RichText::new(crate::i18n::tr("Add worktree")).font(theme::semibold(15.0)));
                     ui.label(
                         RichText::new(
-                            "A second working folder of this repository, on its own branch.",
+                            crate::i18n::tr("A second working folder of this repository, on its own branch."),
                         )
                         .color(t.text_dim),
                     );
@@ -358,9 +359,9 @@ impl RepoTab {
                     let mut changed = false;
                     ui.horizontal(|ui| {
                         changed |= ui
-                            .radio_value(new_branch, false, "Existing branch")
+                            .radio_value(new_branch, false, crate::i18n::tr("Existing branch"))
                             .changed();
-                        changed |= ui.radio_value(new_branch, true, "New branch").changed();
+                        changed |= ui.radio_value(new_branch, true, crate::i18n::tr("New branch")).changed();
                     });
                     ui.add_space(4.0);
                     if *new_branch {
@@ -400,7 +401,7 @@ impl RepoTab {
                         egui::ComboBox::from_id_salt("worktree-branch")
                             .width(ui.available_width())
                             .selected_text(if branch.is_empty() {
-                                "Choose a branch"
+                                crate::i18n::tr("Choose a branch")
                             } else {
                                 branch.as_str()
                             })
@@ -413,14 +414,14 @@ impl RepoTab {
                                 }
                                 if free.is_empty() {
                                     ui.label(
-                                        RichText::new("Every branch is checked out somewhere")
+                                        RichText::new(crate::i18n::tr("Every branch is checked out somewhere"))
                                             .color(t.text_faint),
                                     );
                                 }
                             });
                     }
                     ui.add_space(8.0);
-                    ui.label(RichText::new("Folder").color(t.text_dim).small());
+                    ui.label(RichText::new(crate::i18n::tr("Folder")).color(t.text_dim).small());
                     ui.horizontal(|ui| {
                         let edit = ui.add(
                             egui::TextEdit::singleline(path)
@@ -431,14 +432,17 @@ impl RepoTab {
                             *path_edited = true;
                         }
                         if ui
-                            .add(egui::Button::new("Browse…").min_size(egui::vec2(80.0, 28.0)))
+                            .add(egui::Button::new(crate::i18n::tr("Browse…")).min_size(egui::vec2(80.0, 28.0)))
                             .clicked()
-                            && let Some(dir) = rfd::FileDialog::new()
-                                .set_title("Worktree folder")
-                                .pick_folder()
                         {
-                            *path = dir.display().to_string();
-                            *path_edited = true;
+                            match crate::desktop_integration::pick_folder("Worktree folder", crate::settings::Settings::get(ctx).wsl_integration) {
+                                Ok(Some(dir)) => {
+                                    *path = dir.display().to_string();
+                                    *path_edited = true;
+                                }
+                                Ok(None) => {},
+                                Err(e) => self.status = Some((e, true)),
+                            }
                         }
                     });
                     ui.add_space(12.0);
@@ -478,7 +482,7 @@ impl RepoTab {
                             });
                         }
                         if ui
-                            .add(egui::Button::new("Cancel").min_size(egui::vec2(80.0, 30.0)))
+                            .add(egui::Button::new(crate::i18n::tr("Cancel")).min_size(egui::vec2(80.0, 30.0)))
                             .clicked()
                         {
                             outcome = Outcome::Cancel;
@@ -492,14 +496,34 @@ impl RepoTab {
                     }
                     outcome
                 }
-                Dialog::Stash { message, focus } => {
-                    title(ui, "Stash changes", "Puts every change, untracked files included, aside and cleans the working tree.", &t);
-                    let edit = field(ui, message, "Message (optional)", focus);
-                    let _ = edit;
-                    buttons(ui, "Stash", true, enter, || Action::StashPush(message.trim().to_owned()))
+                Dialog::Stash { message, focus, files, snapshot } => {
+                    title(ui, "Stash changes", "Choose which files to stash, including untracked files.", &t);
+                    field(ui, message, "Message (optional)", focus);
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.button(crate::i18n::tr("Select all")).clicked() { for f in files.iter_mut() { f.selected = true; } }
+                        if ui.button(crate::i18n::tr("Select none")).clicked() { for f in files.iter_mut() { f.selected = false; } }
+                    });
+                    egui::ScrollArea::vertical().id_salt("stash-files").max_height(220.0).show(ui, |ui| {
+                        for file in files.iter_mut() {
+                            ui.checkbox(&mut file.selected, &file.path)
+                                .on_hover_text(file.old_paths.first().map_or_else(|| file.path.clone(), |old| format!("{old} → {}", file.path)));
+                        }
+                    });
+                    let selection = super::stash_selection(snapshot, files);
+                    if let Err(error) = &selection {
+                        ui.colored_label(t.warning, crate::i18n::tr(error));
+                    }
+                    ui.add_space(8.0);
+                    let valid = selection.is_ok();
+                    buttons(ui, "Stash", valid, enter, || Action::StashPush {
+                        message: message.trim().to_owned(),
+                        paths: selection.unwrap_or_default(),
+                        snapshot: snapshot.clone(),
+                    })
                 }
                 Dialog::Tag { at, at_label, name, message, remote, push, focus } => {
-                    title(ui, "Create tag", &format!("At {at_label}"), &t);
+                    title(ui, "Create tag", &crate::i18n::message("At {ref}", &[("ref", at_label)]), &t);
                     field(ui, name, "v1.2.0", focus);
                     if name.contains(' ') {
                         *name = name.replace(' ', "-");
@@ -507,14 +531,14 @@ impl RepoTab {
                     ui.add_space(4.0);
                     ui.add(
                         egui::TextEdit::multiline(message)
-                            .hint_text("Message (optional: makes an annotated tag)")
+                            .hint_text(crate::i18n::tr("Message (optional: makes an annotated tag)"))
                             .desired_width(f32::INFINITY)
                             .desired_rows(2)
                             .margin(egui::Margin::symmetric(8, 6)),
                     );
                     if let Some(remote) = remote {
                         ui.add_space(4.0);
-                        ui.checkbox(push, format!("Push it to {remote}"));
+                        ui.checkbox(push, crate::i18n::message("Push it to {remote}", &[("remote", remote)]));
                     }
                     ui.add_space(8.0);
                     let valid = !name.trim().is_empty();
@@ -541,7 +565,7 @@ impl RepoTab {
                     })
                 }
                 Dialog::RenameBranch { old, new, focus } => {
-                    title(ui, "Rename branch", &format!("Renames {old} on this computer; its remote copy keeps its name."), &t);
+                    title(ui, "Rename branch", &crate::i18n::message("Renames {branch} on this computer; its remote copy keeps its name.", &[("branch", old)]), &t);
                     field(ui, new, "new-name", focus);
                     if new.contains(' ') {
                         *new = new.replace(' ', "-");
@@ -603,7 +627,7 @@ impl RepoTab {
                     let host = host_of(url);
                     title(
                         ui,
-                        &format!("Sign in to {host}"),
+                        &crate::i18n::message("Sign in to {host}", &[("host", host)]),
                         "git needs a username and password for this remote. Most hosts want a personal access token as the password.",
                         &t,
                     );
@@ -616,13 +640,13 @@ impl RepoTab {
                     ui.add(
                         egui::TextEdit::singleline(password)
                             .password(true)
-                            .hint_text("Password or token")
+                            .hint_text(crate::i18n::tr("Password or token"))
                             .desired_width(f32::INFINITY)
                             .margin(egui::Margin::symmetric(8, 6)),
                     );
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("Used for this tab until you close it. If git has a credential helper (such as Git Credential Manager), it saves them once they work.")
+                        RichText::new(crate::i18n::tr("Used for this tab until you close it. If git has a credential helper (such as Git Credential Manager), it saves them once they work."))
                             .color(t.text_faint)
                             .small(),
                     );
@@ -635,22 +659,50 @@ impl RepoTab {
                         })
                     })
                 }
-                Dialog::CreatePr { noun, branch, base, title: pr_title, body, draft, focus } => {
-                    title(ui, &format!("Create {noun}"), &format!("{branch} → {base} (the branch is pushed first)"), &t);
+                Dialog::CreatePr { noun, branch, base, base_suggestions_open, title: pr_title, body, draft, focus } => {
+                    title(ui, &crate::i18n::message("Create {noun}", &[("noun", noun)]), &crate::i18n::message("{branch} → {base} (the branch is pushed first)", &[("branch", branch), ("base", base)]), &t);
                     field(ui, pr_title, "Title", focus);
                     ui.add_space(4.0);
                     ui.add(
                         egui::TextEdit::multiline(body)
-                            .hint_text("Description")
+                            .hint_text(crate::i18n::tr("Description"))
                             .desired_width(f32::INFINITY)
                             .desired_rows(5)
                             .margin(egui::Margin::symmetric(8, 6)),
                     );
+                    let mut base_clicked_elsewhere = false;
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Into").color(t.text_dim));
-                        ui.add(egui::TextEdit::singleline(base).desired_width(160.0));
-                        ui.checkbox(draft, "Draft");
+                        ui.label(RichText::new(crate::i18n::tr("Into")).color(t.text_dim));
+                        let edit = ui.add(egui::TextEdit::singleline(base).desired_width(160.0));
+                        if edit.gained_focus() || edit.clicked() || edit.changed() {
+                            *base_suggestions_open = true;
+                        }
+                        base_clicked_elsewhere = edit.clicked_elsewhere();
+                        ui.checkbox(draft, crate::i18n::tr("Draft"));
                     });
+                    if *base_suggestions_open {
+                        let mut names: Vec<&str> = local.iter().map(|b| b.name.as_str()).collect();
+                        names.extend(self.refs.remotes.iter()
+                            .filter(|(remote, _)| remote == "origin")
+                            .flat_map(|(_, branches)| branches.iter())
+                            .filter_map(|b| b.name.strip_prefix("origin/"))
+                            .filter(|name| *name != "HEAD"));
+                        names.sort_unstable();
+                        names.dedup();
+                        let query = base.to_lowercase();
+                        egui::ScrollArea::vertical().id_salt("pr-base-suggestions")
+                            .max_height(120.0).show(ui, |ui| {
+                                for name in names.into_iter().filter(|name| *name != branch && name.to_lowercase().contains(&query)) {
+                                    if ui.selectable_label(false, name).clicked() {
+                                        *base = name.to_owned();
+                                        *base_suggestions_open = false;
+                                    }
+                                }
+                            });
+                        if base_clicked_elsewhere {
+                            *base_suggestions_open = false;
+                        }
+                    }
                     ui.add_space(8.0);
                     let valid = !pr_title.trim().is_empty() && !base.trim().is_empty();
                     buttons(ui, "Create", valid, false, || Action::CreatePr {
@@ -671,18 +723,18 @@ impl RepoTab {
                     refresh,
                     undo,
                 } => {
-                    ui.label(RichText::new(title.as_str()).font(theme::semibold(15.0)));
+                    ui.label(RichText::new(crate::i18n::tr(title.as_str())).font(theme::semibold(15.0)));
                     ui.add_space(6.0);
-                    ui.add(egui::Label::new(body.as_str()).wrap());
+                    ui.add(egui::Label::new(crate::i18n::tr(body.as_str())).wrap());
                     if let Some((label, _)) = alternative {
                         ui.add_space(6.0);
-                        ui.checkbox(use_alternative, label.as_str());
+                        ui.checkbox(use_alternative, crate::i18n::tr(label.as_str()));
                     }
                     ui.add_space(14.0);
                     let mut outcome = Outcome::Open;
                     ui.horizontal(|ui| {
                         let danger = egui::Button::new(
-                            RichText::new(button.as_str())
+                            RichText::new(crate::i18n::tr(button.as_str()))
                                 .color(egui::Color32::WHITE)
                                 .font(theme::medium(12.5)),
                         )
@@ -708,7 +760,7 @@ impl RepoTab {
                             });
                         }
                         if ui
-                            .add(egui::Button::new("Cancel").min_size(egui::vec2(80.0, 30.0)))
+                            .add(egui::Button::new(crate::i18n::tr("Cancel")).min_size(egui::vec2(80.0, 30.0)))
                             .clicked()
                         {
                             outcome = Outcome::Cancel;
@@ -744,8 +796,8 @@ fn host_of(url: &str) -> &str {
 }
 
 fn title(ui: &mut egui::Ui, heading: &str, sub: &str, t: &Tokens) {
-    ui.label(RichText::new(heading).font(theme::semibold(15.0)));
-    ui.label(RichText::new(sub).color(t.text_dim));
+    ui.label(RichText::new(crate::i18n::tr(heading)).font(theme::semibold(15.0)));
+    ui.label(RichText::new(crate::i18n::tr(sub)).color(t.text_dim));
     ui.add_space(10.0);
 }
 
@@ -753,7 +805,7 @@ fn title(ui: &mut egui::Ui, heading: &str, sub: &str, t: &Tokens) {
 fn field(ui: &mut egui::Ui, text: &mut String, hint: &str, focus: &mut bool) -> egui::Response {
     let edit = ui.add(
         egui::TextEdit::singleline(text)
-            .hint_text(hint)
+            .hint_text(crate::i18n::tr(hint))
             .desired_width(f32::INFINITY)
             .margin(egui::Margin::symmetric(8, 6)),
     );
@@ -778,7 +830,7 @@ fn buttons(
             outcome = Outcome::Done(done());
         }
         if ui
-            .add(egui::Button::new("Cancel").min_size(egui::vec2(80.0, 30.0)))
+            .add(egui::Button::new(crate::i18n::tr("Cancel")).min_size(egui::vec2(80.0, 30.0)))
             .clicked()
         {
             outcome = Outcome::Cancel;

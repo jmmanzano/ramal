@@ -1,18 +1,19 @@
 [package]
-name = "gitcraft"
-version = "0.4.1"
+name = "ramal"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 description = "A small, personal visual git client"
 publish = false
-repository = "https://github.com/Vancete/gitcraft"
+repository = "https://github.com/jmmanzano/ramal"
 readme = "README.md"
 
 [dependencies]
 eframe = { version = "0.36", default-features = false, features = ["default_fonts", "wgpu", "accesskit", "wayland", "x11", "persistence"] }
 egui = "0.36"
 egui_extras = { version = "0.36", default-features = false, features = ["svg", "image"] }
+# Enable the image formats used by egui_extras' image loader.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp"] }
 md5 = "0.7"
 notify = "8"
@@ -43,34 +44,34 @@ opt-level = 2
 opt-level = 3
 lto = "thin"
 
-# Linux packages, built by the release workflow (`cargo deb`, `cargo generate-rpm`).
+# Linux package metadata (`cargo deb`, `cargo generate-rpm`).
 [package.metadata.deb]
-maintainer = "Iván <vancete07@gmail.com>"
+maintainer = "José Miguel Manzano"
 section = "devel"
 depends = "$auto, git"
 extended-description = "A visual git client: commit graph with branch pills, diffs, blame, stashes, interactive rebase, conflicts and a built-in terminal. Drives the installed git command line."
 assets = [
-    ["target/release/gitcraft", "usr/bin/", "755"],
-    ["packaging/gitcraft.desktop", "usr/share/applications/", "644"],
-    ["assets/app-icon/gitcraft-256.png", "usr/share/icons/hicolor/256x256/apps/gitcraft.png", "644"],
-    ["README.md", "usr/share/doc/gitcraft/", "644"],
+    ["target/release/ramal", "usr/bin/", "755"],
+    ["packaging/ramal.desktop", "usr/share/applications/", "644"],
+    ["assets/app-icon/ramal-256.png", "usr/share/icons/hicolor/256x256/apps/ramal.png", "644"],
+    ["README.md", "usr/share/doc/ramal/", "644"],
 ]
 
 [package.metadata.generate-rpm]
 assets = [
-    { source = "target/release/gitcraft", dest = "/usr/bin/gitcraft", mode = "755" },
-    { source = "packaging/gitcraft.desktop", dest = "/usr/share/applications/gitcraft.desktop", mode = "644" },
-    { source = "assets/app-icon/gitcraft-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/gitcraft.png", mode = "644" },
-    { source = "README.md", dest = "/usr/share/doc/gitcraft/README.md", mode = "644", doc = true },
-    { source = "LICENSE-MIT", dest = "/usr/share/licenses/gitcraft/LICENSE-MIT", mode = "644", doc = true },
-    { source = "LICENSE-APACHE", dest = "/usr/share/licenses/gitcraft/LICENSE-APACHE", mode = "644", doc = true },
+    { source = "target/release/ramal", dest = "/usr/bin/ramal", mode = "755" },
+    { source = "packaging/ramal.desktop", dest = "/usr/share/applications/ramal.desktop", mode = "644" },
+    { source = "assets/app-icon/ramal-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/ramal.png", mode = "644" },
+    { source = "README.md", dest = "/usr/share/doc/ramal/README.md", mode = "644", doc = true },
+    { source = "LICENSE-MIT", dest = "/usr/share/licenses/ramal/LICENSE-MIT", mode = "644", doc = true },
+    { source = "LICENSE-APACHE", dest = "/usr/share/licenses/ramal/LICENSE-APACHE", mode = "644", doc = true },
 ]
 
 [package.metadata.generate-rpm.requires]
 git = "*"
 
 [build-dependencies]
-# Icon and version info for gitcraft.exe; build.rs only uses it when targeting Windows.
+# Icon and version info for ramal.exe; build.rs only uses it when targeting Windows.
 winresource = "0.1"
 
 [dev-dependencies]

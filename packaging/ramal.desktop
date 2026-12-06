@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=gitcraft
+Name=Ramal
 Comment=A small visual git client
-Exec=gitcraft %f
+Exec=ramal %f
 Terminal=false
 Categories=Development;RevisionControl;
-Icon=gitcraft
-StartupWMClass=gitcraft
+Icon=ramal
+StartupWMClass=ramal

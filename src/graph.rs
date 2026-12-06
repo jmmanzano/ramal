@@ -17,6 +17,9 @@ pub struct Row {
     pub incoming: Vec<usize>,
     /// Lanes that leave the dot towards the bottom edge (parents of this commit).
     pub outgoing: Vec<usize>,
+    pub through_sources: Vec<String>,
+    pub incoming_sources: Vec<String>,
+    pub outgoing_sources: Vec<String>,
 }
 
 pub struct Graph {
@@ -26,41 +29,64 @@ pub struct Graph {
 }
 
 pub fn layout(commits: &[Commit]) -> Graph {
-    let mut lanes: Vec<Option<&str>> = Vec::new();
+    let mut lanes: Vec<Option<(&str, &str)>> = Vec::new();
     let mut rows = Vec::with_capacity(commits.len());
     let mut width = 0;
 
     for commit in commits {
         let hash = commit.hash.as_str();
         let incoming: Vec<usize> = (0..lanes.len())
-            .filter(|&i| lanes[i] == Some(hash))
+            .filter(|&i| lanes[i].is_some_and(|(target, _)| target == hash))
             .collect();
         let col = match incoming.first() {
             Some(&c) => c,
             None => free_lane(&mut lanes),
         };
         let through: Vec<usize> = (0..lanes.len())
-            .filter(|&i| lanes[i].is_some() && lanes[i] != Some(hash))
+            .filter(|&i| lanes[i].is_some_and(|(target, _)| target != hash))
+            .collect();
+        let through_sources = through
+            .iter()
+            .map(|&i| {
+                lanes[i]
+                    .map(|(_, source)| source)
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .collect();
+        let incoming_sources = incoming
+            .iter()
+            .map(|&i| {
+                lanes[i]
+                    .map(|(_, source)| source)
+                    .unwrap_or_default()
+                    .to_owned()
+            })
             .collect();
         for &i in &incoming {
             lanes[i] = None;
         }
 
         let mut outgoing = Vec::new();
+        let mut outgoing_sources = Vec::new();
         for (n, parent) in commit.parents.iter().enumerate() {
             let parent = parent.as_str();
             if n == 0 {
                 // The first parent continues this lane. If another lane already waits for the
                 // same parent, both run down and meet at the parent's dot (leftmost lane wins).
-                lanes[col] = Some(parent);
+                lanes[col] = Some((parent, hash));
                 outgoing.push(col);
-            } else if let Some(existing) = lanes.iter().position(|l| *l == Some(parent)) {
+            } else if let Some(existing) = lanes
+                .iter()
+                .position(|l| l.is_some_and(|(target, _)| target == parent))
+            {
                 outgoing.push(existing);
             } else {
                 let lane = free_lane(&mut lanes);
-                lanes[lane] = Some(parent);
+                lanes[lane] = Some((parent, parent));
                 outgoing.push(lane);
             }
+            outgoing_sources.push(if n == 0 { hash } else { parent }.to_owned());
         }
 
         while lanes.last() == Some(&None) {
@@ -72,13 +98,16 @@ pub fn layout(commits: &[Commit]) -> Graph {
             through,
             incoming,
             outgoing,
+            through_sources,
+            incoming_sources,
+            outgoing_sources,
         });
     }
 
     Graph { rows, width }
 }
 
-fn free_lane(lanes: &mut Vec<Option<&str>>) -> usize {
+fn free_lane(lanes: &mut Vec<Option<(&str, &str)>>) -> usize {
     match lanes.iter().position(Option::is_none) {
         Some(i) => i,
         None => {
@@ -124,6 +153,10 @@ mod tests {
         assert_eq!(g.rows[0].outgoing, vec![0, 1]);
         assert_eq!(g.rows[1].col, 1);
         assert_eq!(g.rows[1].through, vec![0]);
+        assert_eq!(g.rows[0].outgoing_sources, vec!["m", "f"]);
+        assert_eq!(g.rows[1].incoming_sources, vec!["f"]);
+        assert_eq!(g.rows[1].through_sources, vec!["m"]);
+        assert_eq!(g.rows[3].incoming_sources, vec!["b", "f"]);
         assert_eq!(g.rows[2].col, 0);
         assert_eq!(g.rows[2].outgoing, vec![0]);
         // Both lanes wait for `a` and meet at its dot, in the leftmost lane.

@@ -1,8 +1,368 @@
 //! Thin wrapper over the `git` command line. Every call shells out to the installed git, so
-//! gitcraft behaves exactly like the user's own git (config, credentials, hooks).
+//! ramal behaves exactly like the user's own git (config, credentials, hooks).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
+
+#[derive(Clone, Debug, Default)]
+struct GitBackend {
+    program: String,
+    #[cfg(windows)]
+    distribution: String,
+    ssh_config: String,
+    error: Option<String>,
+}
+
+#[derive(Default)]
+struct BackendRouting {
+    default: GitBackend,
+    repositories: Vec<crate::settings::RepoGitSettings>,
+}
+
+static BACKEND: OnceLock<BackendRouting> = OnceLock::new();
+thread_local! { static ACTIVE_BACKEND: std::cell::RefCell<Option<GitBackend>> = const { std::cell::RefCell::new(None) }; }
+
+/// A session uses one backend throughout, so in-flight operations cannot switch executables.
+pub fn configure_backend(
+    program: &str,
+    distribution: &str,
+    repositories: &[crate::settings::RepoGitSettings],
+) {
+    let _ = distribution;
+    let _ = BACKEND.set(BackendRouting {
+        default: GitBackend {
+            program: if program.trim().is_empty() {
+                "git".into()
+            } else {
+                program.trim().into()
+            },
+            #[cfg(windows)]
+            distribution: distribution.trim().into(),
+            ssh_config: String::new(),
+            error: None,
+        },
+        repositories: repositories.to_vec(),
+    });
+}
+
+fn routing() -> &'static BackendRouting {
+    BACKEND.get_or_init(|| BackendRouting {
+        default: GitBackend {
+            program: "git".into(),
+            ..Default::default()
+        },
+        repositories: Vec::new(),
+    })
+}
+
+fn backend() -> GitBackend {
+    ACTIVE_BACKEND
+        .with(|current| current.borrow().clone())
+        .unwrap_or_else(|| routing().default.clone())
+}
+
+pub(crate) fn windows_slash_path(path: &Path) -> String {
+    let value = path.to_string_lossy().replace('\\', "/");
+    let lower = value.to_ascii_lowercase();
+    if lower.starts_with("//?/unc/") {
+        format!("//{}", &value[8..])
+    } else if lower.starts_with("//?/") {
+        value[4..].to_owned()
+    } else {
+        value
+    }
+}
+
+/// A UNC path names its WSL distribution before any Git process is started.
+pub(crate) fn wsl_distribution(path: &Path) -> Option<String> {
+    let value = windows_slash_path(path);
+    let mut parts = value.strip_prefix("//")?.split('/');
+    let host = parts.next()?;
+    if !host.eq_ignore_ascii_case("wsl.localhost") && !host.eq_ignore_ascii_case("wsl$") {
+        return None;
+    }
+    let distro = parts.next()?;
+    (!distro.is_empty()).then(|| distro.to_owned())
+}
+
+fn path_matches(path: &Path, root: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        fn normalized(p: &Path) -> String {
+            let s = windows_slash_path(p);
+            if let Some(distribution) = wsl_distribution(p) {
+                let mut pieces = s.trim_start_matches('/').splitn(3, '/');
+                let _ = pieces.next();
+                let _ = pieces.next();
+                let rest = pieces.next().unwrap_or_default().trim_end_matches('/');
+                return format!("//wsl.localhost/{}/{}", distribution.to_lowercase(), rest)
+                    .trim_end_matches('/')
+                    .to_owned();
+            }
+            s.trim_end_matches('/').to_lowercase()
+        }
+        let path = normalized(path);
+        let root = normalized(root);
+        path == root
+            || path
+                .strip_prefix(&root)
+                .is_some_and(|rest| rest.starts_with('/'))
+    }
+    #[cfg(not(windows))]
+    {
+        path.starts_with(root)
+    }
+}
+
+pub fn same_repo_path(a: &Path, b: &Path) -> bool {
+    path_matches(a, b) && path_matches(b, a)
+}
+
+fn resolve_backend(path: &Path, routes: &BackendRouting) -> GitBackend {
+    let chosen = routes
+        .repositories
+        .iter()
+        .filter(|r| {
+            path_matches(path, &r.path)
+                && !path
+                    .ancestors()
+                    .take_while(|p| !same_repo_path(p, &r.path))
+                    .any(|p| p.join(".git").exists())
+        })
+        .max_by_key(|r| r.path.as_os_str().len());
+    let mut resolved = routes.default.clone();
+    #[cfg(windows)]
+    if let Some(distribution) = wsl_distribution(path) {
+        if !distribution.eq_ignore_ascii_case(&resolved.distribution) {
+            resolved.program = "git".into();
+        }
+        resolved.distribution = distribution;
+    }
+    if let Some(settings) = chosen {
+        use crate::settings::RepoGitMode;
+        #[cfg(windows)]
+        match settings.mode {
+            RepoGitMode::Automatic => {}
+            RepoGitMode::Local => {
+                resolved.distribution.clear();
+                resolved.program = routes.default.program.clone();
+            }
+            RepoGitMode::Wsl => {
+                resolved.distribution = settings.distribution.trim().to_owned();
+                resolved.program = "git".into();
+                if resolved.distribution.is_empty() {
+                    resolved.error =
+                        Some("A WSL distribution is required for this repository".into());
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        if settings.mode == RepoGitMode::Wsl {
+            resolved.error = Some("WSL Git is only available on Windows".into());
+        }
+        if !settings.program.trim().is_empty() {
+            resolved.program = settings.program.trim().to_owned();
+        }
+        resolved.ssh_config = settings.ssh_config.trim().to_owned();
+    }
+    resolved
+}
+
+fn with_repo<T>(path: Option<&Path>, f: impl FnOnce() -> T) -> T {
+    let Some(path) = path else {
+        return f();
+    };
+    let selected = resolve_backend(path, routing());
+    with_selected_backend(selected, f)
+}
+
+fn with_selected_backend<T>(selected: GitBackend, f: impl FnOnce() -> T) -> T {
+    struct Restore(Option<GitBackend>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ACTIVE_BACKEND.with(|current| *current.borrow_mut() = self.0.take());
+        }
+    }
+    let previous = ACTIVE_BACKEND.with(|current| current.replace(Some(selected)));
+    let _restore = Restore(previous);
+    f()
+}
+
+fn ssh_command(path: &str, windows_paths: bool) -> String {
+    let path = if windows_paths {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    };
+    let path = path.replace('\'', "'\\''");
+    format!("ssh -F '{path}'")
+}
+
+pub fn process_path_for_repo(repo: &Path, path: &Path) -> Result<String, String> {
+    with_repo(Some(repo), || process_path(path))
+}
+
+#[cfg(windows)]
+fn wsl_active() -> bool {
+    !backend().distribution.is_empty()
+}
+
+#[cfg(not(windows))]
+fn wsl_active() -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn wsl_path(flag: &str, path: &str) -> Result<String, String> {
+    use std::collections::HashMap;
+    use std::os::windows::process::CommandExt;
+    use std::sync::Mutex;
+    type PathCache = Mutex<HashMap<(String, String, String), String>>;
+    static PATHS: OnceLock<PathCache> = OnceLock::new();
+    let selected = backend();
+    let key = (
+        selected.distribution.clone(),
+        flag.to_owned(),
+        path.to_owned(),
+    );
+    if let Some(value) = PATHS
+        .get_or_init(|| Mutex::new(HashMap::new()))
+        .lock()
+        .ok()
+        .and_then(|cache| cache.get(&key).cloned())
+    {
+        return Ok(value);
+    }
+    let out = Command::new("wsl.exe")
+        .args([
+            "--distribution",
+            &selected.distribution,
+            "--exec",
+            "wslpath",
+            flag,
+            path,
+        ])
+        .creation_flags(0x0800_0000)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!(
+            "Could not translate path {path}: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let value = String::from_utf8(out.stdout)
+        .map(|s| s.trim_end_matches(['\r', '\n']).to_owned())
+        .map_err(|e| e.to_string())?;
+    if let Ok(mut cache) = PATHS.get_or_init(|| Mutex::new(HashMap::new())).lock() {
+        cache.insert(key, value.clone());
+    }
+    Ok(value)
+}
+
+/// Convert paths only at Git's process boundary; the rest of the app uses native paths.
+pub fn process_path(path: &Path) -> Result<String, String> {
+    if let Some(error) = &backend().error {
+        return Err(error.clone());
+    }
+    let value = path.to_str().ok_or("Git path is not valid Unicode")?;
+    #[cfg(windows)]
+    if wsl_active() {
+        let normalized = windows_slash_path(path);
+        if normalized.starts_with("//") {
+            let mut pieces = normalized.trim_start_matches('/').splitn(3, '/');
+            let host = pieces.next().unwrap_or_default();
+            let distro = pieces.next().unwrap_or_default();
+            if host.eq_ignore_ascii_case("wsl.localhost") || host.eq_ignore_ascii_case("wsl$") {
+                if !distro.eq_ignore_ascii_case(&backend().distribution) {
+                    return Err(format!(
+                        "The path belongs to WSL {distro}, but Git uses {}",
+                        backend().distribution
+                    ));
+                }
+                return Ok(format!("/{}", pieces.next().unwrap_or_default()));
+            }
+        }
+        return wsl_path("-u", &normalized);
+    }
+    #[cfg(windows)]
+    {
+        if let Some(rest) = value.strip_prefix(r"\\?\UNC\") {
+            return Ok(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = value.strip_prefix(r"\\?\")
+            && rest.as_bytes().get(1) == Some(&b':')
+        {
+            return Ok(rest.to_owned());
+        }
+    }
+    Ok(value.to_owned())
+}
+
+fn git_path_arg(path: &Path) -> Result<std::ffi::OsString, String> {
+    #[cfg(windows)]
+    {
+        process_path(path).map(Into::into)
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(path.as_os_str().to_owned())
+    }
+}
+
+/// Convert a path returned by Git to one the running app can use.
+pub fn path_from_output(repo: &Path, path: &str) -> Result<PathBuf, String> {
+    with_repo(Some(repo), || path_from_output_inner(repo, path))
+}
+
+fn path_from_output_inner(repo: &Path, path: &str) -> Result<PathBuf, String> {
+    #[cfg(windows)]
+    if wsl_active() && path.starts_with('/') {
+        return Ok(PathBuf::from(wsl_path("-w", path)?));
+    }
+    let path = PathBuf::from(path);
+    Ok(if path.is_absolute() {
+        path
+    } else {
+        repo.join(path)
+    })
+}
+
+fn command_args(args: &[&str]) -> Result<Vec<String>, String> {
+    let mut result: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
+    if !wsl_active() {
+        return Ok(result);
+    }
+    // These arguments are filesystem paths; branch names, messages and pathspecs are not.
+    let indexes: Vec<usize> = match args {
+        ["clone", "--", _, _] => vec![2, 3],
+        ["worktree", "add", "-b", _, _, ..] => vec![4],
+        ["worktree", "add", _, ..] => vec![2],
+        ["worktree", "lock" | "unlock", _, ..] => vec![2],
+        ["worktree", "remove", rest @ ..] => rest
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| !s.starts_with('-'))
+            .map(|(i, _)| i + 2)
+            .collect(),
+        ["apply", ..] => args
+            .iter()
+            .position(|a| *a == "--")
+            .map(|i| (i + 1..args.len()).collect())
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    for i in indexes {
+        if let Some(value) = result.get_mut(i) {
+            let p = Path::new(value.as_str());
+            if p.is_absolute() {
+                *value = process_path(p)?;
+            }
+        }
+    }
+    Ok(result)
+}
 
 /// Field and record separators for `--format` strings (unit/record separator control chars).
 const FS: char = '\x1f';
@@ -12,7 +372,48 @@ const RS: char = '\x1e';
 pub const LOG_PAGE: usize = 1500;
 
 fn git_cmd() -> Command {
-    let mut cmd = Command::new("git");
+    let selected = backend();
+    #[cfg(windows)]
+    let mut cmd = if wsl_active() {
+        let mut cmd = Command::new("wsl.exe");
+        cmd.args([
+            "--distribution",
+            &selected.distribution,
+            "--exec",
+            "env",
+            "-u",
+            "GIT_SEQUENCE_EDITOR",
+        ]);
+        if !selected.ssh_config.is_empty() {
+            cmd.args(["-u", "GIT_SSH_COMMAND"]);
+        }
+        cmd.args([
+            "GIT_TERMINAL_PROMPT=0",
+            "GIT_OPTIONAL_LOCKS=0",
+            "GIT_EDITOR=true",
+            &selected.program,
+        ]);
+        let existing = std::env::var("WSLENV").unwrap_or_default();
+        let names: Vec<&str> = existing
+            .split(':')
+            .filter(|s| !s.is_empty())
+            .filter(|s| {
+                !matches!(
+                    s.split('/').next(),
+                    Some("RAMAL_GIT_USERNAME" | "RAMAL_GIT_PASSWORD" | "GIT_INDEX_FILE")
+                )
+            })
+            .collect();
+        cmd.env("WSLENV", names.join(":"));
+        cmd.env_remove("RAMAL_GIT_USERNAME")
+            .env_remove("RAMAL_GIT_PASSWORD")
+            .env_remove("GIT_INDEX_FILE");
+        cmd
+    } else {
+        Command::new(&selected.program)
+    };
+    #[cfg(not(windows))]
+    let mut cmd = Command::new(&selected.program);
     // Never block on an interactive prompt: credential helpers with a GUI still work.
     cmd.env("GIT_TERMINAL_PROMPT", "0");
     cmd.env("GIT_OPTIONAL_LOCKS", "0");
@@ -20,6 +421,17 @@ fn git_cmd() -> Command {
     cmd.env("GIT_EDITOR", "true");
     // Interactive rebases set `sequence.editor` themselves; an inherited one would win.
     cmd.env_remove("GIT_SEQUENCE_EDITOR");
+    if !selected.ssh_config.is_empty() {
+        // Git invokes core.sshCommand through a shell; quote the path as one argument.
+        cmd.env_remove("GIT_SSH_COMMAND");
+        cmd.args([
+            "-c",
+            &format!(
+                "core.sshCommand={}",
+                ssh_command(&selected.ssh_config, cfg!(windows) && !wsl_active())
+            ),
+        ]);
+    }
     crate::shell_path::apply(&mut cmd);
     #[cfg(windows)]
     {
@@ -30,6 +442,22 @@ fn git_cmd() -> Command {
     cmd
 }
 
+fn set_git_env(cmd: &mut Command, name: &str, value: impl AsRef<std::ffi::OsStr>) {
+    cmd.env(name, value);
+    #[cfg(windows)]
+    if wsl_active() {
+        let existing = cmd
+            .get_envs()
+            .find(|(k, _)| k.eq_ignore_ascii_case("WSLENV"))
+            .and_then(|(_, v)| v)
+            .map(|v| v.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let mut names: Vec<&str> = existing.split(':').filter(|s| !s.is_empty()).collect();
+        names.push(name);
+        cmd.env("WSLENV", names.join(":"));
+    }
+}
+
 /// Runs git in `dir` and returns stdout, or the error output.
 pub fn run(dir: Option<&Path>, args: &[&str]) -> Result<String, String> {
     run_ok_codes(dir, args, &[0])
@@ -37,12 +465,11 @@ pub fn run(dir: Option<&Path>, args: &[&str]) -> Result<String, String> {
 
 /// Runs git and returns stdout as raw bytes (file contents: images…).
 pub fn run_bytes(dir: Option<&Path>, args: &[&str]) -> Result<Vec<u8>, String> {
-    let mut cmd = git_cmd();
-    if let Some(dir) = dir {
-        cmd.arg("-C").arg(dir);
-    }
-    cmd.args(args);
-    let out = cmd
+    with_repo(dir, || run_bytes_inner(dir, args))
+}
+
+fn run_bytes_inner(dir: Option<&Path>, args: &[&str]) -> Result<Vec<u8>, String> {
+    let out = prepare_command(dir, args, None, false)?
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;
     if out.status.success() {
@@ -57,7 +484,7 @@ pub fn run_ok_codes(dir: Option<&Path>, args: &[&str], ok: &[i32]) -> Result<Str
     run_inner(dir, args, ok, None, true)
 }
 
-/// A username and password (or token) for an HTTPS remote, typed into gitcraft.
+/// A username and password (or token) for an HTTPS remote, typed into ramal.
 #[derive(Clone)]
 pub struct Credentials {
     pub username: String,
@@ -67,7 +494,7 @@ pub struct Credentials {
 /// A credential helper that answers git's `get` from the environment, so the secret never shows
 /// up in a command line. git tries the user's own helpers first and, when the operation works,
 /// asks them to store what this one gave.
-const ENV_HELPER: &str = "credential.helper=!f() { test \"$1\" = get && echo \"username=$GITCRAFT_GIT_USERNAME\" && echo \"password=$GITCRAFT_GIT_PASSWORD\"; }; f";
+const ENV_HELPER: &str = "credential.helper=!f() { test \"$1\" = get && echo \"username=$RAMAL_GIT_USERNAME\" && echo \"password=$RAMAL_GIT_PASSWORD\"; }; f";
 
 /// [`run`], answering a credential request with `creds` when given.
 pub fn run_with(
@@ -112,20 +539,17 @@ fn run_inner(
     creds: Option<&Credentials>,
     ask: bool,
 ) -> Result<String, String> {
-    let mut cmd = git_cmd();
-    if ask {
-        crate::askpass::apply(&mut cmd);
-    }
-    if let Some(dir) = dir {
-        cmd.arg("-C").arg(dir);
-    }
-    if let Some(c) = creds {
-        cmd.args(["-c", ENV_HELPER]);
-        cmd.env("GITCRAFT_GIT_USERNAME", &c.username);
-        cmd.env("GITCRAFT_GIT_PASSWORD", &c.password);
-    }
-    cmd.args(args);
-    let out = cmd
+    with_repo(dir, || run_inner_scoped(dir, args, ok, creds, ask))
+}
+
+fn run_inner_scoped(
+    dir: Option<&Path>,
+    args: &[&str],
+    ok: &[i32],
+    creds: Option<&Credentials>,
+    ask: bool,
+) -> Result<String, String> {
+    let out = prepare_command(dir, args, creds, ask)?
         .output()
         .map_err(|e| format!("could not run git: {e}"))?;
     if out.status.code().is_some_and(|c| ok.contains(&c)) {
@@ -144,10 +568,37 @@ fn run_inner(
     }
 }
 
+fn prepare_command(
+    dir: Option<&Path>,
+    args: &[&str],
+    creds: Option<&Credentials>,
+    ask: bool,
+) -> Result<Command, String> {
+    if let Some(error) = &backend().error {
+        return Err(error.clone());
+    }
+    let mut cmd = git_cmd();
+    if ask {
+        crate::askpass::apply(&mut cmd);
+    }
+    if let Some(dir) = dir {
+        cmd.arg("-C").arg(git_path_arg(dir)?);
+    }
+    if let Some(c) = creds {
+        cmd.args(["-c", ENV_HELPER]);
+        set_git_env(&mut cmd, "RAMAL_GIT_USERNAME", &c.username);
+        set_git_env(&mut cmd, "RAMAL_GIT_PASSWORD", &c.password);
+    }
+    cmd.args(command_args(args)?);
+    Ok(cmd)
+}
+
 /// `git clone url dest`, run from `dest`'s parent.
 pub fn clone(url: &str, dest: &Path, creds: Option<&Credentials>) -> Result<(), String> {
-    let dest = dest.to_string_lossy();
-    run_with(None, &["clone", "--", url, &dest], creds).map(|_| ())
+    with_repo(Some(dest), || {
+        let dest = dest.to_string_lossy();
+        run_with(None, &["clone", "--", url, &dest], creds).map(|_| ())
+    })
 }
 
 /// The folder name `git clone` would pick for `url`.
@@ -165,8 +616,8 @@ pub fn version() -> Result<String, String> {
 /// The top-level folder of the repository containing `path`.
 pub fn toplevel(path: &Path) -> Result<PathBuf, String> {
     let out = run(Some(path), &["rev-parse", "--show-toplevel"])
-        .map_err(|_| format!("{} is not inside a git repository", path.display()))?;
-    Ok(PathBuf::from(out.trim()))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    path_from_output(path, out.trim())
 }
 
 pub fn init(path: &Path) -> Result<(), String> {
@@ -382,6 +833,8 @@ pub struct CommitDetail {
     pub commit_date: String,
     pub message: String,
     pub files: Vec<ChangedFile>,
+    /// Paths present in this commit, independent of the working tree.
+    pub snapshot_files: Result<Vec<ChangedFile>, String>,
     /// Whether the checked-out branch (HEAD) contains it, so its message can be edited.
     pub in_head: bool,
     /// Whether HEAD has merges after it, which rewording it by a rebase would flatten.
@@ -428,6 +881,19 @@ pub fn commit_detail(repo: &Path, hash: &str) -> Result<CommitDetail, String> {
         }
     }
 
+    let snapshot_files = run(Some(repo), &["ls-tree", "-r", "--name-only", "-z", h]).map(|out| {
+        out.split('\0')
+            .filter(|path| !path.is_empty())
+            .map(|path| ChangedFile {
+                status: ' ',
+                path: path.to_owned(),
+                old_path: None,
+                added: None,
+                removed: None,
+            })
+            .collect()
+    });
+
     let in_head = run(Some(repo), &["merge-base", "--is-ancestor", h, "HEAD"]).is_ok();
     let merges_after = in_head
         && run(
@@ -445,6 +911,7 @@ pub fn commit_detail(repo: &Path, hash: &str) -> Result<CommitDetail, String> {
         commit_date: cdate.to_owned(),
         message: message.trim_end().to_owned(),
         files,
+        snapshot_files,
         in_head,
         merges_after,
     })
@@ -600,7 +1067,7 @@ pub fn count_apart(repo: &Path, a: &str, b: &str) -> Result<(u32, u32), String> 
 pub fn save_patch(patch: &str) -> Result<PathBuf, String> {
     use std::sync::atomic::{AtomicU32, Ordering};
     static SEQ: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join("gitcraft-patches");
+    let dir = std::env::temp_dir().join("ramal-patches");
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for e in entries.flatten() {
@@ -716,6 +1183,7 @@ pub fn worktrees(repo: &Path) -> Result<Vec<Worktree>, String> {
     let mut list = parse_worktrees(&out);
     let here = std::fs::canonicalize(repo).ok();
     for wt in &mut list {
+        wt.path = path_from_output(repo, &wt.path.to_string_lossy())?;
         wt.current = here.is_some() && std::fs::canonicalize(&wt.path).ok() == here;
     }
     Ok(list)
@@ -769,7 +1237,7 @@ pub fn status(repo: &Path) -> Result<WorkStatus, String> {
     let mut status = parse_status(&out);
     for dir in ["rebase-merge", "rebase-apply"] {
         if let Ok(path) = run(Some(repo), &["rev-parse", "--git-path", dir])
-            && repo.join(path.trim()).is_dir()
+            && path_from_output(repo, path.trim()).is_ok_and(|p| p.is_dir())
         {
             status.in_progress = Some(InProgress::Rebase);
         }
@@ -789,16 +1257,18 @@ pub fn status(repo: &Path) -> Result<WorkStatus, String> {
     if status.in_progress.is_some()
         && let Ok(path) = run(Some(repo), &["rev-parse", "--git-path", "MERGE_MSG"])
     {
-        let path = repo.join(path.trim());
-        status.prepared_message = std::fs::read_to_string(path).ok().map(|m| {
-            // Drop git's `#` comment lines.
-            m.lines()
-                .filter(|l| !l.starts_with('#'))
-                .collect::<Vec<_>>()
-                .join("\n")
-                .trim()
-                .to_owned()
-        });
+        status.prepared_message = path_from_output(repo, path.trim())
+            .ok()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .map(|m| {
+                // Drop git's `#` comment lines.
+                m.lines()
+                    .filter(|l| !l.starts_with('#'))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+                    .trim()
+                    .to_owned()
+            });
     }
     Ok(status)
 }
@@ -1262,6 +1732,122 @@ mod tests {
     use super::*;
 
     #[test]
+    fn recognizes_wsl_network_paths() {
+        assert_eq!(
+            wsl_distribution(Path::new(r"\\wsl.localhost\Ubuntu\home\repo")).as_deref(),
+            Some("Ubuntu")
+        );
+        assert_eq!(
+            wsl_distribution(Path::new(r"\\?\UNC\wsl$\Debian\home\repo")).as_deref(),
+            Some("Debian")
+        );
+        assert_eq!(wsl_distribution(Path::new(r"\\server\share\repo")), None);
+    }
+
+    #[test]
+    fn ssh_config_paths_are_quoted_as_one_argument() {
+        assert_eq!(
+            ssh_command(r"C:\work files\o'brien\config", true),
+            "ssh -F 'C:/work files/o'\\''brien/config'"
+        );
+        assert_eq!(
+            ssh_command(r"/home/user/a\b", false),
+            r"ssh -F '/home/user/a\b'"
+        );
+    }
+
+    #[test]
+    fn backend_scopes_do_not_leak_between_threads() {
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let threads: Vec<_> = ["first", "second"]
+            .into_iter()
+            .map(|name| {
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    let selected = GitBackend {
+                        program: name.to_owned(),
+                        ..Default::default()
+                    };
+                    with_selected_backend(selected, || {
+                        barrier.wait();
+                        assert_eq!(backend().program, name);
+                    });
+                    assert_ne!(backend().program, name);
+                })
+            })
+            .collect();
+        for thread in threads {
+            assert!(thread.join().is_ok());
+        }
+    }
+
+    #[test]
+    fn nested_repositories_do_not_inherit_the_parent_override()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::settings::RepoGitSettings;
+        let dir =
+            std::env::temp_dir().join(format!("ramal-route-test-{}-{}", std::process::id(), now()));
+        let nested = dir.join("nested");
+        std::fs::create_dir_all(nested.join(".git"))?;
+        let routes = BackendRouting {
+            default: GitBackend {
+                program: "default-git".into(),
+                ..Default::default()
+            },
+            repositories: vec![RepoGitSettings {
+                path: dir.clone(),
+                program: "parent-git".into(),
+                ..Default::default()
+            }],
+        };
+        assert_eq!(resolve_backend(&dir, &routes).program, "parent-git");
+        assert_eq!(resolve_backend(&nested, &routes).program, "default-git");
+        std::fs::remove_dir(nested.join(".git"))?;
+        std::fs::remove_dir(nested)?;
+        std::fs::remove_dir(dir)?;
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn repository_routing_supports_local_wsl_and_overrides() {
+        use crate::settings::{RepoGitMode, RepoGitSettings};
+        let local = PathBuf::from(r"C:\work\repo");
+        let wsl = PathBuf::from(r"\\wsl.localhost\Ubuntu\home\repo");
+        let routes = BackendRouting {
+            default: GitBackend {
+                program: "git.exe".into(),
+                ..Default::default()
+            },
+            repositories: vec![RepoGitSettings {
+                path: local.clone(),
+                mode: RepoGitMode::Wsl,
+                distribution: "Debian".into(),
+                program: "/usr/bin/git".into(),
+                ssh_config: "/home/me/.ssh/work config".into(),
+            }],
+        };
+        let automatic = resolve_backend(&wsl, &routes);
+        assert_eq!(
+            (automatic.program.as_str(), automatic.distribution.as_str()),
+            ("git", "Ubuntu")
+        );
+        let selected = resolve_backend(&local.join("subdir"), &routes);
+        assert_eq!(
+            (selected.program.as_str(), selected.distribution.as_str()),
+            ("/usr/bin/git", "Debian")
+        );
+        assert_eq!(selected.ssh_config, "/home/me/.ssh/work config");
+        let other = resolve_backend(Path::new(r"C:\work\other"), &routes);
+        assert_eq!(
+            (other.program.as_str(), other.distribution.as_str()),
+            ("git.exe", "")
+        );
+        assert!(same_repo_path(Path::new(r"\\wsl$\Ubuntu\home\repo"), &wsl));
+        assert!(!same_repo_path(Path::new(r"\\wsl$\Ubuntu\home\Repo"), &wsl));
+    }
+
+    #[test]
     fn gitignore_lines() {
         assert_eq!(gitignore_with("", "/a.log").as_deref(), Some("/a.log\n"));
         assert_eq!(
@@ -1407,10 +1993,42 @@ second.
         assert_eq!(stats[2], ("new.rs".to_owned(), Some(3), Some(0)));
     }
 
+    #[test]
+    fn commit_snapshot_lists_files_at_the_selected_revision() {
+        let dir = std::env::temp_dir().join(format!("ramal-snapshot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        let git = |args: &[&str]| run(Some(&dir), args);
+        for args in [
+            &["init", "-q"][..],
+            &["config", "user.name", "t"],
+            &["config", "user.email", "t@t"],
+        ] {
+            assert!(git(args).is_ok());
+        }
+        assert!(std::fs::write(dir.join("first file"), "first\n").is_ok());
+        assert!(git(&["add", "."]).is_ok());
+        assert!(git(&["commit", "-q", "-m", "first"]).is_ok());
+        let first = git(&["rev-parse", "HEAD"]).unwrap_or_default();
+        assert!(std::fs::write(dir.join("later"), "second\n").is_ok());
+        assert!(git(&["add", "."]).is_ok());
+        assert!(git(&["commit", "-q", "-m", "second"]).is_ok());
+        let detail = commit_detail(&dir, first.trim());
+        let _ = std::fs::remove_dir_all(&dir);
+        let paths: Vec<String> = detail
+            .ok()
+            .and_then(|d| d.snapshot_files.ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|f| f.path)
+            .collect();
+        assert_eq!(paths, ["first file"]);
+    }
+
     /// Two stashes made in the same minute keep names of their own, and each knows its commit.
     #[test]
     fn stashes_are_named_by_number() {
-        let dir = std::env::temp_dir().join(format!("gitcraft-stashes-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ramal-stashes-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::create_dir_all(&dir);
         let git = |args: &[&str]| run(Some(&dir), args);
@@ -1436,5 +2054,476 @@ second.
         assert_eq!(names, ["stash@{0}", "stash@{1}"]);
         assert_eq!(list[0].message, "c");
         assert!(list.iter().all(|s| s.base == head.trim()));
+    }
+}
+
+/// A private temporary directory, removed after making a patch, even when Git fails.
+struct PatchTemp(PathBuf);
+impl PatchTemp {
+    fn new() -> Result<Self, String> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        for _ in 0..100 {
+            let dir = std::env::temp_dir().join(format!(
+                "ramal-patch-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return Ok(Self(dir)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(format!("Could not create temporary directory: {e}")),
+            }
+        }
+        Err("Could not create temporary directory".into())
+    }
+}
+impl Drop for PatchTemp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Export the selected working-tree files against HEAD without changing the real Git index.
+pub fn create_patch(repo: &Path, paths: &[String], destination: &Path) -> Result<String, String> {
+    with_repo(Some(repo), || create_patch_scoped(repo, paths, destination))
+}
+
+fn create_patch_scoped(
+    repo: &Path,
+    paths: &[String],
+    destination: &Path,
+) -> Result<String, String> {
+    if paths.is_empty() {
+        return Err("Select at least one file".into());
+    }
+    let current = status(repo)?;
+    if current.conflicted.iter().any(|file| {
+        paths.contains(&file.path) || file.old_path.as_ref().is_some_and(|p| paths.contains(p))
+    }) {
+        return Err("A selected file has conflicts; resolve them before exporting".into());
+    }
+    let tmp = PatchTemp::new()?;
+    let index = tmp.0.join("index");
+    let git = |args: &[&str]| -> Result<Vec<u8>, String> {
+        let mut cmd = git_cmd();
+        set_git_env(&mut cmd, "GIT_INDEX_FILE", git_path_arg(&index)?);
+        let out = cmd
+            .arg("-C")
+            .arg(git_path_arg(repo)?)
+            .arg("--literal-pathspecs")
+            .args(args)
+            .output()
+            .map_err(|e| format!("could not run git: {e}"))?;
+        if out.status.success() {
+            Ok(out.stdout)
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).trim().to_owned())
+        }
+    };
+    let head_exists = !head(repo).is_empty();
+    git(&["read-tree", if head_exists { "HEAD" } else { "--empty" }])?;
+    let mut index_entries = vec!["ls-files", "--stage", "-z", "--"];
+    index_entries.extend(paths.iter().map(String::as_str));
+    let has_submodule = |entries: &[u8]| {
+        entries
+            .split(|b| *b == 0)
+            .any(|line| line.starts_with(b"160000 "))
+    };
+    if has_submodule(&git(&index_entries)?) {
+        return Err("Patches cannot include submodules".into());
+    }
+    let mut add = vec!["add", "-A", "--"];
+    add.extend(paths.iter().map(String::as_str));
+    git(&add)?;
+    if has_submodule(&git(&index_entries)?) {
+        return Err("Patches cannot include submodules".into());
+    }
+    let patch = git(&[
+        "diff",
+        "--cached",
+        "--binary",
+        "--full-index",
+        "--no-ext-diff",
+        "--no-textconv",
+    ])?;
+    if patch.is_empty() {
+        return Err("The selected files have no changes relative to HEAD".into());
+    }
+    std::fs::write(destination, patch).map_err(|e| format!("Could not save patch: {e}"))?;
+    Ok(destination.display().to_string())
+}
+
+/// Check first; Git then applies the patch atomically to the working tree, leaving the index alone.
+pub fn apply_patch(repo: &Path, patch: &Path) -> Result<String, String> {
+    with_repo(Some(repo), || apply_patch_scoped(repo, patch))
+}
+
+fn apply_patch_scoped(repo: &Path, patch: &Path) -> Result<String, String> {
+    if let Some(error) = &backend().error {
+        return Err(error.clone());
+    }
+    let patch = std::fs::canonicalize(patch).map_err(|e| format!("Could not open patch: {e}"))?;
+    let contents = std::fs::read(&patch).map_err(|e| format!("Could not open patch: {e}"))?;
+    if contents.split(|b| *b == b'\n').any(|line| {
+        (line.starts_with(b"index ") && line.ends_with(b" 160000"))
+            || [
+                b"old mode 160000".as_slice(),
+                b"new mode 160000",
+                b"new file mode 160000",
+                b"deleted file mode 160000",
+            ]
+            .contains(&line)
+    }) {
+        return Err("Patches cannot include submodules".into());
+    }
+    for check in [true, false] {
+        let mut cmd = git_cmd();
+        cmd.arg("-C").arg(git_path_arg(repo)?).arg("apply");
+        if check {
+            cmd.arg("--check");
+        }
+        let out = cmd
+            .arg("--")
+            .arg(git_path_arg(&patch)?)
+            .output()
+            .map_err(|e| format!("could not run git: {e}"))?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+        }
+    }
+    Ok(patch.display().to_string())
+}
+
+#[cfg(test)]
+mod patch_tests {
+    use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn canonical_windows_paths_are_usable_by_git() -> Result<(), String> {
+        assert_eq!(
+            process_path(Path::new(r"\\?\C:\work\changes.patch"))?,
+            r"C:\work\changes.patch"
+        );
+        assert_eq!(
+            process_path(Path::new(r"\\?\UNC\server\share\changes.patch"))?,
+            r"\\server\share\changes.patch"
+        );
+        Ok(())
+    }
+
+    fn write(dir: &Path, path: &str, data: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+        let file = dir.join(path);
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(file, data)?;
+        Ok(())
+    }
+    fn command(dir: &Path, args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
+        Ok(run(Some(dir), args)?)
+    }
+    fn init(repo: &Path) -> Result<(), Box<dyn std::error::Error>> {
+        std::fs::create_dir_all(repo)?;
+        command(repo, &["init", "-q"])?;
+        command(repo, &["config", "user.name", "Test"])?;
+        command(repo, &["config", "user.email", "test@example.invalid"])?;
+        command(repo, &["config", "core.autocrlf", "false"])?;
+        Ok(())
+    }
+
+    #[test]
+    fn portable_patch_preserves_index_and_includes_binary_and_renames()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = PatchTemp::new()?;
+        let source = tmp.0.join("source");
+        let target = tmp.0.join("target");
+        let patch = tmp.0.join("changes.patch");
+        init(&source)?;
+        write(&source, "both.txt", b"base\n")?;
+        write(&source, "old.txt", b"rename me\n")?;
+        write(&source, "ignored.txt", b"unchanged\n")?;
+        command(&source, &["add", "."])?;
+        command(&source, &["commit", "-qm", "base"])?;
+        command(
+            &tmp.0,
+            &[
+                "clone",
+                "-c",
+                "core.autocrlf=false",
+                "-q",
+                "source",
+                "target",
+            ],
+        )?;
+        write(&source, "both.txt", b"staged\n")?;
+        command(&source, &["add", "both.txt"])?;
+        write(&source, "both.txt", b"staged and unstaged\n")?;
+        command(&source, &["mv", "old.txt", "new.txt"])?;
+        write(&source, "new.txt", b"rename me\nchanged\n")?;
+        write(&source, "binary[1].bin", &[0, 1, 2, 255, 0, 10])?;
+        write(&source, "ignored.txt", b"not selected\n")?;
+        let before = command(&source, &["diff", "--cached", "--binary"])?;
+        let paths = ["both.txt", "old.txt", "new.txt", "binary[1].bin"].map(str::to_owned);
+        create_patch(&source, &paths, &patch)?;
+        assert_eq!(command(&source, &["diff", "--cached", "--binary"])?, before);
+        apply_patch(&target, &patch)?;
+        assert_eq!(
+            std::fs::read(target.join("both.txt"))?,
+            b"staged and unstaged\n"
+        );
+        assert_eq!(
+            std::fs::read(target.join("new.txt"))?,
+            b"rename me\nchanged\n"
+        );
+        assert!(!target.join("old.txt").exists());
+        assert_eq!(
+            std::fs::read(target.join("binary[1].bin"))?,
+            [0, 1, 2, 255, 0, 10]
+        );
+        assert_eq!(std::fs::read(target.join("ignored.txt"))?, b"unchanged\n");
+        assert!(command(&target, &["diff", "--cached"])?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn patch_rejects_conflicts_without_partial_application()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = PatchTemp::new()?;
+        let source = tmp.0.join("source");
+        let target = tmp.0.join("target");
+        let patch = tmp.0.join("changes.patch");
+        init(&source)?;
+        write(&source, "a.txt", b"a\n")?;
+        write(&source, "b.txt", b"b\n")?;
+        command(&source, &["add", "."])?;
+        command(&source, &["commit", "-qm", "base"])?;
+        command(
+            &tmp.0,
+            &[
+                "clone",
+                "-c",
+                "core.autocrlf=false",
+                "-q",
+                "source",
+                "target",
+            ],
+        )?;
+        write(&source, "a.txt", b"changed a\n")?;
+        write(&source, "b.txt", b"changed b\n")?;
+        create_patch(&source, &["a.txt".into(), "b.txt".into()], &patch)?;
+        write(&target, "b.txt", b"local change\n")?;
+        assert!(apply_patch(&target, &patch).is_err());
+        assert_eq!(std::fs::read(target.join("a.txt"))?, b"a\n");
+        assert_eq!(std::fs::read(target.join("b.txt"))?, b"local change\n");
+        Ok(())
+    }
+
+    #[test]
+    fn submodules_are_not_silently_exported_or_applied() -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = PatchTemp::new()?;
+        let repo = tmp.0.join("source");
+        init(&repo)?;
+        write(&repo, "file.txt", b"base\n")?;
+        command(&repo, &["add", "."])?;
+        command(&repo, &["commit", "-qm", "base"])?;
+        let commit = command(&repo, &["rev-parse", "HEAD"])?;
+        command(
+            &repo,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                "160000",
+                commit.trim(),
+                "module",
+            ],
+        )?;
+        command(&repo, &["commit", "-qm", "submodule"])?;
+        let patch = tmp.0.join("submodule.patch");
+        assert_eq!(
+            create_patch(&repo, &["module".into()], &patch)
+                .err()
+                .as_deref(),
+            Some("Patches cannot include submodules")
+        );
+        std::fs::write(
+            &patch,
+            b"diff --git a/module b/module\nindex 1234567..7654321 160000\n",
+        )?;
+        assert_eq!(
+            apply_patch(&repo, &patch).err().as_deref(),
+            Some("Patches cannot include submodules")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn partial_stash_keeps_unselected_files_and_restores_index()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = PatchTemp::new()?;
+        let repo = tmp.0.join("source");
+        init(&repo)?;
+        write(&repo, "tracked.txt", b"base\n")?;
+        write(&repo, "other.txt", b"base\n")?;
+        command(&repo, &["add", "."])?;
+        command(&repo, &["commit", "-qm", "base"])?;
+        write(&repo, "tracked.txt", b"staged\n")?;
+        command(&repo, &["add", "tracked.txt"])?;
+        write(&repo, "tracked.txt", b"working\n")?;
+        write(&repo, "other.txt", b"untouched change\n")?;
+        write(&repo, "new[1].txt", b"new\n")?;
+        command(
+            &repo,
+            &[
+                "stash",
+                "push",
+                "--include-untracked",
+                "--",
+                ":(literal)tracked.txt",
+                ":(literal)new[1].txt",
+            ],
+        )?;
+        assert_eq!(
+            std::fs::read(repo.join("other.txt"))?,
+            b"untouched change\n"
+        );
+        assert_eq!(std::fs::read(repo.join("tracked.txt"))?, b"base\n");
+        assert!(!repo.join("new[1].txt").exists());
+        assert!(!command(&repo, &["stash", "show", "--include-untracked"])?.contains("other.txt"));
+        command(&repo, &["stash", "pop", "--index"])?;
+        assert_eq!(
+            std::fs::read(repo.join("other.txt"))?,
+            b"untouched change\n"
+        );
+        assert_eq!(std::fs::read(repo.join("tracked.txt"))?, b"working\n");
+        assert_eq!(std::fs::read(repo.join("new[1].txt"))?, b"new\n");
+        assert!(command(&repo, &["diff", "--cached", "--", "tracked.txt"])?.contains("+staged"));
+        Ok(())
+    }
+
+    #[test]
+    fn patch_from_unborn_repository() -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = PatchTemp::new()?;
+        let source = tmp.0.join("source");
+        let target = tmp.0.join("target");
+        init(&source)?;
+        init(&target)?;
+        write(&source, "new.txt", b"new file\n")?;
+        let patch = tmp.0.join("new.patch");
+        create_patch(&source, &["new.txt".into()], &patch)?;
+        apply_patch(&target, &patch)?;
+        assert_eq!(std::fs::read(target.join("new.txt"))?, b"new file\n");
+        assert!(command(&source, &["diff", "--cached"])?.is_empty());
+        Ok(())
+    }
+}
+
+#[cfg(all(test, windows))]
+mod wsl_backend_tests {
+    use super::*;
+
+    struct WslTemp {
+        root: PathBuf,
+        path: PathBuf,
+    }
+    impl Drop for WslTemp {
+        fn drop(&mut self) {
+            if self.path.is_absolute()
+                && self.path.parent() == Some(self.root.as_path())
+                && self
+                    .path
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("ramal-wsl-test-"))
+            {
+                let _ = std::fs::remove_dir_all(&self.path);
+            }
+        }
+    }
+
+    /// Run separately because the backend is intentionally fixed for an entire process.
+    #[test]
+    #[ignore = "requires a configured WSL distribution"]
+    fn exercises_wsl_git_on_an_isolated_repository() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::settings::{RepoGitMode, RepoGitSettings};
+        let distro = std::env::var("RAMAL_TEST_WSL_DISTRO")?;
+        let tmp = PatchTemp::new()?;
+        let repo = tmp.0.join("source repo");
+        let copy = tmp.0.join("clone repo");
+        let override_repo = RepoGitSettings {
+            path: repo.clone(),
+            mode: RepoGitMode::Wsl,
+            distribution: distro.clone(),
+            ssh_config: "/home/test/.ssh/work config".into(),
+            ..Default::default()
+        };
+        let mut override_copy = override_repo.clone();
+        override_copy.path = copy.clone();
+        override_copy.ssh_config.clear();
+        configure_backend("", "", &[override_repo.clone(), override_copy]);
+        init(&repo)?;
+        assert_eq!(
+            run(Some(&repo), &["config", "--get", "core.sshCommand"])?.trim(),
+            "ssh -F '/home/test/.ssh/work config'"
+        );
+        run(Some(&repo), &["config", "user.name", "Ramal Test"])?;
+        run(
+            Some(&repo),
+            &["config", "user.email", "ramal-test@example.invalid"],
+        )?;
+        std::fs::write(repo.join("file.txt"), "first\n")?;
+        run(Some(&repo), &["add", "--", "file.txt"]).map_err(|e| format!("add: {e}"))?;
+        run(Some(&repo), &["commit", "-m", "initial"]).map_err(|e| format!("commit: {e}"))?;
+        assert_eq!(
+            std::fs::canonicalize(toplevel(&repo)?)?,
+            std::fs::canonicalize(&repo)?
+        );
+        assert!(worktrees(&repo)?.iter().any(|wt| wt.current));
+        std::fs::write(repo.join("file.txt"), "changed\n")?;
+        assert!(!status(&repo)?.unstaged.is_empty());
+        let patch = tmp.0.join("change.patch");
+        create_patch(&repo, &["file.txt".into()], &patch)
+            .map_err(|e| format!("create patch: {e}"))?;
+        clone(&repo.to_string_lossy(), &copy, None).map_err(|e| format!("clone: {e}"))?;
+        apply_patch(&copy, &patch).map_err(|e| format!("apply patch: {e}"))?;
+        assert_eq!(std::fs::read_to_string(copy.join("file.txt"))?, "changed\n");
+
+        // Exercise the same path conversion for a repository inside the Linux filesystem.
+        if distro.contains(['/', '\\']) {
+            return Err("invalid distribution name".into());
+        }
+        let root = PathBuf::from(format!(r"\\wsl.localhost\{distro}\tmp"));
+        let path = root.join(format!("ramal-wsl-test-{}-{}", std::process::id(), now()));
+        std::fs::create_dir(&path)?;
+        let linux_tmp = WslTemp { root, path };
+        let linux_repo = linux_tmp.path.join("linux repo");
+        init(&linux_repo)?;
+        let native_repo = tmp.0.join("native repo");
+        init(&native_repo)?;
+        let native = native_repo.clone();
+        let linux = linux_repo.clone();
+        let local_check = std::thread::spawn(move || run(Some(&native), &["--version"]));
+        let wsl_check = std::thread::spawn(move || run(Some(&linux), &["--version"]));
+        let local_version = local_check
+            .join()
+            .map_err(|_| "native Git thread failed")??;
+        let wsl_version = wsl_check.join().map_err(|_| "WSL Git thread failed")??;
+        assert!(local_version.to_ascii_lowercase().contains("windows"));
+        assert!(!wsl_version.to_ascii_lowercase().contains("windows"));
+        run(Some(&linux_repo), &["config", "user.name", "Ramal Test"])?;
+        run(
+            Some(&linux_repo),
+            &["config", "user.email", "ramal-test@example.invalid"],
+        )?;
+        std::fs::write(linux_repo.join("file.txt"), "linux\n")?;
+        run(Some(&linux_repo), &["add", "--", "file.txt"])?;
+        run(Some(&linux_repo), &["commit", "-m", "initial"])?;
+        assert_eq!(
+            std::fs::canonicalize(toplevel(&linux_repo)?)?,
+            std::fs::canonicalize(&linux_repo)?
+        );
+        assert!(worktrees(&linux_repo)?.iter().any(|wt| wt.current));
+        Ok(())
     }
 }

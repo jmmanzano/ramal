@@ -151,7 +151,7 @@ impl Tokens {
     }
 
     /// The tokens recoloured with a VS Code theme's workbench colours (as CodeCraft does). The
-    /// base is gitcraft's dark or light palette, whichever matches the theme, for anything it
+    /// base is ramal's dark or light palette, whichever matches the theme, for anything it
     /// doesn't set.
     pub fn with_vscode(vs: &EditorTheme) -> Self {
         let base = Tokens::for_kind(if vs.dark {
@@ -281,11 +281,21 @@ fn over(bottom: Color32, top: Color32) -> Color32 {
 }
 
 fn tokens_id() -> egui::Id {
-    egui::Id::new("gitcraft-theme")
+    egui::Id::new("ramal-theme")
 }
 
 pub fn semibold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("semibold".into()))
+}
+
+/// Standard card used for application and repository modal dialogs.
+pub fn modal_frame(ctx: &egui::Context, t: Tokens) -> egui::Frame {
+    egui::Frame::new()
+        .fill(t.card)
+        .stroke(egui::Stroke::new(1.0, t.field_border))
+        .corner_radius(t.radius_lg)
+        .inner_margin(egui::Margin::same(18))
+        .shadow(ctx.global_style().visuals.window_shadow)
 }
 
 pub fn medium(size: f32) -> FontId {

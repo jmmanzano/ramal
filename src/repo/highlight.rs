@@ -45,7 +45,7 @@ pub fn highlight<'a>(
     }
     let syntax = syntax_for(path)?;
     let theme = crate::code_theme::current_theme(dark);
-    // gitcraft's styles leave plain text uncoloured, for the text colour of the theme.
+    // ramal's styles leave plain text uncoloured, for the text colour of the theme.
     let plain = Tokens::for_kind(if dark {
         ThemeKind::Dark
     } else {

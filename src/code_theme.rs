@@ -1,4 +1,4 @@
-//! The colours code is shown with in diffs and blame: one of gitcraft's own styles (the same as
+//! The colours code is shown with in diffs and blame: one of ramal's own styles (the same as
 //! CodeCraft's), or a VS Code colour theme imported in the settings, which also colours the rest
 //! of the window.
 //!
@@ -37,7 +37,7 @@ pub fn current_theme(dark: bool) -> Theme {
     }
 }
 
-/// gitcraft's own code colours (CodeCraft's), for when a VS Code theme isn't chosen.
+/// ramal's own code colours (CodeCraft's), for when a VS Code theme isn't chosen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SyntaxStyle {
     /// Warm: orange keywords, olive strings, gold functions.
@@ -241,7 +241,7 @@ impl SyntaxStyle {
         };
         Theme {
             name: Some(format!(
-                "gitcraft {} {}",
+                "ramal {} {}",
                 self.label(),
                 if dark { "Dark" } else { "Light" }
             )),

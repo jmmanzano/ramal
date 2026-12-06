@@ -26,9 +26,29 @@ pub struct Profile {
     pub email: String,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RepoGitMode {
+    #[default]
+    Automatic,
+    Local,
+    Wsl,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RepoGitSettings {
+    pub path: std::path::PathBuf,
+    pub mode: RepoGitMode,
+    pub program: String,
+    pub distribution: String,
+    pub ssh_config: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Language used throughout the interface.
+    pub language: crate::i18n::Language,
     /// Interface zoom (1.0 = 100 %).
     pub ui_scale: f32,
     pub terminal_font: f32,
@@ -50,6 +70,8 @@ pub struct Settings {
     /// An absolute date column (tips show a relative date either way).
     pub show_date: bool,
     pub show_hash: bool,
+    /// Tint successive commit rows with different colours.
+    pub color_commit_rows: bool,
     /// Diffs side by side rather than unified.
     pub diff_split: bool,
     /// Diffs show the whole file, not just the lines around the changes.
@@ -66,16 +88,24 @@ pub struct Settings {
     pub notifications: bool,
     /// Ask GitHub every 12 hours whether a newer release exists.
     pub check_updates: bool,
+    /// Use Linux desktop helpers directly when running under WSL.
+    pub wsl_integration: bool,
+    /// Git executable on the local system; empty uses PATH.
+    pub git_program: String,
+    pub repository_git: Vec<RepoGitSettings>,
     /// The theme code is coloured with in diffs and blame.
     pub theme: CodeTheme,
     /// VS Code colour themes imported into the settings.
     pub imported_themes: Vec<vscode::ThemeInfo>,
     pub profiles: Vec<Profile>,
+    pub branch_styles: Vec<crate::branch_styles::Rule>,
+    pub task_templates: Vec<crate::task_links::Template>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: crate::i18n::Language::default(),
             ui_scale: 1.0,
             terminal_font: 12.5,
             shell: String::new(),
@@ -89,6 +119,7 @@ impl Default for Settings {
             show_author: true,
             show_date: false,
             show_hash: false,
+            color_commit_rows: false,
             diff_split: false,
             diff_whole_file: false,
             files_as_tree: false,
@@ -97,14 +128,19 @@ impl Default for Settings {
             editor: "code".to_owned(),
             notifications: true,
             check_updates: true,
+            wsl_integration: false,
+            git_program: String::new(),
+            repository_git: Vec::new(),
             theme: CodeTheme::default(),
             imported_themes: Vec::new(),
             profiles: Vec::new(),
+            branch_styles: Vec::new(),
+            task_templates: Vec::new(),
         }
     }
 }
 
-/// The code's theme: one of gitcraft's own, or a VS Code colour theme imported, which also
+/// The code's theme: one of ramal's own, or a VS Code colour theme imported, which also
 /// colours the rest of the window.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum CodeTheme {
@@ -119,7 +155,7 @@ impl Default for CodeTheme {
 }
 
 fn id() -> egui::Id {
-    egui::Id::new("gitcraft-settings")
+    egui::Id::new("ramal-settings")
 }
 
 impl Settings {
@@ -129,6 +165,7 @@ impl Settings {
     }
 
     pub fn set(&self, ctx: &egui::Context) {
+        crate::i18n::set_language(self.language);
         ctx.data_mut(|d| d.insert_temp(id(), self.clone()));
         ctx.set_zoom_factor(self.ui_scale.clamp(0.7, 2.0));
     }
@@ -148,7 +185,7 @@ impl Settings {
         let section = |ui: &mut Ui, title: &str| {
             ui.add_space(10.0);
             ui.label(
-                RichText::new(title)
+                RichText::new(crate::i18n::tr(title))
                     .font(theme::semibold(10.5))
                     .color(t.text_faint),
             );
@@ -157,48 +194,75 @@ impl Settings {
 
         section(ui, "INTERFACE");
         egui::Grid::new("settings-ui").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
-            ui.label("Zoom");
+            ui.label(crate::i18n::tr("Language"));
+            egui::ComboBox::from_id_salt("settings-language")
+                .selected_text(match self.language {
+                    crate::i18n::Language::English => "English",
+                    crate::i18n::Language::SpanishSpain => "Español (España)",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.language, crate::i18n::Language::English, crate::i18n::tr("English"));
+                    ui.selectable_value(&mut self.language, crate::i18n::Language::SpanishSpain, "Español (España)");
+                });
+            ui.end_row();
+            ui.label(crate::i18n::tr("Zoom"));
             self.zoom(ui);
             ui.end_row();
-            ui.label("Branch column width");
+            ui.label(crate::i18n::tr("Branch column width"));
             slider(ui, &mut self.refs_width, 150.0..=2000.0, 10.0, SliderUnit::Suffix(" px"));
             ui.end_row();
-            ui.label("Graph columns");
+            ui.label(crate::i18n::tr("Graph columns"));
             ui.horizontal(|ui| {
-                ui.checkbox(&mut self.show_author, "Author");
-                ui.checkbox(&mut self.show_date, "Date");
+                ui.checkbox(&mut self.show_author, crate::i18n::tr("Author"));
+                ui.checkbox(&mut self.show_date, crate::i18n::tr("Date"));
                 ui.checkbox(&mut self.show_hash, "Hash");
             });
             ui.end_row();
-            ui.label("Avatars");
-            ui.checkbox(&mut self.avatars, "Load from GitHub, GitLab or Gravatar")
-                .on_hover_text("On a GitHub repository, its commit list says which account each author is; on GitLab, the host is asked by email. Other authors: an MD5 hash of the email goes to gravatar.com. Cached on disk.");
+            ui.label(crate::i18n::tr("Commit rows"));
+            ui.checkbox(&mut self.color_commit_rows, crate::i18n::tr("Colour row backgrounds"));
             ui.end_row();
-            ui.label("Notifications");
-            ui.checkbox(&mut self.notifications, "When a long operation ends in the background");
+            ui.label(crate::i18n::tr("Avatars"));
+            ui.checkbox(&mut self.avatars, crate::i18n::tr("Load from GitHub, GitLab or Gravatar"))
+                .on_hover_text(crate::i18n::tr("On a GitHub repository, its commit list says which account each author is; on GitLab, the host is asked by email. Other authors: an MD5 hash of the email goes to gravatar.com. Cached on disk."));
+            ui.end_row();
+            ui.label(crate::i18n::tr("Notifications"));
+            ui.checkbox(&mut self.notifications, crate::i18n::tr("When a long operation ends in the background"));
             ui.end_row();
             if let Some(appimage) = crate::desktop_entry::appimage() {
-                ui.label("Applications menu");
+                ui.label(crate::i18n::tr("Applications menu"));
                 ui.horizontal(|ui| {
                     if crate::desktop_entry::installed() {
-                        if ui.button("Remove gitcraft").clicked() {
+                        if ui.button(crate::i18n::tr("Remove ramal")).clicked() {
                             let _ = crate::desktop_entry::uninstall();
                         }
-                    } else if ui.button("Add gitcraft").clicked() {
+                    } else if ui.button(crate::i18n::tr("Add ramal")).clicked() {
                         let _ = crate::desktop_entry::install(&appimage);
                     }
                     ui.label(
-                        RichText::new("Starts this AppImage; follows it when you replace it")
+                        RichText::new(crate::i18n::tr("Starts this AppImage; follows it when you replace it"))
                             .color(t.text_faint)
                             .small(),
                     );
                 });
                 ui.end_row();
             }
-            ui.label("Updates");
-            ui.checkbox(&mut self.check_updates, "Check GitHub for a new version every 12 hours");
+            ui.label(crate::i18n::tr("Updates"));
+            ui.checkbox(&mut self.check_updates, crate::i18n::tr("Check GitHub for a new version every 12 hours"));
             ui.end_row();
+            #[cfg(target_os = "linux")]
+            {
+                ui.label("WSL");
+                ui.checkbox(&mut self.wsl_integration, crate::i18n::tr("Use Linux desktop integration in WSL"))
+                    .on_hover_text(crate::i18n::tr("Open links with xdg-open and choose folders with zenity. Both must be installed in Linux."));
+                ui.end_row();
+            }
         });
+
+        section(ui, "GLOBAL BRANCH STYLES");
+        crate::branch_styles::editor(ui, &mut self.branch_styles);
+
+        section(ui, "TASK LINKS");
+        crate::task_links::editor(ui, &mut self.task_templates);
 
         section(ui, "THEMES");
         self.themes(ui);
@@ -208,23 +272,38 @@ impl Settings {
             .num_columns(2)
             .spacing([16.0, 8.0])
             .show(ui, |ui| {
-                ui.label("Fetch in the background");
+                ui.label(crate::i18n::tr("Git executable"));
+                ui.add(egui::TextEdit::singleline(&mut self.git_program).desired_width(300.0).hint_text(crate::i18n::tr("git from PATH")));
+                ui.end_row();
+                ui.label("");
+                ui.label(crate::i18n::tr("Used for local repositories by default; WSL folders use their distribution's Git."));
+                ui.end_row();
+                ui.label("");
+                ui.label(crate::i18n::tr("Restart Ramal to apply Git changes."));
+                ui.end_row();
+                ui.label(crate::i18n::tr("Fetch in the background"));
                 ui.horizontal(|ui| {
                     ui.add(
                         egui::DragValue::new(&mut self.auto_fetch_minutes)
                             .range(0..=240)
                             .suffix(" min"),
                     );
-                    ui.label(RichText::new("0 = off").color(t.text_faint).small());
+                    ui.label(
+                        RichText::new(crate::i18n::tr("0 = off"))
+                            .color(t.text_faint)
+                            .small(),
+                    );
                 });
                 ui.end_row();
-                ui.label("Editor command");
+                ui.label(crate::i18n::tr("Editor command"));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.editor)
                         .hint_text("code")
                         .desired_width(200.0),
                 )
-                .on_hover_text("Run with a folder or file path, e.g. code, subl, idea");
+                .on_hover_text(crate::i18n::tr(
+                    "Run with a folder or file path, e.g. code, subl, idea",
+                ));
                 ui.end_row();
             });
 
@@ -233,7 +312,7 @@ impl Settings {
             .num_columns(2)
             .spacing([16.0, 8.0])
             .show(ui, |ui| {
-                ui.label("Default shell");
+                ui.label(crate::i18n::tr("Default shell"));
                 let shells = crate::terminal::available_shells();
                 let current = shells
                     .iter()
@@ -243,13 +322,17 @@ impl Settings {
                 egui::ComboBox::from_id_salt("settings-shell")
                     .selected_text(current)
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.shell, String::new(), "System default");
+                        ui.selectable_value(
+                            &mut self.shell,
+                            String::new(),
+                            crate::i18n::tr("System default"),
+                        );
                         for s in &shells {
                             ui.selectable_value(&mut self.shell, s.program.clone(), &s.label);
                         }
                     });
                 ui.end_row();
-                ui.label("Font size");
+                ui.label(crate::i18n::tr("Font size"));
                 slider(
                     ui,
                     &mut self.terminal_font,
@@ -262,9 +345,9 @@ impl Settings {
 
         section(ui, "IDENTITIES");
         ui.label(
-            RichText::new(
+            RichText::new(crate::i18n::tr(
                 "Name and email pairs you can apply to a repository from its commit box.",
-            )
+            ))
             .color(t.text_dim)
             .small(),
         );
@@ -273,12 +356,12 @@ impl Settings {
             ui.horizontal(|ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut p.label)
-                        .hint_text("Work")
+                        .hint_text(crate::i18n::tr("Work"))
                         .desired_width(80.0),
                 );
                 ui.add(
                     egui::TextEdit::singleline(&mut p.name)
-                        .hint_text("Name")
+                        .hint_text(crate::i18n::tr("Name"))
                         .desired_width(140.0),
                 );
                 ui.add(
@@ -294,7 +377,7 @@ impl Settings {
         if let Some(i) = remove {
             self.profiles.remove(i);
         }
-        if ui.button("Add identity").clicked() {
+        if ui.button(crate::i18n::tr("Add identity")).clicked() {
             self.profiles.push(Profile::default());
         }
         *self != before
@@ -311,19 +394,23 @@ impl Settings {
             slider(ui, &mut draft, 0.7..=2.0, 0.05, SliderUnit::Percent);
             let pending = (draft - self.ui_scale).abs() > 0.001;
             if ui
-                .add_enabled(pending, egui::Button::new("Apply"))
+                .add_enabled(pending, egui::Button::new(crate::i18n::tr("Apply")))
                 .clicked()
             {
                 self.ui_scale = draft;
             }
-            if pending && ui.add(egui::Button::new("Cancel").frame(false)).clicked() {
+            if pending
+                && ui
+                    .add(egui::Button::new(crate::i18n::tr("Cancel")).frame(false))
+                    .clicked()
+            {
                 draft = self.ui_scale;
             }
         });
         ui.data_mut(|d| d.insert_temp(id, draft));
     }
 
-    /// gitcraft's code styles as cards, the VS Code themes imported below them.
+    /// ramal's code styles as cards, the VS Code themes imported below them.
     fn themes(&mut self, ui: &mut Ui) {
         let t = Tokens::get(ui.ctx());
         egui::Grid::new("settings-themes")
@@ -354,14 +441,16 @@ impl Settings {
         }
         ui.add_space(14.0);
         ui.label(
-            RichText::new("VS CODE THEMES")
+            RichText::new(crate::i18n::tr("VS CODE THEMES"))
                 .font(theme::semibold(10.5))
                 .color(t.text_faint),
         );
         ui.label(
-            RichText::new("A VS Code theme colours the whole window, not just the code.")
-                .color(t.text_faint)
-                .small(),
+            RichText::new(crate::i18n::tr(
+                "A VS Code theme colours the whole window, not just the code.",
+            ))
+            .color(t.text_faint)
+            .small(),
         );
         ui.add_space(4.0);
         let mut remove = None;
@@ -405,7 +494,7 @@ impl Settings {
     /// adds it to the VS Code themes.
     fn import_button(&mut self, ui: &mut Ui) {
         let t = Tokens::get(ui.ctx());
-        let resp = ui.button("Import VS Code themes…");
+        let resp = ui.button(crate::i18n::tr("Import VS Code themes…"));
         egui::Popup::menu(&resp)
             .style(theme::menu_style)
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -415,7 +504,10 @@ impl Settings {
                     egui::Frame::new()
                         .inner_margin(egui::Margin::symmetric(16, 4))
                         .show(ui, |ui| {
-                            ui.label(RichText::new("No VS Code themes found").color(t.text_faint));
+                            ui.label(
+                                RichText::new(crate::i18n::tr("No VS Code themes found"))
+                                    .color(t.text_faint),
+                            );
                         });
                     return;
                 }
@@ -505,7 +597,7 @@ impl Card<'_> {
             let x = ui.interact(close, resp.id.with("remove"), egui::Sense::click());
             let color = if x.hovered() { self.text } else { t.text_faint };
             crate::icons::paint(ui, close, "x", 14.0, color);
-            removed = x.on_hover_text("Remove").clicked();
+            removed = x.on_hover_text(crate::i18n::tr("Remove")).clicked();
         }
         (resp, removed)
     }
@@ -529,7 +621,7 @@ fn missing_card(ui: &mut Ui, name: &str) -> (egui::Response, bool) {
     );
     let x = ui.interact(close, resp.id.with("remove"), egui::Sense::click());
     crate::icons::paint(ui, close, "x", 14.0, t.text_faint);
-    let removed = x.on_hover_text("Remove").clicked();
+    let removed = x.on_hover_text(crate::i18n::tr("Remove")).clicked();
     (resp, removed)
 }
 
@@ -544,4 +636,54 @@ fn card_frame(ui: &Ui, rect: egui::Rect, resp: &egui::Response, chosen: bool, fi
     };
     ui.painter()
         .rect(rect, t.radius, fill, stroke, egui::StrokeKind::Inside);
+}
+
+#[cfg(test)]
+mod wsl_tests {
+    use super::Settings;
+
+    #[test]
+    fn wsl_integration_is_opt_in_and_persisted() -> Result<(), serde_json::Error> {
+        let old_settings: Settings = serde_json::from_str("{}")?;
+        assert!(!old_settings.wsl_integration);
+        let enabled = Settings {
+            wsl_integration: true,
+            ..old_settings
+        };
+        let restored: Settings = serde_json::from_str(&serde_json::to_string(&enabled)?)?;
+        assert!(restored.wsl_integration);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repository_git_settings_round_trip_and_old_settings_default_to_auto()
+    -> Result<(), serde_json::Error> {
+        let mut settings: Settings = serde_json::from_str("{}")?;
+        assert!(settings.repository_git.is_empty());
+        settings.repository_git.push(RepoGitSettings {
+            path: "test-repo".into(),
+            mode: RepoGitMode::Wsl,
+            distribution: "Ubuntu".into(),
+            ssh_config: "/home/me/.ssh/work".into(),
+            ..Default::default()
+        });
+        let restored: Settings = serde_json::from_str(&serde_json::to_string(&settings)?)?;
+        assert_eq!(restored.repository_git, settings.repository_git);
+        Ok(())
+    }
+
+    #[test]
+    fn commit_row_colouring_defaults_off_and_is_saved() -> Result<(), serde_json::Error> {
+        let mut settings: Settings = serde_json::from_str("{}")?;
+        assert!(!settings.color_commit_rows);
+        settings.color_commit_rows = true;
+        let saved = serde_json::to_string(&settings)?;
+        assert!(serde_json::from_str::<Settings>(&saved)?.color_commit_rows);
+        Ok(())
+    }
 }

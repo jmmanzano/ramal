@@ -35,6 +35,86 @@ const HANDLE_WIDTH: f32 = 2.0;
 const HANDLE_GAP: f32 = 5.0;
 const AVATAR_D: f32 = 20.0;
 
+#[derive(Clone, Copy)]
+struct RowLayout {
+    cols: Cols,
+    lanes: usize,
+    now: i64,
+    color_rows: bool,
+}
+
+/// Distinct hues for successive rows; the sequence repeats for longer histories.
+const ROW_TINTS: [Color32; 20] = [
+    Color32::from_rgb(240, 90, 90),
+    Color32::from_rgb(75, 160, 230),
+    Color32::from_rgb(230, 160, 65),
+    Color32::from_rgb(100, 190, 130),
+    Color32::from_rgb(175, 115, 220),
+    Color32::from_rgb(75, 190, 190),
+    Color32::from_rgb(235, 120, 165),
+    Color32::from_rgb(155, 175, 70),
+    Color32::from_rgb(125, 135, 235),
+    Color32::from_rgb(215, 125, 85),
+    Color32::from_rgb(85, 180, 155),
+    Color32::from_rgb(210, 115, 210),
+    Color32::from_rgb(180, 165, 90),
+    Color32::from_rgb(90, 150, 180),
+    Color32::from_rgb(225, 145, 130),
+    Color32::from_rgb(120, 180, 90),
+    Color32::from_rgb(150, 120, 185),
+    Color32::from_rgb(190, 150, 110),
+    Color32::from_rgb(95, 175, 215),
+    Color32::from_rgb(195, 115, 145),
+];
+
+/// Use the actual background, including imported themes, rather than the theme name.
+fn dark_graph(t: Tokens) -> bool {
+    u32::from(t.dock.r()) * 299 + u32::from(t.dock.g()) * 587 + u32::from(t.dock.b()) * 114
+        < 128_000
+}
+
+fn row_background(t: Tokens, index: usize, hovered: bool, selected: bool) -> Color32 {
+    let tint = ROW_TINTS[index % ROW_TINTS.len()];
+    let base = if selected { t.row_selected } else { t.dock };
+    if dark_graph(t) {
+        // Equalise perceived brightness so warm and cool rows have a consistent shade. Hover
+        // lifts the whole shade instead of making its hue more saturated.
+        let luminance = (299 * i32::from(tint.r())
+            + 587 * i32::from(tint.g())
+            + 114 * i32::from(tint.b())) as f32
+            / 1000.0;
+        let channel = |base: u8, tint: u8| {
+            let chroma = if selected {
+                0.0
+            } else {
+                (f32::from(tint) - luminance) * 0.22
+            };
+            let lift = if selected { 0.0 } else { 4.0 };
+            (f32::from(base) + chroma + lift + if hovered { 10.0 } else { 0.0 })
+                .round()
+                .clamp(0.0, 255.0) as u8
+        };
+        return Color32::from_rgb(
+            channel(base.r(), tint.r()),
+            channel(base.g(), tint.g()),
+            channel(base.b(), tint.b()),
+        );
+    }
+    let amount = if selected {
+        if hovered { 0.06 } else { 0.0 }
+    } else if hovered {
+        0.24
+    } else {
+        0.12
+    };
+    let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * amount).round() as u8;
+    Color32::from_rgb(
+        mix(base.r(), tint.r()),
+        mix(base.g(), tint.g()),
+        mix(base.b(), tint.b()),
+    )
+}
+
 /// Keeps the widths after a drag of `bar` from the preferred `prefs` in the settings.
 /// Only what changed: hidden columns keep their width. The graph keeps its fit to the lanes
 /// unless its own bar is dragged: dragging another bar in a narrow view would otherwise save
@@ -129,8 +209,189 @@ impl RepoTab {
         }
     }
 
+    fn branch_style(
+        &self,
+        hash: &str,
+        lane: usize,
+        t: &Tokens,
+    ) -> (Color32, f32, crate::branch_styles::LineStyle) {
+        let rule = self
+            .branch_style_assignments
+            .get(hash)
+            .and_then(|i| self.branch_style_rules.get(*i));
+        match rule {
+            Some(rule) => (
+                rule.color
+                    .map(|[r, g, b]| Color32::from_rgb(r, g, b))
+                    .unwrap_or_else(|| t.lane(lane)),
+                2.0 * rule.width.clamp(0.5, 4.0),
+                rule.line_style(),
+            ),
+            None => (t.lane(lane), 2.0, crate::branch_styles::LineStyle::Solid),
+        }
+    }
+
+    /// A branch label belongs to its own ref, even when other refs share its commit.
+    fn badge_color(&self, badge: &Badge, fallback: Color32) -> Color32 {
+        badge_color(&self.branch_style_rules, badge, fallback)
+    }
+
+    pub(super) fn branch_styles_window(&mut self, ctx: &egui::Context) {
+        let t = Tokens::get(ctx);
+        if self.branch_style_open {
+            let mut open = true;
+            egui::Window::new(crate::i18n::tr("Repository branch styles"))
+                .id(egui::Id::new(("branch-styles", &self.path)))
+                .default_width(720.0)
+                .default_pos(ctx.content_rect().center() - vec2(360.0, 150.0))
+                .open(&mut open)
+                .show(ctx, |ui| {
+                    ui.label(crate::i18n::tr(
+                        "Repository rules take priority over global rules.",
+                    ));
+                    let before = self.branch_style_local.clone();
+                    ui.label(crate::i18n::tr("Changes apply immediately; save them to keep them after closing the repository."));
+                    crate::branch_styles::editor(ui, &mut self.branch_style_local);
+                    if before != self.branch_style_local {
+                        self.branch_style_dirty = true;
+                    }
+                    if ui
+                        .button(crate::i18n::tr("Save repository styles"))
+                        .clicked()
+                    {
+                        self.branch_style_error = match &self.branch_style_path {
+                            Some(path) => {
+                                crate::branch_styles::save(path, &self.branch_style_local).err()
+                            }
+                            None => {
+                                Some(crate::i18n::tr("Could not find the Git directory").to_owned())
+                            }
+                        };
+                    }
+                    if let Some(error) = &self.branch_style_error {
+                        ui.colored_label(t.danger, error);
+                    }
+                });
+            self.branch_style_open = open;
+        }
+    }
+
+    pub(super) fn task_link_window(&mut self, ctx: &egui::Context) {
+        if !self.task_link_open {
+            return;
+        }
+        let templates = Settings::get(ctx).task_templates;
+        let mut open = true;
+        egui::Window::new(crate::i18n::tr("Repository task links"))
+            .id(egui::Id::new(("task-links", &self.path)))
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.label(crate::i18n::tr("Choose a global task template for this repository. Create templates in Settings."));
+                let selected = self.task_template.as_ref().and_then(|id| templates.iter().find(|t| &t.id == id));
+                let label = match (selected, &self.task_template) {
+                    (Some(t), _) => t.name.as_str(),
+                    (None, Some(_)) => crate::i18n::tr("Template no longer exists"),
+                    (None, None) => crate::i18n::tr("None"),
+                };
+                egui::ComboBox::from_id_salt("repo-task-template").selected_text(label).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.task_template, None, crate::i18n::tr("None"));
+                    for template in &templates {
+                        ui.selectable_value(&mut self.task_template, Some(template.id.clone()), &template.name);
+                    }
+                });
+                if ui.button(crate::i18n::tr("Save repository task template")).clicked() {
+                    self.task_link_error = match &self.branch_style_path {
+                        Some(p) => crate::task_links::save(&crate::task_links::repo_path(p), &self.task_template).err(),
+                        None => Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
+                    };
+                }
+                if let Some(error) = &self.task_link_error { ui.colored_label(Tokens::get(ctx).danger, error); }
+            });
+        self.task_link_open = open;
+    }
+
+    pub(super) fn repo_git_window(&mut self, ctx: &egui::Context) {
+        use crate::settings::RepoGitMode;
+        if !self.repo_git_open {
+            return;
+        }
+        let tr = crate::i18n::tr;
+        let mut open = true;
+        egui::Window::new(tr("Repository Git and SSH"))
+            .id(egui::Id::new(("repo-git", &self.path)))
+            .default_width(570.0)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.label(tr("Automatic: WSL folders use their distribution; other folders use local Git."));
+                egui::ComboBox::from_id_salt("repo-git-mode")
+                    .selected_text(tr(match self.repo_git_draft.mode {
+                        RepoGitMode::Automatic => "Automatic",
+                        RepoGitMode::Local => "Local system",
+                        RepoGitMode::Wsl => "WSL distribution",
+                    }))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.repo_git_draft.mode, RepoGitMode::Automatic, tr("Automatic"));
+                        ui.selectable_value(&mut self.repo_git_draft.mode, RepoGitMode::Local, tr("Local system"));
+                        #[cfg(windows)]
+                        ui.selectable_value(&mut self.repo_git_draft.mode, RepoGitMode::Wsl, tr("WSL distribution"));
+                    });
+                #[cfg(windows)]
+                if self.repo_git_draft.mode == RepoGitMode::Wsl {
+                    ui.horizontal(|ui| {
+                        ui.label(tr("WSL distribution"));
+                        ui.add(egui::TextEdit::singleline(&mut self.repo_git_draft.distribution).desired_width(200.0).hint_text("Ubuntu"));
+                        let distributions = ctx.data(|d| d.get_temp::<Vec<String>>(egui::Id::new("wsl-distributions"))).unwrap_or_default();
+                        if !distributions.is_empty() {
+                            egui::ComboBox::from_id_salt("repo-wsl-choice").selected_text(tr("Select")).show_ui(ui, |ui| {
+                                for name in distributions { ui.selectable_value(&mut self.repo_git_draft.distribution, name.clone(), name); }
+                            });
+                        }
+                    });
+                }
+                ui.horizontal(|ui| {
+                    ui.label(tr("Git executable"));
+                    ui.add(egui::TextEdit::singleline(&mut self.repo_git_draft.program).desired_width(310.0).hint_text(tr("Use environment default")));
+                });
+                ui.horizontal(|ui| {
+                    ui.label(tr("SSH config file"));
+                    ui.add(egui::TextEdit::singleline(&mut self.repo_git_draft.ssh_config).desired_width(310.0).hint_text(tr("Use SSH default")));
+                });
+                ui.label(tr("The SSH config path must exist in the chosen environment. Leave it empty to use its normal SSH configuration."));
+                ui.label(tr("Restart Ramal to apply repository Git and SSH changes."));
+                if ui.button(tr("Save repository Git and SSH")).clicked() {
+                    let invalid = self.repo_git_draft.mode == RepoGitMode::Wsl && self.repo_git_draft.distribution.trim().is_empty();
+                    if invalid {
+                        self.repo_git_error = Some(tr("Enter a WSL distribution name.").to_owned());
+                    } else if self.repo_git_draft.ssh_config.contains(['\n', '\r', '\0']) || self.repo_git_draft.program.contains(['\n', '\r', '\0']) {
+                        self.repo_git_error = Some(tr("Paths cannot contain line breaks.").to_owned());
+                    } else {
+                        let mut settings = Settings::get(ctx);
+                        settings.repository_git.retain(|entry| !git::same_repo_path(&entry.path, &self.path));
+                        settings.repository_git.push(self.repo_git_draft.clone());
+                        settings.set(ctx);
+                        self.repo_git_error = None;
+                    }
+                }
+                if let Some(error) = &self.repo_git_error { ui.colored_label(Tokens::get(ctx).danger, error); }
+            });
+        self.repo_git_open = open;
+    }
+
     pub(super) fn graph_view(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
         let t = Tokens::get(ui.ctx());
+        let global_rules = Settings::get(ui.ctx()).branch_styles;
+        let rules: Vec<_> = self
+            .branch_style_local
+            .iter()
+            .chain(&global_rules)
+            .cloned()
+            .collect();
+        if self.branch_style_dirty || rules != self.branch_style_rules {
+            self.branch_style_assignments =
+                crate::branch_styles::assignments(&self.commits, &self.refs, &rules);
+            self.branch_style_rules = rules;
+            self.branch_style_dirty = false;
+        }
         if self.search.open {
             self.search_bar(ui, acts);
         }
@@ -148,7 +409,7 @@ impl RepoTab {
                     ui.spinner();
                 } else {
                     ui.label(
-                        egui::RichText::new("This repository has no commits yet.")
+                        egui::RichText::new(crate::i18n::tr("This repository has no commits yet."))
                             .color(t.text_dim),
                     );
                 }
@@ -157,7 +418,11 @@ impl RepoTab {
         }
 
         // Keyboard navigation (only when no text field has focus).
-        if !ui.ctx().egui_wants_keyboard_input() && self.dialog.is_none() {
+        if !(ui.ctx().egui_wants_keyboard_input()
+            || self.dialog.is_some()
+            || self.keys_blocked
+            || self.work_keys && self.has_file_navigation())
+        {
             let (up, down) =
                 ui.input(|i| (i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
             let current = self.selected.unwrap_or(0);
@@ -230,7 +495,7 @@ impl RepoTab {
                 p.with_clip_rect(clip).text(
                     pos2(*x, y),
                     Align2::LEFT_CENTER,
-                    label,
+                    crate::i18n::tr(label),
                     font.clone(),
                     t.text_faint,
                 );
@@ -275,7 +540,13 @@ impl RepoTab {
                     );
                     continue;
                 }
-                let resp = self.commit_row(ui, i, cols, lanes, now, acts);
+                let layout = RowLayout {
+                    cols,
+                    lanes,
+                    now,
+                    color_rows: settings.color_commit_rows,
+                };
+                let resp = self.commit_row(ui, i, layout, acts);
                 if resp.clicked() {
                     // Ctrl+click: compare the selected commit with this one.
                     let compare = ui
@@ -292,7 +563,10 @@ impl RepoTab {
                         .style(crate::theme::menu_style)
                         .show(|ui| {
                             if ui
-                                .add_enabled(idle, egui::Button::new("Stage all changes"))
+                                .add_enabled(
+                                    idle,
+                                    egui::Button::new(crate::i18n::tr("Stage all changes")),
+                                )
                                 .clicked()
                             {
                                 acts.push(Action::Ops {
@@ -302,10 +576,13 @@ impl RepoTab {
                                 });
                             }
                             if ui
-                                .add_enabled(idle, egui::Button::new("Stash changes…"))
+                                .add_enabled(
+                                    idle,
+                                    egui::Button::new(crate::i18n::tr("Stash changes…")),
+                                )
                                 .clicked()
                             {
-                                acts.push(Action::Dialog(Dialog::stash()));
+                                acts.push(Action::Dialog(Dialog::stash(&self.work)));
                             }
                         });
                     continue;
@@ -406,11 +683,20 @@ impl RepoTab {
             .current
             .clone()
             .unwrap_or_else(|| "HEAD".to_owned());
+        if let Some(branch) = &pill {
+            self.task_link_menu(ui, acts, branch);
+        }
         if let Some(branch) = &pill
             && self.refs.current.as_deref() != Some(branch.as_str())
         {
             if ui
-                .add_enabled(idle, egui::Button::new(format!("Check out {branch}")))
+                .add_enabled(
+                    idle,
+                    egui::Button::new(crate::i18n::message(
+                        "Check out {branch}",
+                        &[("branch", branch)],
+                    )),
+                )
                 .clicked()
             {
                 let local = self.refs.local.iter().any(|b| &b.name == branch);
@@ -424,7 +710,10 @@ impl RepoTab {
                 if ui
                     .add_enabled(
                         idle,
-                        egui::Button::new(format!("Fast-forward {current} to {branch}")),
+                        egui::Button::new(crate::i18n::message(
+                            "Fast-forward {current} to {branch}",
+                            &[("current", current), ("branch", branch)],
+                        )),
                     )
                     .clicked()
                 {
@@ -433,7 +722,10 @@ impl RepoTab {
                 if ui
                     .add_enabled(
                         idle,
-                        egui::Button::new(format!("Merge {branch} into {current}")),
+                        egui::Button::new(crate::i18n::message(
+                            "Merge {branch} into {current}",
+                            &[("branch", branch), ("current", current)],
+                        )),
                     )
                     .clicked()
                 {
@@ -442,7 +734,10 @@ impl RepoTab {
                 if ui
                     .add_enabled(
                         idle,
-                        egui::Button::new(format!("Rebase {current} onto {branch}")),
+                        egui::Button::new(crate::i18n::message(
+                            "Rebase {current} onto {branch}",
+                            &[("current", current), ("branch", branch)],
+                        )),
                     )
                     .clicked()
                 {
@@ -451,7 +746,10 @@ impl RepoTab {
                 if ui
                     .add_enabled(
                         idle,
-                        egui::Button::new(format!("Interactive rebase {current} onto {branch}…")),
+                        egui::Button::new(crate::i18n::message(
+                            "Interactive rebase {current} onto {branch}…",
+                            &[("current", current), ("branch", branch)],
+                        )),
                     )
                     .clicked()
                 {
@@ -466,17 +764,20 @@ impl RepoTab {
             ui.separator();
         }
         for b in &here {
-            ui.menu_button(format!("Branch {}", b.name), |ui| {
-                self.branch_menu_items(ui, acts, b, idle);
-            });
+            ui.menu_button(
+                crate::i18n::message("Branch {branch}", &[("branch", &b.name)]),
+                |ui| {
+                    self.branch_menu_items(ui, acts, b, idle);
+                },
+            );
         }
         if !here.is_empty() {
             ui.separator();
         }
-        if ui.button("Create branch here…").clicked() {
+        if widgets::context_menu_item(ui, crate::i18n::tr("Create branch here…"), Key::N, true) {
             acts.push(Action::Dialog(Dialog::create_branch(&hash, &short)));
         }
-        if ui.button("Create tag here…").clicked() {
+        if ui.button(crate::i18n::tr("Create tag here…")).clicked() {
             acts.push(Action::Dialog(Dialog::tag(
                 &hash,
                 &short,
@@ -486,7 +787,7 @@ impl RepoTab {
         if ui
             .add_enabled(
                 idle && !is_head,
-                egui::Button::new("Check out this commit (detached)"),
+                egui::Button::new(crate::i18n::tr("Check out this commit (detached)")),
             )
             .clicked()
         {
@@ -503,21 +804,27 @@ impl RepoTab {
                 .and_then(|s| self.commits.get(s))
                 .map(|c| {
                     if c.hash == WIP_HASH {
-                        "the working tree".to_owned()
+                        crate::i18n::tr("the working tree").to_owned()
                     } else {
                         super::short(&c.hash).to_owned()
                     }
                 })
                 .unwrap_or_default();
             if ui
-                .button(format!("Compare with {other}"))
-                .on_hover_text("Also Ctrl+click on a commit")
+                .button(crate::i18n::message(
+                    "Compare with {other}",
+                    &[("other", &other)],
+                ))
+                .on_hover_text(crate::i18n::tr("Also Ctrl+click on a commit"))
                 .clicked()
             {
                 acts.push(compare);
             }
         }
-        if ui.button("Compare with the working tree").clicked() {
+        if ui
+            .button(crate::i18n::tr("Compare with the working tree"))
+            .clicked()
+        {
             acts.push(Action::Compare {
                 base: hash.clone(),
                 base_label: short.clone(),
@@ -532,14 +839,20 @@ impl RepoTab {
         let in_branch = self.refs.current.is_some();
         let has_parent = !commit.parents.is_empty();
         if ui
-            .add_enabled(idle && in_branch, egui::Button::new("Edit message…"))
+            .add_enabled(
+                idle && in_branch,
+                egui::Button::new(crate::i18n::tr("Edit message…")),
+            )
             .clicked()
         {
             acts.push(Action::EditMessage(hash.clone()));
         }
         if ui
-            .add_enabled(idle && in_branch && !is_head, egui::Button::new("Move up"))
-            .on_hover_text("Swap it with the commit after it")
+            .add_enabled(
+                idle && in_branch && !is_head,
+                egui::Button::new(crate::i18n::tr("Move up")),
+            )
+            .on_hover_text(crate::i18n::tr("Swap it with the commit after it"))
             .clicked()
         {
             acts.push(Action::QuickEdit(hash.clone(), QuickEdit::MoveUp));
@@ -553,9 +866,9 @@ impl RepoTab {
         if ui
             .add_enabled(
                 idle && in_branch && grandparent,
-                egui::Button::new("Move down"),
+                egui::Button::new(crate::i18n::tr("Move down")),
             )
-            .on_hover_text("Swap it with the commit before it")
+            .on_hover_text(crate::i18n::tr("Swap it with the commit before it"))
             .clicked()
         {
             acts.push(Action::QuickEdit(hash.clone(), QuickEdit::MoveDown));
@@ -563,11 +876,11 @@ impl RepoTab {
         if ui
             .add_enabled(
                 idle && in_branch && has_parent,
-                egui::Button::new("Drop commit"),
+                egui::Button::new(crate::i18n::tr("Drop commit")),
             )
-            .on_hover_text(
+            .on_hover_text(crate::i18n::tr(
                 "Remove the commit and its changes from the branch (Undo brings it back)",
-            )
+            ))
             .clicked()
         {
             acts.push(Action::QuickEdit(hash.clone(), QuickEdit::Drop));
@@ -576,9 +889,14 @@ impl RepoTab {
         if ui
             .add_enabled(
                 idle && !is_head,
-                egui::Button::new(format!("Interactive rebase {target} onto this commit…")),
+                egui::Button::new(crate::i18n::message(
+                    "Interactive rebase {target} onto this commit…",
+                    &[("target", &target)],
+                )),
             )
-            .on_hover_text("Reorder, reword, squash or drop the commits after this one")
+            .on_hover_text(crate::i18n::tr(
+                "Reorder, reword, squash or drop the commits after this one",
+            ))
             .clicked()
         {
             acts.push(Action::InteractiveRebase {
@@ -589,7 +907,7 @@ impl RepoTab {
         if ui
             .add_enabled(
                 idle && !is_head,
-                egui::Button::new("Cherry-pick onto current branch"),
+                egui::Button::new(crate::i18n::tr("Cherry-pick onto current branch")),
             )
             .clicked()
         {
@@ -601,7 +919,7 @@ impl RepoTab {
             });
         }
         if ui
-            .add_enabled(idle, egui::Button::new("Revert commit"))
+            .add_enabled(idle, egui::Button::new(crate::i18n::tr("Revert commit")))
             .clicked()
         {
             acts.push(Action::UndoableOps {
@@ -612,17 +930,18 @@ impl RepoTab {
             });
         }
         ui.add_enabled_ui(idle && !is_head, |ui| {
-                ui.menu_button(format!("Reset {target} to here"), |ui| {
+                ui.menu_button(crate::i18n::message("Reset {target} to here", &[("target", &target)]), |ui| {
                     for (mode, undo_mode, label, explain) in [
                         ("--soft", "--soft", "Soft", "Keeps every change, staged."),
                         ("--mixed", "--mixed", "Mixed", "Keeps every change, unstaged."),
                         ("--hard", "--keep", "Hard", "Throws away uncommitted changes and the commits after this one. Uncommitted work can't be recovered."),
                     ] {
-                        if ui.button(format!("{label} — {}", explain.split('.').next().unwrap_or(explain))).clicked() {
+                        let localized_explain = crate::i18n::tr(explain);
+                        if ui.button(format!("{label} — {}", localized_explain.split('.').next().unwrap_or(localized_explain))).clicked() {
                             acts.push(Action::Dialog(
                                 Dialog::confirm(
                                     &format!("{label} reset"),
-                                    format!("Move {target} to {short} ({summary})? {explain}"),
+                                    crate::i18n::message("Move {target} to {commit} ({summary})? {explain}", &[("target", &target), ("commit", &short), ("summary", &summary), ("explain", localized_explain)]),
                                     &format!("Reset {}", label.to_lowercase()),
                                     ops(&[&["reset", mode, &hash]]),
                                     None,
@@ -634,14 +953,19 @@ impl RepoTab {
                 });
             });
         ui.separator();
-        if ui.button("Copy commit hash").clicked() {
+        if widgets::context_menu_item(ui, crate::i18n::tr("Copy commit hash"), Key::C, true) {
             ui.ctx().copy_text(hash.clone());
         }
-        if ui.button("Copy message").clicked() {
+        if ui.button(crate::i18n::tr("Copy message")).clicked() {
             ui.ctx().copy_text(summary.clone());
         }
         if let Some(name) = &branch_name
-            && ui.button(format!("Copy branch name ({name})")).clicked()
+            && ui
+                .button(crate::i18n::message(
+                    "Copy branch name ({name})",
+                    &[("name", name)],
+                ))
+                .clicked()
         {
             ui.ctx().copy_text(name.clone());
         }
@@ -758,7 +1082,8 @@ impl RepoTab {
                             }
                             let pr = b.kind == BadgeKind::Branch
                                 && self.prs.iter().any(|p| p.branch == b.label);
-                            ref_pill(ui, ui.painter(), slot.left_center(), b, lane, slot_w, pr);
+                            let color = self.badge_color(b, lane);
+                            ref_pill(ui, ui.painter(), slot.left_center(), b, color, slot_w, pr);
                             let hint = match self.pill_checkout(b) {
                                 _ if b.head => "checked out",
                                 Some(Action::MoveBranch { .. }) => {
@@ -796,102 +1121,101 @@ impl RepoTab {
 
     fn search_bar(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
         let t = Tokens::get(ui.ctx());
-        egui::Frame::new()
-            .fill(t.chrome)
-            .inner_margin(egui::Margin::symmetric(10, 6))
-            .stroke(Stroke::new(1.0, t.separator))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    icons::inline(ui, "search", 15.0, t.text_faint);
-                    let code = self.search.code;
-                    let edit = ui.add(
-                        egui::TextEdit::singleline(&mut self.search.query)
-                            .hint_text(if code {
-                                "Search code added or removed by a commit, in all history"
-                            } else {
-                                "Search messages, authors and hashes in all history"
-                            })
-                            .desired_width(ui.available_width() - 290.0)
-                            .margin(egui::Margin::symmetric(8, 4)),
-                    );
-                    // Where to look: commit messages or the code they changed.
-                    for (label, on, tip) in [
-                        (
-                            "Messages",
-                            false,
-                            "Search commit messages, authors and hashes",
-                        ),
-                        (
-                            "Code",
-                            true,
-                            "Search the commits that added or removed this text in a file \
+        widgets::pane_header_frame(t).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                icons::inline(ui, "search", 15.0, t.text_faint);
+                let code = self.search.code;
+                let edit = ui.add(
+                    egui::TextEdit::singleline(&mut self.search.query)
+                        .hint_text(if code {
+                            "Search code added or removed by a commit, in all history"
+                        } else {
+                            "Search messages, authors and hashes in all history"
+                        })
+                        .desired_width(ui.available_width() - 290.0)
+                        .margin(egui::Margin::symmetric(8, 4)),
+                );
+                // Where to look: commit messages or the code they changed.
+                for (label, on, tip) in [
+                    (
+                        "Messages",
+                        false,
+                        "Search commit messages, authors and hashes",
+                    ),
+                    (
+                        "Code",
+                        true,
+                        "Search the commits that added or removed this text in a file \
                              (git log -S)",
-                        ),
-                    ] {
-                        if ui
-                            .selectable_label(code == on, label)
-                            .on_hover_text(tip)
-                            .clicked()
-                        {
-                            acts.push(Action::SearchCode(on));
-                        }
+                    ),
+                ] {
+                    if ui
+                        .selectable_label(code == on, label)
+                        .on_hover_text(tip)
+                        .clicked()
+                    {
+                        acts.push(Action::SearchCode(on));
                     }
-                    if std::mem::take(&mut self.search.focus) {
-                        edit.request_focus();
-                    }
-                    if edit.changed() {
-                        self.search.edited = Some(std::time::Instant::now());
-                    }
-                    let (enter, shift, esc) = ui.input(|i| {
-                        (
-                            i.key_pressed(Key::Enter),
-                            i.modifiers.shift,
-                            i.key_pressed(Key::Escape),
-                        )
-                    });
-                    if edit.lost_focus() && enter {
-                        acts.push(Action::SearchStep(if shift { -1 } else { 1 }));
-                        edit.request_focus();
-                    }
-                    if edit.has_focus() && esc {
+                }
+                if std::mem::take(&mut self.search.focus) {
+                    edit.request_focus();
+                }
+                if edit.changed() {
+                    self.search.edited = Some(std::time::Instant::now());
+                }
+                let (enter, shift, esc) = ui.input(|i| {
+                    (
+                        i.key_pressed(Key::Enter),
+                        i.modifiers.shift,
+                        i.key_pressed(Key::Escape),
+                    )
+                });
+                if edit.lost_focus() && enter {
+                    acts.push(Action::SearchStep(if shift { -1 } else { 1 }));
+                    edit.request_focus();
+                }
+                if edit.has_focus() && esc {
+                    acts.push(Action::ToggleSearch);
+                }
+                let n = self.search.results.len();
+                let summary = if self.search.running {
+                    "searching…".to_owned()
+                } else if self.search.searched.is_empty() {
+                    String::new()
+                } else if n == 0 {
+                    "no results".to_owned()
+                } else {
+                    format!("{} of {n}", self.search.current + 1)
+                };
+                ui.label(egui::RichText::new(summary).color(t.text_dim).small());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if icons::small_button(ui, "x", "Close (Esc)").clicked() {
                         acts.push(Action::ToggleSearch);
                     }
-                    let n = self.search.results.len();
-                    let summary = if self.search.running {
-                        "searching…".to_owned()
-                    } else if self.search.searched.is_empty() {
-                        String::new()
-                    } else if n == 0 {
-                        "no results".to_owned()
-                    } else {
-                        format!("{} of {n}", self.search.current + 1)
-                    };
-                    ui.label(egui::RichText::new(summary).color(t.text_dim).small());
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icons::small_button(ui, "x", "Close (Esc)").clicked() {
-                            acts.push(Action::ToggleSearch);
-                        }
-                        if icons::small_button(ui, "chevron-down", "Next (Enter)").clicked() {
-                            acts.push(Action::SearchStep(1));
-                        }
-                        if icons::small_button(ui, "chevron-up", "Previous (Shift+Enter)").clicked()
-                        {
-                            acts.push(Action::SearchStep(-1));
-                        }
-                    });
+                    if icons::small_button(ui, "chevron-down", "Next (Enter)").clicked() {
+                        acts.push(Action::SearchStep(1));
+                    }
+                    if icons::small_button(ui, "chevron-up", "Previous (Shift+Enter)").clicked() {
+                        acts.push(Action::SearchStep(-1));
+                    }
                 });
             });
+        });
     }
 
     fn commit_row(
         &self,
         ui: &mut Ui,
         i: usize,
-        cols: Cols,
-        lanes: usize,
-        now: i64,
+        layout: RowLayout,
         acts: &mut Vec<Action>,
     ) -> Response {
+        let RowLayout {
+            cols,
+            lanes,
+            now,
+            color_rows,
+        } = layout;
         let t = Tokens::get(ui.ctx());
         let (rect, resp) =
             ui.allocate_exact_size(vec2(ui.available_width(), ROW_PITCH), Sense::click());
@@ -902,14 +1226,24 @@ impl RepoTab {
         let is_wip = commit.hash == WIP_HASH;
         let stash = self.stash_at(i).and_then(|s| self.stashes.get(s));
         let is_match = self.search.matches.contains(&commit.hash);
-        // The row's own band, without the gap.
-        let band = rect.shrink2(vec2(0.0, ROW_GAP / 2.0));
+        // In dark themes, contiguous fills avoid black stripes between the tinted rows.
+        let band = if color_rows && dark_graph(t) {
+            rect
+        } else {
+            rect.shrink2(vec2(0.0, ROW_GAP / 2.0))
+        };
 
-        if self.selected == Some(i) {
-            painter.rect_filled(band, 0.0, t.row_selected);
+        let background = if color_rows {
+            row_background(t, i, resp.hovered(), self.selected == Some(i))
+        } else if self.selected == Some(i) {
+            t.row_selected
         } else if resp.hovered() {
-            painter.rect_filled(band, 0.0, t.hover);
-        } else if is_match {
+            t.hover
+        } else {
+            t.dock
+        };
+        painter.rect_filled(band, 0.0, background);
+        if !color_rows && is_match && self.selected != Some(i) && !resp.hovered() {
             painter.rect_filled(band, 0.0, t.warning.gamma_multiply(0.10));
         }
         if is_match {
@@ -945,6 +1279,12 @@ impl RepoTab {
             .graph
             .rows
             .get(i)
+            .map(|r| self.branch_style(&commit.hash, r.col, &t).0)
+            .unwrap_or(t.text_faint);
+        let lane_color = self
+            .graph
+            .rows
+            .get(i)
             .map(|r| t.lane(r.col))
             .unwrap_or(t.text_faint);
         let node_x = self.graph.rows.get(i).map(|r| x(r.col));
@@ -956,7 +1296,7 @@ impl RepoTab {
         if let (Some(first), Some(node_x)) = (badges.first(), node_x) {
             let refs_clip = Rect::from_min_max(rect.min, pos2(gx - 4.0, bottom));
             let rp = painter.with_clip_rect(refs_clip);
-            let when = git::relative_time(commit.time, now);
+            let when = crate::i18n::relative_time(commit.time, now);
             let when_galley = rp.layout_no_wrap(when, theme::medium(10.5), t.text_dim);
             let when_w = when_galley.size().x + 12.0;
             let more = badges.len() - 1;
@@ -964,12 +1304,13 @@ impl RepoTab {
             let max_w = cols.refs - 10.0 - AVATAR_D - 8.0 - more_w - when_w - 14.0;
             let has_pr =
                 first.kind == BadgeKind::Branch && self.prs.iter().any(|p| p.branch == first.label);
+            let pill_color = self.badge_color(first, lane_color);
             let pill = ref_pill(
                 ui,
                 &rp,
                 pos2(rect.left() + 8.0, mid),
                 first,
-                row_color,
+                pill_color,
                 max_w.max(40.0),
                 has_pr,
             );
@@ -992,7 +1333,7 @@ impl RepoTab {
                     &painter,
                     pos2(rect.left() + 8.0, mid),
                     first,
-                    row_color,
+                    pill_color,
                     f32::INFINITY,
                     has_pr,
                 );
@@ -1064,7 +1405,7 @@ impl RepoTab {
             );
             let stack_open = more_rect.is_some_and(|more| {
                 let at = pos2(rect.left() + 2.0, mid - 16.0);
-                self.ref_stack(ui, &badges, i, more, at, cols, row_color, acts)
+                self.ref_stack(ui, &badges, i, more, at, cols, lane_color, acts)
             });
             let refs_cell = Rect::from_min_max(rect.min, pos2(gx, bottom));
             if !stack_open && ui.rect_contains_pointer(refs_cell) {
@@ -1085,32 +1426,33 @@ impl RepoTab {
                 vec2(cols.graph, rect.height()),
             )));
             let node = pos2(x(row.col), mid);
-            let width = 2.0;
-
-            for &lane in &row.through {
+            for (&lane, source) in row.through.iter().zip(&row.through_sources) {
                 if lane < lanes {
-                    gp.line_segment(
-                        [pos2(x(lane), top), pos2(x(lane), bottom)],
-                        Stroke::new(width, t.lane(lane)),
+                    let (color, width, dashed) = self.branch_style(source, lane, &t);
+                    crate::branch_styles::paint_line(
+                        &gp,
+                        &[pos2(x(lane), top), pos2(x(lane), bottom)],
+                        Stroke::new(width, color),
+                        dashed,
                     );
                 }
             }
-            for &lane in &row.incoming {
-                edge(&gp, node, pos2(x(lane), top), t.lane(lane), width);
+            for (&lane, source) in row.incoming.iter().zip(&row.incoming_sources) {
+                let (color, width, dashed) = self.branch_style(source, lane, &t);
+                edge(&gp, node, pos2(x(lane), top), color, width, dashed);
             }
-            for &lane in &row.outgoing {
-                let color = if is_wip || stash.is_some() {
-                    t.text_faint
-                } else {
-                    t.lane(lane)
-                };
-                edge(&gp, node, pos2(x(lane), bottom), color, width);
+            for (&lane, source) in row.outgoing.iter().zip(&row.outgoing_sources) {
+                let (mut color, width, dashed) = self.branch_style(source, lane, &t);
+                if is_wip || stash.is_some() {
+                    color = t.text_faint;
+                }
+                edge(&gp, node, pos2(x(lane), bottom), color, width, dashed);
             }
 
             if stash.is_some() {
                 // A dashed box with the stash icon, as the toolbar's Stash button shows it.
                 let r = Rect::from_center_size(node, vec2(15.0, 15.0));
-                gp.rect_filled(r, CornerRadius::same(3), t.dock);
+                gp.rect_filled(r, CornerRadius::same(3), background);
                 let (l, tp, rt, b) = (r.left(), r.top(), r.right(), r.bottom());
                 gp.add(egui::Shape::dashed_line(
                     &[
@@ -1129,7 +1471,7 @@ impl RepoTab {
                     icons::paint(ui, r, "archive", 10.0, t.text_dim);
                 }
             } else if is_wip {
-                gp.circle_filled(node, 6.0, t.dock);
+                gp.circle_filled(node, 6.0, background);
                 gp.add(egui::Shape::dashed_line(
                     &circle_points(node, 6.0, 16),
                     Stroke::new(1.5, t.text_dim),
@@ -1141,7 +1483,7 @@ impl RepoTab {
             } else {
                 gp.circle_filled(node, 6.0, row_color);
                 if commit.hash == self.refs.head {
-                    gp.circle_filled(node, 2.5, t.dock);
+                    gp.circle_filled(node, 2.5, background);
                 }
             }
         }
@@ -1259,15 +1601,23 @@ impl RepoTab {
 /// diverged, as a pull request shows it), and every difference.
 pub(super) fn compare_items(ui: &mut Ui, acts: &mut Vec<Action>, branch: &str, current: &str) {
     if ui
-        .button(format!("Changes {branch} adds to {current}"))
-        .on_hover_text("What it changed since the two diverged, as a pull request shows it")
+        .button(crate::i18n::message(
+            "Changes {branch} adds to {current}",
+            &[("branch", branch), ("current", current)],
+        ))
+        .on_hover_text(crate::i18n::tr(
+            "What it changed since the two diverged, as a pull request shows it",
+        ))
         .clicked()
     {
         acts.push(compare_action(current, branch, true));
     }
     if ui
-        .button(format!("Compare {current} with {branch}"))
-        .on_hover_text("Every difference between the two")
+        .button(crate::i18n::message(
+            "Compare {current} with {branch}",
+            &[("current", current), ("branch", branch)],
+        ))
+        .on_hover_text(crate::i18n::tr("Every difference between the two"))
         .clicked()
     {
         acts.push(compare_action(current, branch, false));
@@ -1405,6 +1755,16 @@ fn badges(decorations: &[String], refs: &Refs) -> Vec<Badge> {
         BadgeKind::DetachedHead => 4,
     });
     out
+}
+
+fn badge_color(rules: &[crate::branch_styles::Rule], badge: &Badge, fallback: Color32) -> Color32 {
+    if badge.kind != BadgeKind::Branch {
+        return fallback;
+    }
+    crate::branch_styles::matching_rule(rules, &badge.label)
+        .and_then(|rule| rule.color)
+        .map(|[r, g, b]| Color32::from_rgb(r, g, b))
+        .unwrap_or(fallback)
 }
 
 /// Paints a pill with white text and icons, at most `max_w` wide; returns its rect.
@@ -1558,11 +1918,18 @@ fn circle_points(center: Pos2, radius: f32, n: usize) -> Vec<Pos2> {
 
 /// Joins a commit's dot to another lane at `end` (the row's top or bottom): straight across
 /// the row from the dot, a small rounded corner, then straight along the lane.
-fn edge(p: &egui::Painter, node: Pos2, end: Pos2, color: Color32, width: f32) {
+fn edge(
+    p: &egui::Painter,
+    node: Pos2,
+    end: Pos2,
+    color: Color32,
+    width: f32,
+    style: crate::branch_styles::LineStyle,
+) {
     let stroke = Stroke::new(width, color);
     let dx = end.x - node.x;
     if dx.abs() < 0.5 {
-        p.line_segment([node, end], stroke);
+        crate::branch_styles::paint_line(p, &[node, end], stroke, style);
         return;
     }
     let dy = end.y - node.y;
@@ -1577,17 +1944,61 @@ fn edge(p: &egui::Painter, node: Pos2, end: Pos2, color: Color32, width: f32) {
         points.push(c + vec2(sx * r * a.sin(), -sy * r * a.cos()));
     }
     points.push(end);
-    p.add(egui::Shape::line(points, stroke));
+    crate::branch_styles::paint_line(p, &points, stroke, style);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn row_tints_are_distinct_and_respond_to_hover_in_each_theme() {
+        for kind in crate::theme::ThemeKind::ALL {
+            let t = Tokens::for_kind(kind);
+            let colors: std::collections::HashSet<_> = (0..ROW_TINTS.len())
+                .map(|i| row_background(t, i, false, false))
+                .collect();
+            assert_eq!(colors.len(), ROW_TINTS.len());
+            for i in 0..ROW_TINTS.len() {
+                assert_ne!(
+                    row_background(t, i, false, false),
+                    row_background(t, i, true, false)
+                );
+                assert_eq!(row_background(t, i, false, true), t.row_selected);
+            }
+        }
+    }
+
     fn refs_with_origin() -> Refs {
         Refs {
             remotes: vec![("origin".to_owned(), Vec::new())],
             ..Refs::default()
+        }
+    }
+
+    #[test]
+    fn branch_labels_at_a_shared_commit_use_their_own_rules() {
+        let rules = vec![crate::branch_styles::Rule {
+            pattern: "main".into(),
+            color: Some([230, 0, 0]),
+            ..Default::default()
+        }];
+        let labels = badges(
+            &[
+                "HEAD -> main".into(),
+                "feature/login".into(),
+                "origin/dev".into(),
+                "tag: v1".into(),
+            ],
+            &refs_with_origin(),
+        );
+        let default = Color32::from_rgb(64, 156, 255);
+        assert_eq!(
+            badge_color(&rules, &labels[0], default),
+            Color32::from_rgb(230, 0, 0)
+        );
+        for badge in &labels[1..] {
+            assert_eq!(badge_color(&rules, badge, default), default);
         }
     }
 

@@ -1,4 +1,4 @@
-//! The manual (F1, or the book in the title bar): what gitcraft does and its keyboard shortcuts.
+//! The manual (F1, or the book in the title bar): what ramal does and its keyboard shortcuts.
 
 use egui::{RichText, Ui};
 
@@ -23,6 +23,15 @@ const FEATURES: &[(&str, &[&str])] = &[
             "Right-click a tab to give it its own icon and highlight colour.",
             "Settings › Themes: four code styles, or a VS Code theme imported from your VS Code, which colours the whole window. The palette icon switches between Dark, Medium Gray and Light.",
             "Drag a tab along the strip to reorder the tabs.",
+        ],
+    ),
+    (
+        "Git, SSH and tasks",
+        &[
+            "WSL folders use their distribution's Git automatically; other folders use local Git. Use Git / SSH in a repository to override its environment, executable or SSH config, then restart ramal.",
+            "In Settings, manage public SSH keys and edit SSH config for the local system or a WSL distribution. Key generation asks for a passphrase in the terminal.",
+            "WSL Git uses its distribution's SSH configuration. Protected keys must be unlocked in an SSH agent available to WSL processes.",
+            "Add task URL templates in Settings, select one in the repository's Task links, then right-click a branch to open its task in the configured browser or another browser.",
         ],
     ),
     (
@@ -54,6 +63,7 @@ const FEATURES: &[(&str, &[&str])] = &[
             "Stage, unstage or discard whole files from the right pane; double-click a file to stage or unstage it.",
             "In a file's diff, stage, unstage or discard one hunk, or click the lines you want and act on only those.",
             "A diff shows only the changes or the whole file, unified or side by side, and remembers both. Drag over its lines to select text and Ctrl+C to copy it; the strip by the scrollbar marks where the changes are, and the arrows (Alt+Up / Alt+Down) jump between them.",
+            "Use the open-in-new-window button in a diff to see the file history on the left and the commit's files on the right. Click a commit to see its changes to the file. Close the window or use the same button to return it to the main window.",
             "A commit's files as a list of paths or a tree of folders: the switch above them.",
             "Double-click a line of a diff (or right-click it) to open the file in your editor at that line; the <> button opens it at the first change. The editor is set in Settings.",
             "Write the summary and description and commit; amend the last commit; pick the identity you commit as.",
@@ -68,7 +78,7 @@ const FEATURES: &[(&str, &[&str])] = &[
             "Conflicts open in a three-pane editor with Ours, Theirs and Both for each conflict.",
             "Right-click a file for its history and blame.",
             "A terminal panel with tabs, in the repository's folder.",
-            "When ssh needs a password, a key's passphrase or to trust a new host, gitcraft asks in a dialog (macOS and Linux).",
+            "When ssh needs a password, a key's passphrase or to trust a new host, ramal asks in a dialog (macOS and Linux).",
         ],
     ),
 ];
@@ -104,6 +114,12 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
         "Changes",
         &[
             ("Cmd+Enter", "Commit (from the message fields)"),
+            ("Alt+1", "Focus the changed files list"),
+            ("↑ / ↓", "Select a file, or scroll the focused diff"),
+            ("Alt+2", "Focus the open diff"),
+            ("Tab", "Switch between changed files and the diff"),
+            ("Cmd+Shift+H", "Open the file history"),
+            ("Cmd+Shift+B", "Open the file blame"),
             ("Alt+↑ / Alt+↓", "Previous / next change in a diff"),
             (
                 "Click / Shift+click",
@@ -111,6 +127,23 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ),
             ("Cmd+Z", "Undo"),
             ("Cmd+Y / Cmd+Shift+Z", "Redo"),
+        ],
+    ),
+    (
+        "Context menus",
+        &[
+            (
+                "Cmd+Shift+C",
+                "Copy the selected item's name, path, hash or URL",
+            ),
+            (
+                "Cmd+Shift+O",
+                "Open the file or pull request, or check out the branch",
+            ),
+            ("Cmd+Shift+E", "Open the file in the editor"),
+            ("Cmd+Shift+N", "Create a branch here"),
+            ("Cmd+Shift+F", "Fetch the remote"),
+            ("Cmd+Shift+H / B", "Open the file history or blame"),
         ],
     ),
     (
@@ -131,7 +164,7 @@ pub fn ui(ui: &mut Ui) {
     let heading = |ui: &mut Ui, text: &str| {
         ui.add_space(10.0);
         ui.label(
-            RichText::new(text.to_uppercase())
+            RichText::new(crate::i18n::tr(text).to_uppercase())
                 .font(theme::semibold(10.5))
                 .color(t.text_faint),
         );
@@ -147,7 +180,8 @@ pub fn ui(ui: &mut Ui) {
                 ui.label(RichText::new("•").color(t.text_faint));
                 ui.add(
                     egui::Label::new(
-                        RichText::new(point.replace("Ctrl", command())).color(t.text_dim),
+                        RichText::new(crate::i18n::tr(point).replace("Ctrl", command()))
+                            .color(t.text_dim),
                     )
                     .wrap(),
                 );
@@ -158,7 +192,14 @@ pub fn ui(ui: &mut Ui) {
     ui.add_space(8.0);
     ui.separator();
     for (title, keys) in SHORTCUTS {
-        heading(ui, &format!("{title} shortcuts"));
+        heading(
+            ui,
+            &if crate::i18n::is_spanish() {
+                format!("Atajos: {}", crate::i18n::tr(title))
+            } else {
+                format!("{title} shortcuts")
+            },
+        );
         egui::Grid::new(("manual_keys", *title))
             .num_columns(2)
             .spacing([16.0, 6.0])
@@ -174,7 +215,7 @@ pub fn ui(ui: &mut Ui) {
                             key_chip(ui, &part.replace("Cmd", command()));
                         }
                     });
-                    ui.label(RichText::new(*what).color(t.text_dim));
+                    ui.label(RichText::new(crate::i18n::tr(what)).color(t.text_dim));
                     ui.end_row();
                 }
             });

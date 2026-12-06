@@ -50,6 +50,7 @@ pub struct DiffLine {
 }
 
 /// Everything the view needs, prepared on a background thread.
+#[derive(Clone)]
 pub struct DiffData {
     pub lines: Vec<DiffLine>,
     /// Syntax colours per line (`None` when the file type isn't known).
@@ -100,6 +101,7 @@ impl Pick {
     }
 }
 
+#[derive(Clone)]
 pub struct ImagePair {
     pub old: Option<Arc<[u8]>>,
     pub new: Option<Arc<[u8]>>,
@@ -108,7 +110,7 @@ pub struct ImagePair {
 }
 
 /// Reads and prepares the diff for `key`.
-pub fn load(repo: &Path, key: &DiffKey, opts: DiffOptions, dark: bool) -> Result<DiffData, String> {
+pub fn load(repo: &Path, key: &DiffKey, opts: DiffOptions) -> Result<DiffData, String> {
     let (text, path) = match key {
         DiffKey::Commit { hash, path } => (git::file_diff(repo, hash, path, opts)?, path.clone()),
         DiffKey::Work(file) => (git::work_diff(repo, file, opts)?, file.path.clone()),
@@ -142,35 +144,7 @@ pub fn load(repo: &Path, key: &DiffKey, opts: DiffOptions, dark: bool) -> Result
         None
     };
 
-    // Colour the old and the new side each as one stream, so multi-line constructs work.
-    let mut spans = vec![None; lines.len()];
-    let old_side: Vec<usize> = (0..lines.len())
-        .filter(|&i| matches!(lines[i].kind, Kind::Context | Kind::Del))
-        .collect();
-    let new_side: Vec<usize> = (0..lines.len())
-        .filter(|&i| matches!(lines[i].kind, Kind::Context | Kind::Add))
-        .collect();
-    if let Some(old) = highlight::highlight(
-        &path,
-        old_side.iter().map(|&i| lines[i].text.as_str()),
-        dark,
-    ) {
-        for (k, &i) in old_side.iter().enumerate() {
-            if lines[i].kind == Kind::Del {
-                spans[i] = old.get(k).cloned();
-            }
-        }
-    }
-    if let Some(new) = highlight::highlight(
-        &path,
-        new_side.iter().map(|&i| lines[i].text.as_str()),
-        dark,
-    ) {
-        for (k, &i) in new_side.iter().enumerate() {
-            spans[i] = new.get(k).cloned();
-        }
-    }
-
+    let spans = vec![None; lines.len()];
     let (changed, split) = pair_lines(&lines);
     Ok(DiffData {
         lines,
@@ -181,6 +155,35 @@ pub fn load(repo: &Path, key: &DiffKey, opts: DiffOptions, dark: bool) -> Result
         header,
         partial,
     })
+}
+
+/// Colour both sides after the diff is already visible.
+pub(super) fn colour(path: &str, lines: &[DiffLine], dark: bool) -> Vec<Option<Spans>> {
+    let mut spans = vec![None; lines.len()];
+    let old_side: Vec<usize> = (0..lines.len())
+        .filter(|&i| matches!(lines[i].kind, Kind::Context | Kind::Del))
+        .collect();
+    let new_side: Vec<usize> = (0..lines.len())
+        .filter(|&i| matches!(lines[i].kind, Kind::Context | Kind::Add))
+        .collect();
+    if let Some(old) =
+        highlight::highlight(path, old_side.iter().map(|&i| lines[i].text.as_str()), dark)
+    {
+        for (k, &i) in old_side.iter().enumerate() {
+            if lines[i].kind == Kind::Del {
+                spans[i] = old.get(k).cloned();
+            }
+        }
+    }
+    if let Some(new) =
+        highlight::highlight(path, new_side.iter().map(|&i| lines[i].text.as_str()), dark)
+    {
+        for (k, &i) in new_side.iter().enumerate() {
+            spans[i] = new.get(k).cloned();
+        }
+    }
+
+    spans
 }
 
 fn is_image(path: &str) -> bool {
@@ -577,10 +580,10 @@ impl RepoTab {
             DiffKey::Work(file) => (
                 file.path.clone(),
                 match file.area {
-                    Area::Staged => "Staged changes".to_owned(),
-                    Area::Unstaged => "Unstaged changes".to_owned(),
-                    Area::Untracked => "New file".to_owned(),
-                    Area::Conflicted => "Conflicted".to_owned(),
+                    Area::Staged => crate::i18n::tr("Staged changes").to_owned(),
+                    Area::Unstaged => crate::i18n::tr("Unstaged changes").to_owned(),
+                    Area::Untracked => crate::i18n::tr("New file").to_owned(),
+                    Area::Conflicted => crate::i18n::tr("Conflicted").to_owned(),
                 },
             ),
             DiffKey::Range { from, to, path } => (path.clone(), self.range_label(from, to)),
@@ -594,6 +597,22 @@ impl RepoTab {
             settings.diff_whole_file,
         );
         let mut clear = false;
+        let history_keys =
+            if !self.keys_blocked && self.dialog.is_none() && !ui.ctx().egui_wants_keyboard_input()
+            {
+                ui.input(|i| {
+                    let alt_only = i.modifiers.alt
+                        && !i.modifiers.ctrl
+                        && !i.modifiers.shift
+                        && !i.modifiers.mac_cmd;
+                    (
+                        alt_only && i.key_pressed(egui::Key::ArrowLeft),
+                        alt_only && i.key_pressed(egui::Key::ArrowRight),
+                    )
+                })
+            } else {
+                (false, false)
+            };
         // -1 / 1: to the change before / after what is on screen.
         let mut jump: i32 = 0;
         if !self.keys_blocked && !ui.ctx().egui_wants_keyboard_input() {
@@ -605,174 +624,241 @@ impl RepoTab {
                 }
             });
         }
-        egui::Frame::new()
-            .fill(t.chrome)
-            .inner_margin(egui::Margin::symmetric(10, 6))
-            .stroke(Stroke::new(1.0, t.separator))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    icons::inline(ui, "file-diff", 16.0, t.icon);
-                    let title = ui.add(
-                        egui::Label::new(egui::RichText::new(&path).font(theme::medium(13.0)))
-                            .sense(Sense::click()),
-                    );
-                    let (rev, ignorable) = match &view.key {
-                        DiffKey::Commit { hash, .. } => (Some(hash.as_str()), false),
-                        DiffKey::Range { to: Some(to), .. } => (Some(to.as_str()), false),
-                        DiffKey::Range { to: None, .. } => (None, false),
-                        DiffKey::Work(_) => (None, true),
+        widgets::pane_header_frame(t).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                icons::inline(ui, "file-diff", 16.0, t.icon);
+                if self.diff_keys && !self.keys_blocked && !ui.ctx().egui_wants_keyboard_input() {
+                    let hint = if self.has_file_navigation() {
+                        "Diff · ↑/↓ · Tab: files"
+                    } else {
+                        "Diff · ↑/↓"
                     };
-                    widgets::file_menu(&title, &path, rev, ignorable, acts);
-                    // Lines picked bring their buttons, with no room left for the origin.
-                    if !(partial && chosen > 0) {
-                        widgets::chip(ui, &origin, t.text_dim);
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icons::small_button(ui, "x", "Close (Esc)").clicked() {
-                            acts.push(Action::CloseDiff);
-                        }
-                        if let DiffKey::Work(file) = &view.key {
-                            let (label, args): (&str, Vec<&str>) = match file.area {
-                                Area::Staged => {
-                                    ("Unstage file", unstage_args(&self.refs.head, &file.path))
-                                }
-                                Area::Conflicted => {
-                                    ("Mark resolved", vec!["add", "--", &file.path])
-                                }
-                                _ => ("Stage file", vec!["add", "--", &file.path]),
-                            };
-                            if ui.add_enabled(idle, egui::Button::new(label)).clicked() {
-                                acts.push(Action::Ops {
-                                    label: label.to_owned(),
-                                    ops: ops(&[&args]),
-                                    refresh: Refresh::Status,
-                                });
-                            }
-                            // The lines clicked in the diff.
-                            if partial && chosen > 0 {
-                                ui.add_space(8.0);
-                                let lines = if chosen == 1 { "line" } else { "lines" };
-                                let picks: &[Pick] = if file.area == Area::Staged {
-                                    &[Pick::Unstage]
-                                } else {
-                                    &[Pick::Stage, Pick::Discard]
-                                };
-                                for &pick in picks {
-                                    let b = egui::Button::new(format!(
-                                        "{} {chosen} {lines}",
-                                        pick.verb()
-                                    ));
-                                    if ui.add(b).clicked() {
-                                        acts.push(Action::PickLines {
-                                            pick,
-                                            lines: view.chosen.clone(),
-                                        });
-                                    }
-                                }
-                                if ui
-                                    .button("Clear")
-                                    .on_hover_text("Unselect the lines")
-                                    .clicked()
-                                {
-                                    clear = true;
-                                }
-                            }
-                        }
-                        ui.add_space(8.0);
-                        if icons::small_button(ui, "chevron-down", "Next change (Alt+Down)")
-                            .clicked()
-                        {
-                            jump = 1;
-                        }
-                        if icons::small_button(ui, "chevron-up", "Previous change (Alt+Up)")
-                            .clicked()
-                        {
-                            jump = -1;
-                        }
-                        ui.add_space(4.0);
-                        let first_change = match &view.data {
-                            Some(Ok(d)) => d
-                                .lines
-                                .iter()
-                                .position(|l| matches!(l.kind, Kind::Add | Kind::Del))
-                                .and_then(|i| editor_line(&d.lines, i)),
-                            _ => None,
-                        };
-                        if icons::small_button(
+                    ui.label(
+                        egui::RichText::new(crate::i18n::tr(hint))
+                            .small()
+                            .color(t.accent),
+                    );
+                }
+                let title = ui.add(
+                    egui::Label::new(egui::RichText::new(&path).font(theme::medium(13.0)))
+                        .sense(Sense::click()),
+                );
+                let (rev, ignorable) = match &view.key {
+                    DiffKey::Commit { hash, .. } => (Some(hash.as_str()), false),
+                    DiffKey::Range { to: Some(to), .. } => (Some(to.as_str()), false),
+                    DiffKey::Range { to: None, .. } => (None, false),
+                    DiffKey::Work(_) => (None, true),
+                };
+                widgets::file_menu(&title, &path, rev, ignorable, acts);
+                // Lines picked bring their buttons, with no room left for the origin.
+                if !(partial && chosen > 0) {
+                    widgets::chip(ui, &origin, t.text_dim);
+                }
+                // A diff opened from file history keeps that history behind it.
+                if let Some((commits, index)) = self.file_view.as_ref().and_then(|file| {
+                    let commits = file.history.as_ref()?.as_ref().ok()?;
+                    let index = super::file_view::history_position(commits, &view.key)?;
+                    Some((commits, index))
+                }) {
+                    ui.add_space(8.0);
+                    ui.add_enabled_ui(index + 1 < commits.len(), |ui| {
+                        if (icons::small_button(
                             ui,
-                            "code",
-                            "Open in the editor (or double-click a line to open it there)",
+                            "chevron-left",
+                            "Previous commit for this file (older, Alt+Left)",
                         )
                         .clicked()
+                            || history_keys.0)
+                            && let Some(commit) = commits.get(index + 1)
                         {
-                            acts.push(match first_change {
-                                Some(line) => Action::OpenInEditorAt(path.clone().into(), line),
-                                None => Action::OpenInEditor(path.clone().into()),
-                            });
-                        }
-                        let ws = icons::small_button(
-                            ui,
-                            "pilcrow",
-                            if ignore_ws {
-                                "Show whitespace changes"
+                            let key = DiffKey::Commit {
+                                hash: commit.hash.clone(),
+                                path: commit.path.clone(),
+                            };
+                            acts.push(if self.diff_window {
+                                Action::OpenHistoryDiff(key)
                             } else {
-                                "Ignore whitespace changes"
-                            },
-                        );
-                        if ignore_ws {
-                            widgets::active_underline(ui, ws.rect, t.accent);
-                        }
-                        if ws.clicked() {
-                            acts.push(Action::SetDiffOptions {
-                                split,
-                                ignore_ws: !ignore_ws,
-                                whole_file,
-                            });
-                        }
-                        let whole = icons::small_button(
-                            ui,
-                            "unfold-vertical",
-                            if whole_file {
-                                "Show only the changes"
-                            } else {
-                                "Show the whole file"
-                            },
-                        );
-                        if whole_file {
-                            widgets::active_underline(ui, whole.rect, t.accent);
-                        }
-                        if whole.clicked() {
-                            acts.push(Action::SetDiffOptions {
-                                split,
-                                ignore_ws,
-                                whole_file: !whole_file,
-                            });
-                        }
-                        let s = icons::small_button(ui, "columns-2", "Side by side");
-                        if split {
-                            widgets::active_underline(ui, s.rect, t.accent);
-                        }
-                        if s.clicked() {
-                            acts.push(Action::SetDiffOptions {
-                                split: true,
-                                ignore_ws,
-                                whole_file,
-                            });
-                        }
-                        let u = icons::small_button(ui, "rows-2", "Unified");
-                        if !split {
-                            widgets::active_underline(ui, u.rect, t.accent);
-                        }
-                        if u.clicked() {
-                            acts.push(Action::SetDiffOptions {
-                                split: false,
-                                ignore_ws,
-                                whole_file,
+                                Action::OpenDiff(key)
                             });
                         }
                     });
+                    ui.label(
+                        egui::RichText::new(format!("{} / {}", index + 1, commits.len()))
+                            .color(t.text_dim)
+                            .small(),
+                    )
+                    .on_hover_text(crate::i18n::tr("Position in file history, newest first"));
+                    ui.add_enabled_ui(index > 0, |ui| {
+                        if (icons::small_button(
+                            ui,
+                            "chevron-right",
+                            "Next commit for this file (newer, Alt+Right)",
+                        )
+                        .clicked()
+                            || history_keys.1)
+                            && let Some(commit) = index.checked_sub(1).and_then(|i| commits.get(i))
+                        {
+                            let key = DiffKey::Commit {
+                                hash: commit.hash.clone(),
+                                path: commit.path.clone(),
+                            };
+                            acts.push(if self.diff_window {
+                                Action::OpenHistoryDiff(key)
+                            } else {
+                                Action::OpenDiff(key)
+                            });
+                        }
+                    });
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if icons::small_button(ui, "x", "Close (Esc)").clicked() {
+                        acts.push(Action::CloseDiff);
+                    }
+                    let window_tip = if self.diff_window {
+                        "Move differences back to the main window"
+                    } else {
+                        "Open differences in a new window"
+                    };
+                    if icons::small_button(ui, "external-link", window_tip).clicked() {
+                        acts.push(Action::ToggleDiffWindow);
+                    }
+                    if let DiffKey::Work(file) = &view.key {
+                        let (label, args): (&str, Vec<&str>) = match file.area {
+                            Area::Staged => {
+                                ("Unstage file", unstage_args(&self.refs.head, &file.path))
+                            }
+                            Area::Conflicted => ("Mark resolved", vec!["add", "--", &file.path]),
+                            _ => ("Stage file", vec!["add", "--", &file.path]),
+                        };
+                        if ui
+                            .add_enabled(idle, egui::Button::new(crate::i18n::tr(label)))
+                            .clicked()
+                        {
+                            acts.push(Action::Ops {
+                                label: label.to_owned(),
+                                ops: ops(&[&args]),
+                                refresh: Refresh::Status,
+                            });
+                        }
+                        // The lines clicked in the diff.
+                        if partial && chosen > 0 {
+                            ui.add_space(8.0);
+                            let lines = if chosen == 1 { "line" } else { "lines" };
+                            let picks: &[Pick] = if file.area == Area::Staged {
+                                &[Pick::Unstage]
+                            } else {
+                                &[Pick::Stage, Pick::Discard]
+                            };
+                            for &pick in picks {
+                                let b =
+                                    egui::Button::new(format!("{} {chosen} {lines}", pick.verb()));
+                                if ui.add(b).clicked() {
+                                    acts.push(Action::PickLines {
+                                        pick,
+                                        lines: view.chosen.clone(),
+                                    });
+                                }
+                            }
+                            if ui
+                                .button(crate::i18n::tr("Clear"))
+                                .on_hover_text(crate::i18n::tr("Unselect the lines"))
+                                .clicked()
+                            {
+                                clear = true;
+                            }
+                        }
+                    }
+                    ui.add_space(8.0);
+                    if icons::small_button(ui, "chevron-down", "Next change (Alt+Down)").clicked() {
+                        jump = 1;
+                    }
+                    if icons::small_button(ui, "chevron-up", "Previous change (Alt+Up)").clicked() {
+                        jump = -1;
+                    }
+                    ui.add_space(4.0);
+                    let first_change = match &view.data {
+                        Some(Ok(d)) => d
+                            .lines
+                            .iter()
+                            .position(|l| matches!(l.kind, Kind::Add | Kind::Del))
+                            .and_then(|i| editor_line(&d.lines, i)),
+                        _ => None,
+                    };
+                    if icons::small_button(
+                        ui,
+                        "code",
+                        "Open in the editor (or double-click a line to open it there)",
+                    )
+                    .clicked()
+                    {
+                        acts.push(match first_change {
+                            Some(line) => Action::OpenInEditorAt(path.clone().into(), line),
+                            None => Action::OpenInEditor(path.clone().into()),
+                        });
+                    }
+                    let ws = icons::small_button(
+                        ui,
+                        "pilcrow",
+                        if ignore_ws {
+                            "Show whitespace changes"
+                        } else {
+                            "Ignore whitespace changes"
+                        },
+                    );
+                    if ignore_ws {
+                        widgets::active_underline(ui, ws.rect, t.accent);
+                    }
+                    if ws.clicked() {
+                        acts.push(Action::SetDiffOptions {
+                            split,
+                            ignore_ws: !ignore_ws,
+                            whole_file,
+                        });
+                    }
+                    let whole = icons::small_button(
+                        ui,
+                        "unfold-vertical",
+                        if whole_file {
+                            "Show only the changes"
+                        } else {
+                            "Show the whole file"
+                        },
+                    );
+                    if whole_file {
+                        widgets::active_underline(ui, whole.rect, t.accent);
+                    }
+                    if whole.clicked() {
+                        acts.push(Action::SetDiffOptions {
+                            split,
+                            ignore_ws,
+                            whole_file: !whole_file,
+                        });
+                    }
+                    let s = icons::small_button(ui, "columns-2", "Side by side");
+                    if split {
+                        widgets::active_underline(ui, s.rect, t.accent);
+                    }
+                    if s.clicked() {
+                        acts.push(Action::SetDiffOptions {
+                            split: true,
+                            ignore_ws,
+                            whole_file,
+                        });
+                    }
+                    let u = icons::small_button(ui, "rows-2", "Unified");
+                    if !split {
+                        widgets::active_underline(ui, u.rect, t.accent);
+                    }
+                    if u.clicked() {
+                        acts.push(Action::SetDiffOptions {
+                            split: false,
+                            ignore_ws,
+                            whole_file,
+                        });
+                    }
                 });
             });
+        });
 
         let data = match &view.data {
             None => {
@@ -800,7 +886,7 @@ impl RepoTab {
                 } else {
                     "No textual changes"
                 };
-                ui.label(egui::RichText::new(msg).color(t.text_dim));
+                ui.label(egui::RichText::new(crate::i18n::tr(msg)).color(t.text_dim));
             });
             return;
         }
@@ -913,6 +999,9 @@ impl RepoTab {
                 Sense::click_and_drag(),
             )
             .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let focus_diff = ui.input(|i| {
+            i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| body.contains(p))
+        });
         // Under the lines, so dragging over them selects text (a click still picks a line).
         let text_drag = ui.interact(
             body,
@@ -922,6 +1011,27 @@ impl RepoTab {
         let mut scroll = egui::ScrollArea::both()
             .id_salt(("diff_scroll", &path, split))
             .auto_shrink(false);
+        if self.diff_keys
+            && !self.keys_blocked
+            && self.dialog.is_none()
+            && !ui.ctx().egui_wants_keyboard_input()
+        {
+            let direction = ui.input(|i| {
+                if i.modifiers.any() {
+                    0.0
+                } else if i.key_pressed(egui::Key::ArrowUp) {
+                    -1.0
+                } else if i.key_pressed(egui::Key::ArrowDown) {
+                    1.0
+                } else {
+                    0.0
+                }
+            });
+            if direction != 0.0 {
+                scroll = scroll
+                    .vertical_scroll_offset((view.scroll_y + direction * LINE_H * 3.0).max(0.0));
+            }
+        }
         if jump != 0
             && let Some(y) = jump_target(&runs, view.scroll_y, jump)
         {
@@ -1040,6 +1150,9 @@ impl RepoTab {
         if let Some(line) = open_at.and_then(|i| editor_line(&data.lines, i)) {
             acts.push(Action::OpenInEditorAt(path.clone().into(), line));
         }
+        if focus_diff {
+            acts.push(Action::FocusDiff);
+        }
         // Where the menu was opened, kept while it is open.
         let menu_line = ui.id().with("diff-menu-line");
         if text_drag.secondary_clicked() {
@@ -1050,7 +1163,10 @@ impl RepoTab {
             .style(crate::theme::menu_style)
             .show(|ui| {
                 if ui
-                    .add_enabled(selected_text.is_some(), egui::Button::new("Copy"))
+                    .add_enabled(
+                        selected_text.is_some(),
+                        egui::Button::new(crate::i18n::tr("Copy")),
+                    )
                     .clicked()
                     && let Some(text) = &selected_text
                 {
@@ -1059,8 +1175,11 @@ impl RepoTab {
                 ui.separator();
                 let line = ui.data(|d| d.get_temp::<Option<u32>>(menu_line)).flatten();
                 let label = match line {
-                    Some(n) => format!("Open in editor at line {n}"),
-                    None => "Open in editor".to_owned(),
+                    Some(n) => crate::i18n::message(
+                        "Open in editor at line {line}",
+                        &[("line", &n.to_string())],
+                    ),
+                    None => crate::i18n::tr("Open in editor").to_owned(),
                 };
                 if ui.button(label).clicked() {
                     acts.push(match line {
@@ -1269,21 +1388,24 @@ const JUMP_CONTEXT: usize = 3;
 
 /// Where to scroll to show the change before (`dir` -1) or after (1) the one at `scroll_y`,
 /// with a few lines above it; `None` when there is none that way.
-fn jump_target(runs: &ChangeRuns, scroll_y: f32, dir: i32) -> Option<f32> {
-    // A removal and the addition right after it are one change.
+fn merged_changes(runs: &ChangeRuns) -> Vec<Range<usize>> {
     let mut all: Vec<Range<usize>> = runs.removed.iter().chain(&runs.added).cloned().collect();
     all.sort_by_key(|r| r.start);
-    let mut starts: Vec<usize> = Vec::new();
-    let mut end = 0;
+    let mut merged: Vec<Range<usize>> = Vec::new();
     for r in all {
-        if starts.is_empty() || r.start > end {
-            starts.push(r.start);
+        if let Some(last) = merged.last_mut().filter(|last| r.start <= last.end) {
+            last.end = last.end.max(r.end);
+        } else {
+            merged.push(r);
         }
-        end = end.max(r.end);
     }
-    let offsets = starts
+    merged
+}
+
+fn jump_target(runs: &ChangeRuns, scroll_y: f32, dir: i32) -> Option<f32> {
+    let offsets = merged_changes(runs)
         .into_iter()
-        .map(|row| row.saturating_sub(JUMP_CONTEXT) as f32 * LINE_H);
+        .map(|range| range.start.saturating_sub(JUMP_CONTEXT) as f32 * LINE_H);
     if dir > 0 {
         offsets.into_iter().find(|y| *y > scroll_y + 1.0)
     } else {
@@ -1527,7 +1649,7 @@ fn image_view(ui: &mut Ui, images: &ImagePair) {
         ]) {
             col.vertical_centered(|ui| {
                 ui.label(
-                    egui::RichText::new(label)
+                    egui::RichText::new(crate::i18n::tr(label))
                         .font(theme::semibold(12.0))
                         .color(t.text_dim),
                 );
@@ -1581,6 +1703,18 @@ mod tests {
         let runs = change_runs([n, d, d, a, n, both, a].into_iter());
         assert_eq!(runs.removed, vec![1..3, 5..6]);
         assert_eq!(runs.added, vec![3..4, 5..7]);
+        // Adjacent removals and additions are one selectable change, even in split view.
+        assert_eq!(merged_changes(&runs), vec![1..4, 5..7]);
+    }
+
+    #[test]
+    fn colours_can_be_added_after_the_diff_is_parsed() {
+        let lines = parse("@@ -1 +1 @@\n-let value = 1;\n+let value = 2;\n");
+        let spans = colour("example.rs", &lines, true);
+        assert_eq!(spans.len(), lines.len());
+        assert!(spans[0].is_none());
+        assert!(spans[1].as_ref().is_some_and(|s| !s.is_empty()));
+        assert!(spans[2].as_ref().is_some_and(|s| !s.is_empty()));
     }
 
     #[test]
@@ -1742,10 +1876,8 @@ mod tests {
 
     /// Stages, unstages and discards a few lines in a real repository.
     fn partial_patches_apply(whole_file: bool) {
-        let dir = std::env::temp_dir().join(format!(
-            "gitcraft-partial-{}-{whole_file}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("ramal-partial-{}-{whole_file}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::create_dir_all(&dir);
         let git = |args: &[&str]| git::run(Some(&dir), args);
@@ -1779,7 +1911,7 @@ mod tests {
                 whole_file,
                 ..DiffOptions::default()
             };
-            let data = load(&dir, &DiffKey::Work(work(area)), opts, true)?;
+            let data = load(&dir, &DiffKey::Work(work(area)), opts)?;
             assert!(data.partial);
             let chosen = (0..data.lines.len())
                 .filter(|&i| which(&data.lines[i]))

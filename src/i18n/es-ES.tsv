@@ -1,0 +1,616 @@
+Settings	Configuración
+Manual	Manual
+INTERFACE	INTERFAZ
+THEMES	TEMAS
+IDENTITIES	IDENTIDADES
+VS CODE THEMES	TEMAS DE VS CODE
+Language	Idioma
+English	Inglés
+Spanish (Spain)	Español (España)
+Zoom	Zoom
+Branch column width	Anchura de la columna de ramas
+Graph columns	Columnas del gráfico
+Commit rows	Filas de commits
+Avatars	Avatares
+Notifications	Notificaciones
+Applications menu	Menú de aplicaciones
+Remove ramal	Eliminar ramal
+Add ramal	Añadir ramal
+Updates	Actualizaciones
+Fetch in the background	Fetch en segundo plano
+0 = off	0 = desactivado
+Editor command	Comando del editor
+Default shell	Intérprete predeterminado
+System default	Predeterminado del sistema
+Font size	Tamaño de fuente
+Add identity	Añadir identidad
+Remove	Eliminar
+Apply	Aplicar
+Cancel	Cancelar
+Create	Crear
+Add	Añadir
+Save	Guardar
+Close	Cerrar
+Close (Esc)	Cerrar (Esc)
+Close tab (Ctrl+W)	Cerrar pestaña (Ctrl+W)
+Search commits (Ctrl+F)	Buscar commits (Ctrl+F)
+Search file names	Buscar por nombre de archivo
+No matching files	No hay archivos coincidentes
+Changed files	Archivos modificados
+All files	Todos los archivos
+Copy path	Copiar ruta
+Copy name	Copiar nombre
+Copy URL	Copiar URL
+Copy commit hash	Copiar hash del commit
+Copy message	Copiar mensaje
+Copy full hash	Copiar hash completo
+Copy	Copiar
+Open file	Abrir archivo
+Open in editor	Abrir en el editor
+Open in the browser	Abrir en el navegador
+Open the folder…	Abrir carpeta…
+Open in a tab	Abrir en una pestaña
+Open terminal here	Abrir terminal aquí
+Open its worktree in a tab	Abrir su worktree en una pestaña
+Create branch	Crear rama
+Create branch here…	Crear rama aquí…
+Create a branch at HEAD	Crear una rama en HEAD
+Create tag	Crear etiqueta
+Create tag here…	Crear etiqueta aquí…
+Delete tag…	Eliminar etiqueta…
+Rename…	Cambiar nombre…
+Delete…	Eliminar…
+Edit…	Editar…
+Remove…	Eliminar…
+Delete from remote…	Eliminar del remoto…
+Rename branch	Cambiar nombre de la rama
+Add remote	Añadir remoto
+Edit remote	Editar remoto
+Add worktree	Añadir worktree
+Worktree folder	Carpeta del worktree
+A second working folder of this repository, on its own branch.	Una segunda carpeta de trabajo de este repositorio, en su propia rama.
+Every branch is checked out somewhere	Todas las ramas están extraídas en algún worktree
+Folder	Carpeta
+Browse…	Examinar…
+Existing branch	Rama existente
+New branch	Nueva rama
+Choose a branch	Selecciona una rama
+Check it out	Hacer checkout
+Check out	Checkout
+Check out as local branch	Hacer checkout como rama local
+Check out in a new worktree…	Hacer checkout en un nuevo worktree…
+Check out this commit (detached)	Hacer checkout de este commit (HEAD separado)
+Filter branches and tags	Filtrar ramas y etiquetas
+Branches	Ramas
+LOCAL	LOCAL
+REMOTES	REMOTOS
+WORKTREES	WORKTREES
+STASHES	STASHES
+TAGS	ETIQUETAS
+REPOSITORIES	REPOSITORIOS
+Clone repository	Clonar repositorio
+Into folder	En la carpeta
+Name	Nombre
+Description	Descripción
+Into	Destino
+From	Desde
+To	Hasta
+Swap	Intercambiar
+Compare	Comparar
+Changes	Cambios
+No differences	No hay diferencias
+Differences	Diferencias
+File history	Historial del archivo
+Open differences in a new window	Abrir diferencias en una ventana nueva
+Move differences back to the main window	Mover diferencias a la ventana principal
+Select a commit	Selecciona un commit
+No commits yet	Aún no hay commits
+This repository has no commits yet.	Este repositorio aún no tiene commits.
+Double-click to edit the message	Haz doble clic para editar el mensaje
+Merges came after this commit: editing its message would flatten them	Hay merges posteriores a este commit: editar el mensaje los aplanaría
+Parent	Padre
+Parents	Padres
+Summary	Resumen
+Description (optional)	Descripción (opcional)
+Message (optional)	Mensaje (opcional)
+Message (optional: makes an annotated tag)	Mensaje (opcional: crea una etiqueta anotada)
+Password or token	Contraseña o token
+Username	Nombre de usuario
+Sign in	Iniciar sesión
+Title	Título
+Draft	Borrador
+Abort	Abortar
+Undo	Deshacer
+Redo	Rehacer
+Reload (F5)	Recargar (F5)
+Stage all changes	Preparar todos los cambios
+Stage all	Preparar todos
+Stage	Preparar
+Unstage	Sacar de preparación
+Unstage all	Sacar todos de preparación
+Discard changes…	Descartar cambios…
+Discard	Descartar
+Nothing to stage	No hay nada que preparar
+CONFLICTED	CONFLICTOS
+UNSTAGED	SIN PREPARAR
+STAGED	PREPARADOS
+Mark resolved (stage)	Marcar como resuelto (preparar)
+Mark resolved	Marcar como resuelto
+Stage files to choose what goes in the commit	Prepara archivos para elegir qué incluir en el commit
+Amend last commit	Modificar el último commit
+Rewrite the last commit with the staged changes and this message	Reescribir el último commit con los cambios preparados y este mensaje
+This commit is already pushed: amending rewrites shared history.	Ya se ha hecho push de este commit: modificarlo reescribe el historial compartido.
+Continue rebase	Continuar rebase
+CONTINUE REBASE	CONTINUAR REBASE
+Stage all and commit	Preparar todo y hacer commit
+Add identities in Settings	Añade identidades en Configuración
+Ctrl+Enter saves · Esc cancels	Ctrl+Enter guarda · Esc cancela
+No commits touch this file yet.	Ningún commit ha modificado este archivo todavía.
+Position in file history, newest first	Posición en el historial del archivo, del más reciente al más antiguo
+Previous commit for this file (older, Alt+Left)	Commit anterior de este archivo (más antiguo, Alt+Izquierda)
+Next commit for this file (newer, Alt+Right)	Commit siguiente de este archivo (más reciente, Alt+Derecha)
+Previous change (Alt+Up)	Cambio anterior (Alt+Arriba)
+Next change (Alt+Down)	Cambio siguiente (Alt+Abajo)
+Unselect the lines	Deseleccionar las líneas
+Close (ends the shell)	Cerrar (finaliza el intérprete)
+The shell has exited.	El intérprete ha terminado.
+Terminal in the repository folder	Terminal en la carpeta del repositorio
+THEME	TEMA
+Use ramal's themes	Usar los temas de ramal
+Open the release page	Abrir la página de la versión
+Skip this version	Omitir esta versión
+URL	URL
+The remote wants to know who you are. Most hosts take a personal access token as the password.	El remoto necesita identificarte. La mayoría de los servidores aceptan un token de acceso personal como contraseña.
+Git was not found	No se ha encontrado Git
+ramal uses the git command line. Install git and make sure `git` is on your PATH.	ramal utiliza Git desde la línea de comandos. Instala Git y asegúrate de que `git` esté en el PATH.
+Tags	Etiquetas
+Remove tag	Eliminar etiqueta
+Find or add a tag	Buscar o añadir una etiqueta
+Save tags	Guardar etiquetas
+Remove from list	Eliminar de la lista
+Type a command or a branch…	Escribe un comando o una rama…
+Nothing matches	No hay coincidencias
+Run with a folder or file path, e.g. code, subl, idea	Se ejecuta con la ruta de una carpeta o archivo, por ejemplo: code, subl, idea
+Work	Trabajo
+A VS Code theme colours the whole window, not just the code.	Un tema de VS Code colorea toda la ventana, no solo el código.
+Import VS Code themes…	Importar temas de VS Code…
+No VS Code themes found	No se han encontrado temas de VS Code
+Show every branch in the graph again	Volver a mostrar todas las ramas en el gráfico
+Hide in the graph	Ocultar en el gráfico
+Show in the graph	Mostrar en el gráfico
+Stop soloing	Dejar de mostrar en solitario
+Show only this branch in the graph (and any others soloed)	Mostrar solo esta rama en el gráfico (y las demás seleccionadas)
+Show all branches	Mostrar todas las ramas
+Compare with the working tree	Comparar con el árbol de trabajo
+Edit message…	Editar mensaje…
+Move up	Subir
+Move down	Bajar
+Drop commit	Eliminar commit
+Revert commit	Revertir commit
+Cherry-pick onto current branch	Hacer cherry-pick en la rama actual
+Every difference between the two	Todas las diferencias entre ambos
+Apply, pop or drop	Aplicar, hacer pop o eliminar
+Bring the changes back and keep the stash	Recuperar los cambios y conservar el stash
+Bring the changes back and drop the stash	Recuperar los cambios y eliminar el stash
+Drop…	Eliminar…
+Prune missing worktrees	Limpiar worktrees ausentes
+Stash changes…	Guardar cambios en un stash…
+Stash changes	Guardar cambios en un stash
+Edit tags	Editar etiquetas
+On a GitHub repository, its commit list says which account each author is; on GitLab, the host is asked by email. Other authors: an MD5 hash of the email goes to gravatar.com. Cached on disk.	En GitHub se consulta la cuenta de cada autor en la lista de commits; en GitLab se consulta al servidor por correo electrónico. Para otros autores se envía un hash MD5 del correo a gravatar.com. Se guarda en caché en disco.
+Name and email pairs you can apply to a repository from its commit box.	Nombres y correos electrónicos que puedes aplicar a un repositorio desde el formulario de commit.
+Load from GitHub, GitLab or Gravatar	Cargar de GitHub, GitLab o Gravatar
+When a long operation ends in the background	Cuando termina una operación larga en segundo plano
+Check GitHub for a new version every 12 hours	Buscar una nueva versión en GitHub cada 12 horas
+Use Linux desktop integration in WSL	Usar la integración de escritorio de Linux en WSL
+Open links with xdg-open and choose folders with zenity. Both must be installed in Linux.	Abre enlaces con xdg-open y selecciona carpetas con zenity. Ambos deben estar instalados en Linux.
+Colour row backgrounds	Colorear el fondo de las filas
+Author	Autor
+Date	Fecha
+Starts this AppImage; follows it when you replace it	Inicia esta AppImage y sigue su ubicación si la sustituyes
+New tab (Ctrl+T)	Nueva pestaña (Ctrl+T)
+Open repository…	Abrir repositorio…
+New terminal	Nuevo terminal
+New terminal with…	Nuevo terminal con…
+Hide the panel (shells keep running)	Ocultar el panel (los intérpretes siguen ejecutándose)
+Ignore	Ignorar
+RESULT	RESULTADO
+edited by hand	editado manualmente
+Clear	Limpiar
+Staged changes	Cambios preparados
+Unstaged changes	Cambios sin preparar
+New file	Archivo nuevo
+Conflicted	En conflicto
+Stage file	Preparar archivo
+Unstage file	Sacar archivo de preparación
+BRANCH / TAG	RAMA / ETIQUETA
+GRAPH	GRÁFICO
+DESCRIPTION	DESCRIPCIÓN
+AUTHOR	AUTOR
+DATE	FECHA
+Loading older commits…	Cargando commits anteriores…
+Messages	Mensajes
+Search code added or removed by a commit, in all history	Buscar código añadido o eliminado por un commit en todo el historial
+Search messages, authors and hashes in all history	Buscar mensajes, autores y hashes en todo el historial
+Search commit messages, authors and hashes	Buscar mensajes, autores y hashes de commits
+Uncommitted changes	Cambios sin commit
+HEAD (detached)	HEAD (separado)
+Next (Enter)	Siguiente (Enter)
+Previous (Shift+Enter)	Anterior (Mayús+Enter)
+Show whitespace changes	Mostrar cambios de espacios en blanco
+Ignore whitespace changes	Ignorar cambios de espacios en blanco
+Show only the changes	Mostrar solo los cambios
+Show the whole file	Mostrar el archivo completo
+Side by side	En paralelo
+Unified	Unificado
+No changes besides whitespace	Solo hay cambios de espacios en blanco
+No textual changes	No hay cambios de texto
+Before	Antes
+After	Después
+Open in the editor (or double-click a line to open it there)	Abrir en el editor (o haz doble clic en una línea para abrirla allí)
+Fast-forward the current branch (git pull --ff-only)	Actualizar la rama actual con fast-forward (git pull --ff-only)
+Push the current branch (publishes it if it has no upstream yet)	Hacer push de la rama actual (la publica si aún no tiene upstream)
+Stash all changes, untracked files included	Guardar todos los cambios en un stash, incluidos los archivos sin seguimiento
+Fetch the upstream and fast-forward this branch without checking it out	Hacer fetch del upstream y actualizar esta rama con fast-forward sin hacer checkout
+What it changed since the two diverged, as a pull request shows it	Cambios desde que ambas ramas divergieron, como en una Pull Request
+Also Ctrl+click on a commit	También puedes hacer Ctrl+clic en un commit
+Swap it with the commit after it	Intercambiarlo con el commit siguiente
+Swap it with the commit before it	Intercambiarlo con el commit anterior
+Remove the commit and its changes from the branch (Undo brings it back)	Eliminar el commit y sus cambios de la rama (Deshacer lo recupera)
+Reorder, reword, squash or drop the commits after this one	Reordenar, editar, combinar o eliminar los commits posteriores
+Used for this tab until you close it. If git has a credential helper (such as Git Credential Manager), it saves them once they work.	Se usan en esta pestaña hasta que la cierres. Si Git tiene un gestor de credenciales, las guardará cuando funcionen.
+Puts every change, untracked files included, aside and cleans the working tree.	Guarda todos los cambios, incluidos los archivos sin seguimiento, y limpia el árbol de trabajo.
+A name (like origin or upstream) and the repository's URL.	Un nombre (como origin o upstream) y la URL del repositorio.
+Those credentials were refused. Check them and try again.	Se han rechazado las credenciales. Compruébalas y vuelve a intentarlo.
+git needs a username and password for this remote. Most hosts want a personal access token as the password.	Git necesita un usuario y una contraseña para este remoto. La mayoría de los servidores requieren un token de acceso personal como contraseña.
+Repositories and tabs	Repositorios y pestañas
+Graph	Gráfico
+Changes and commits	Cambios y commits
+Branches, remotes and more	Ramas, remotos y más
+Window	Ventana
+New tab	Nueva pestaña
+Close the tab (or middle-click it)	Cerrar la pestaña (o hacer clic con el botón central)
+Reopen the tab closed last	Reabrir la última pestaña cerrada
+Command palette: every action and branch	Paleta de comandos: todas las acciones y ramas
+Reload the repository	Recargar el repositorio
+This manual	Este manual
+Previous / next commit	Commit anterior / siguiente
+Search commits	Buscar commits
+Next / previous search result	Resultado de búsqueda siguiente / anterior
+Compare with the selected commit	Comparar con el commit seleccionado
+Double-click a pill	Doble clic en una etiqueta
+Check out that branch or tag, or move it there	Hacer checkout de esa rama o etiqueta, o moverla allí
+Close the diff, comparison or search	Cerrar el diff, la comparación o la búsqueda
+Commit (from the message fields)	Hacer commit (desde los campos del mensaje)
+Previous / next change in a diff	Cambio anterior / siguiente en un diff
+Click / Shift+click	Clic / Mayús+clic
+Pick lines in a diff, or a range of them	Seleccionar líneas de un diff o un intervalo
+Copy the selection (without one, it goes to the shell)	Copiar la selección (sin selección, se envía al intérprete)
+Copy the selection	Copiar la selección
+Open, create or clone a repository from the start page; recent ones are listed there.	Abre, crea o clona un repositorio desde la página inicial; allí aparecen los recientes.
+One tab per repository. Changes made elsewhere (editor, terminal) show up by themselves.	Una pestaña por repositorio. Los cambios hechos en otros programas (editor, terminal) aparecen automáticamente.
+Right-click a tab to give it its own icon and highlight colour.	Haz clic derecho en una pestaña para asignarle un icono y un color.
+Settings › Themes: four code styles, or a VS Code theme imported from your VS Code, which colours the whole window. The palette icon switches between Dark, Medium Gray and Light.	Configuración › Temas: cuatro estilos de código o un tema importado de VS Code que colorea toda la ventana. El icono de la paleta cambia entre oscuro, gris medio y claro.
+Drag a tab along the strip to reorder the tabs.	Arrastra una pestaña por la barra para cambiar su orden.
+Every branch with its pill on its latest commit: solid for the checked-out one, a laptop when it is local, a cloud when a remote has it.	Cada rama tiene una etiqueta en su último commit: sólida si está extraída, con un portátil si es local y una nube si existe en un remoto.
+Double-click a pill to check that branch out; hover +N to see every branch of the commit, and right-click any of them.	Haz doble clic en una etiqueta para hacer checkout de la rama; sitúa el puntero sobre +N para ver las ramas del commit y haz clic derecho en cualquiera de ellas.
+A pill too narrow for its name shows it whole while the pointer is on it.	Si una etiqueta es demasiado estrecha, el nombre se muestra completo al situar el puntero encima.
+Drag the bars between the column headers to resize the columns; double-click the graph's bar to fit it to its lanes again.	Arrastra las barras entre las cabeceras para cambiar la anchura de las columnas; haz doble clic en la barra del gráfico para ajustarlo de nuevo.
+Double-click a branch's pill further on than the branch (its remote, say) to move the branch there: your uncommitted changes are stashed and brought back on top. When the two have diverged, the toolbar offers to rebase, merge or reset instead.	Haz doble clic en una etiqueta situada más adelante que la rama para moverla allí: los cambios sin commit se guardan en un stash y se recuperan después. Si las ramas han divergido, la barra ofrece rebase, merge o reset.
+Hover a branch in the left pane for its eye: hide it from the graph, or right-click it and Solo to draw only that one. The headers count the branches shown; the toolbar shows them all again.	Sitúa el puntero sobre una rama del panel izquierdo para ocultarla del gráfico, o haz clic derecho y elige mostrarla en solitario. Las cabeceras cuentan las ramas visibles; la barra permite mostrarlas todas de nuevo.
+Right-click a commit or a pill for branches, tags, merge, rebase, cherry-pick, revert, reset and more.	Haz clic derecho en un commit o una etiqueta para acceder a ramas, etiquetas, merge, rebase, cherry-pick, revert, reset y más.
+Search messages, authors and hashes, or switch to Code to find the commits that added or removed some text.	Busca mensajes, autores y hashes, o cambia a Código para encontrar los commits que añadieron o eliminaron un texto.
+Interactive rebase: reorder, reword, squash, fix up or drop commits, then start it.	Rebase interactivo: reordena, cambia el mensaje, combina o elimina commits y después inicia el proceso.
+Right-click a commit of the checked-out branch to edit its message, move it up or down, or drop it, without the rebase screen.	Haz clic derecho en un commit de la rama extraída para editar su mensaje, moverlo o eliminarlo sin abrir la pantalla de rebase.
+Stashes show in the graph as dashed boxes above the commit they were made on; click one to see it, right-click it to apply, pop or drop it.	Los stashes aparecen en el gráfico como recuadros discontinuos sobre su commit; haz clic para verlos o clic derecho para aplicar, hacer pop o eliminarlos.
+Ctrl+click a second commit to list the files that differ between the two (the changes row is the working tree).	Haz Ctrl+clic en un segundo commit para listar los archivos que difieren entre ambos (la fila de cambios representa el árbol de trabajo).
+On a branch's menu, “Changes x adds to main” shows what it changed since they diverged, like a pull request; “Compare main with x” shows every difference.	En el menú de una rama puedes ver sus cambios desde que divergió, como en una Pull Request, o comparar todas las diferencias.
+Stage, unstage or discard whole files from the right pane; double-click a file to stage or unstage it.	Prepara, saca de preparación o descarta archivos completos desde el panel derecho; haz doble clic en un archivo para prepararlo o sacarlo de preparación.
+In a file's diff, stage, unstage or discard one hunk, or click the lines you want and act on only those.	En el diff de un archivo puedes preparar, sacar de preparación o descartar un bloque, o seleccionar las líneas sobre las que actuar.
+A diff shows only the changes or the whole file, unified or side by side, and remembers both. Drag over its lines to select text and Ctrl+C to copy it; the strip by the scrollbar marks where the changes are, and the arrows (Alt+Up / Alt+Down) jump between them.	El diff muestra los cambios o el archivo completo, unificado o en paralelo, y recuerda ambas opciones. Arrastra para seleccionar texto y usa Ctrl+C para copiarlo; la barra de desplazamiento marca los cambios y las flechas (Alt+Arriba / Alt+Abajo) permiten saltar entre ellos.
+Use the open-in-new-window button in a diff to see the file history on the left and the commit's files on the right. Click a commit to see its changes to the file. Close the window or use the same button to return it to the main window.	Usa el botón para abrir el diff en una ventana nueva y ver el historial del archivo a la izquierda y los archivos del commit a la derecha. Haz clic en un commit para ver sus cambios en el archivo. Cierra la ventana o usa el mismo botón para devolverlo a la ventana principal.
+A commit's files as a list of paths or a tree of folders: the switch above them.	El selector sobre los archivos de un commit permite verlos como lista de rutas o árbol de carpetas.
+Double-click a line of a diff (or right-click it) to open the file in your editor at that line; the <> button opens it at the first change. The editor is set in Settings.	Haz doble clic o clic derecho en una línea del diff para abrir el archivo en el editor en esa línea; el botón <> lo abre en el primer cambio. El editor se elige en Configuración.
+Write the summary and description and commit; amend the last commit; pick the identity you commit as.	Escribe el resumen y la descripción para hacer commit; modifica el último commit o elige la identidad que lo firma.
+Double-click a commit's message in the right pane to edit it (any commit of the checked-out branch with no merges after it).	Haz doble clic en el mensaje de un commit del panel derecho para editarlo (si pertenece a la rama extraída y no tiene merges posteriores).
+Undo and redo commits, merges, rebases, resets, checkouts, branches, tags and stashes.	Deshaz y rehace commits, merges, rebases, resets, checkouts, ramas, etiquetas y stashes.
+Left pane: local branches with ahead / behind counts, remotes, worktrees, stashes, pull requests and tags.	Panel izquierdo: ramas locales con commits por delante o detrás, remotos, worktrees, stashes, Pull Requests y etiquetas.
+Conflicts open in a three-pane editor with Ours, Theirs and Both for each conflict.	Los conflictos se abren en un editor de tres paneles con opciones para elegir los cambios propios, los ajenos o ambos.
+Right-click a file for its history and blame.	Haz clic derecho en un archivo para ver su historial y blame.
+A terminal panel with tabs, in the repository's folder.	Un panel de terminal con pestañas, en la carpeta del repositorio.
+When ssh needs a password, a key's passphrase or to trust a new host, ramal asks in a dialog (macOS and Linux).	Cuando ssh necesita una contraseña, la frase de una clave o confiar en un servidor nuevo, ramal lo solicita en un diálogo (macOS y Linux).
+Reopen closed tab	Reabrir pestaña cerrada
+Create repository…	Crear repositorio…
+Clone repository…	Clonar repositorio…
+Manual and keyboard shortcuts	Manual y atajos de teclado
+No identity set (git config user.name)	No hay identidad configurada (git config user.name)
+Commit as…	Hacer commit como…
+Files in a tree of their folders	Archivos en un árbol de carpetas
+Files as a list of paths	Archivos como lista de rutas
+vs. first parent	frente al primer padre
+Branch	Rama
+Reload	Recargar
+Toggle terminal	Mostrar u ocultar terminal
+remote	remoto
+Nothing to undo	No hay nada que deshacer
+Nothing to redo	No hay nada que rehacer
+No changes to stash	No hay cambios para guardar en un stash
+Push needs a checked-out branch	Push requiere una rama extraída
+This repository has no remote to push to	Este repositorio no tiene un remoto al que hacer push
+Write a commit summary first	Escribe primero un resumen del commit
+Resolve the conflicted files first	Resuelve primero los archivos en conflicto
+Cancel (Esc)	Cancelar (Esc)
+Start rebase	Iniciar rebase
+Move up (later)	Subir (más reciente)
+Move down (earlier)	Bajar (más antiguo)
+Keep the commit as it is	Conservar el commit tal como está
+Keep the changes, edit the message	Conservar los cambios y editar el mensaje
+Meld into the commit below, keeping both messages	Combinar con el commit inferior y conservar ambos mensajes
+Meld into the commit below, dropping this message	Combinar con el commit inferior y descartar este mensaje
+Remove the commit and its changes	Eliminar el commit y sus cambios
+Show in Explorer	Mostrar en el Explorador
+Show in Finder	Mostrar en Finder
+Open folder	Abrir carpeta
+Rename	Cambiar nombre
+Delete	Eliminar
+Check out that branch	Hacer checkout de esa rama
+Open	Abrir
+Clone	Clonar
+An existing local repository	Un repositorio local existente
+A new repository (git init)	Un repositorio nuevo (git init)
+Copy a remote repository	Copiar un repositorio remoto
+Add ramal to the applications menu	Añadir ramal al menú de aplicaciones
+Open, create or clone a repository	Abrir, crear o clonar un repositorio
+Untagged	Sin etiqueta
+Check again	Comprobar de nuevo
+Download git	Descargar Git
+Theme	Tema
+SSH asks for a password	SSH solicita una contraseña
+Trust and connect	Confiar y conectar
+Not committed yet	Sin commit todavía
+History	Historial
+Save and mark resolved	Guardar y marcar como resuelto
+Resolve every conflict first	Resuelve primero todos los conflictos
+Use theirs	Usar los cambios ajenos
+Use mine	Usar mis cambios
+Take their version of the whole file	Usar la versión ajena del archivo completo
+Keep your version of the whole file	Conservar tu versión del archivo completo
+Back to choices	Volver a las opciones
+Both (ours first)	Ambos (primero los nuestros)
+Both (theirs first)	Ambos (primero los suyos)
+Ours	Nuestros cambios
+Theirs	Sus cambios
+Delete remote tag	Eliminar etiqueta remota
+Delete tag	Eliminar etiqueta
+Delete branch	Eliminar rama
+Delete remote branch	Eliminar rama remota
+Remove remote	Eliminar remoto
+Remove worktree	Eliminar worktree
+Drop stash	Eliminar stash
+Force, even with uncommitted changes or locked	Forzar, incluso con cambios sin commit o si está bloqueado
+The checked-out branch is always shown	La rama extraída siempre se muestra
+Requires an upstream and a branch not checked out in another worktree	Requiere un upstream y una rama que no esté extraída en otro worktree
+Open another worktree to remove this one	Abre otro worktree para eliminar este
+Add a remote…	Añadir remoto…
+Add a worktree…	Añadir worktree…
+New branch at HEAD…	Nueva rama en HEAD…
+Same history	Mismo historial
+Save message	Guardar mensaje
+Delete new file	Eliminar archivo nuevo
+Delete file	Eliminar archivo
+Discard changes	Descartar cambios
+Push to {remote}	Push a {remote}
+Delete from {remote}…	Eliminar de {remote}…
+Check out {branch}	Hacer checkout de {branch}
+Fast-forward {current} to {branch}	Fast-forward de {current} a {branch}
+Merge {branch} into {current}	Merge de {branch} en {current}
+Rebase {current} onto {branch}	Rebase de {current} sobre {branch}
+Interactive rebase {current} onto {branch}…	Rebase interactivo de {current} sobre {branch}…
+Branch {branch}	Rama {branch}
+Compare with {other}	Comparar con {other}
+Interactive rebase {target} onto this commit…	Rebase interactivo de {target} sobre este commit…
+Reset {target} to here	Reset de {target} hasta aquí
+Copy branch name ({name})	Copiar nombre de la rama ({name})
+Update {branch} from upstream	Actualizar {branch} desde upstream
+Changes {branch} adds to {current}	Cambios que {branch} aporta a {current}
+Compare {current} with {branch}	Comparar {current} con {branch}
+Open {noun} #{number}	Abrir {noun} n.º {number}
+Create {noun}…	Crear {noun}…
+Fast-forward {current} to it	Fast-forward de {current} hasta esta rama
+Merge into {current}	Merge en {current}
+Rebase {current} onto it	Rebase de {current} sobre esta rama
+Open in editor at line {line}	Abrir en el editor en la línea {line}
+All .{ext} files	Todos los archivos .{ext}
+Folder {dir}/	Carpeta {dir}/
+This file	Este archivo
+Solo	Mostrar en solitario
+Lock	Bloquear
+Unlock	Desbloquear
+Can't delete the checked-out branch	No se puede eliminar la rama extraída
+Drop	Eliminar
+Keeps every change, staged.	Conserva todos los cambios preparados.
+Keeps every change, unstaged.	Conserva todos los cambios sin preparar.
+Throws away uncommitted changes and the commits after this one. Uncommitted work can't be recovered.	Descarta los cambios sin commit y los commits posteriores. El trabajo sin commit no se puede recuperar.
+Move {target} to {commit} ({summary})? {explain}	¿Mover {target} a {commit} ({summary})? {explain}
+Delete the tag “{tag}” from {remote}?	¿Eliminar la etiqueta «{tag}» de {remote}?
+Delete the local tag “{tag}”?	¿Eliminar la etiqueta local «{tag}»?
+Delete the local branch “{branch}”?	¿Eliminar la rama local «{branch}»?
+Force, even if it isn't merged (-D)	Forzar, aunque no se haya hecho merge (-D)
+Remove the remote “{remote}” ({url})? Its branches disappear from this repository; nothing changes on the server.	¿Eliminar el remoto «{remote}» ({url})? Sus ramas desaparecerán de este repositorio; no cambiará nada en el servidor.
+Delete “{branch}” from {remote}? This changes the remote for everyone.	¿Eliminar «{branch}» de {remote}? Esto cambia el remoto para todos.
+Delete {name}? Its changes are gone for good.	¿Eliminar {name}? Sus cambios se perderán definitivamente.
+Remove the worktree at {path}? Its folder is deleted; the branch stays.	¿Eliminar el worktree de {path}? Se eliminará su carpeta, pero se conservará la rama.
+Delete “{path}”? It isn't tracked by git, so this can't be undone.	¿Eliminar «{path}»? Git no hace seguimiento de este archivo, por lo que no se puede deshacer.
+Discard the unstaged changes to “{path}”? This can't be undone.	¿Descartar los cambios sin preparar de «{path}»? Esta acción no se puede deshacer.
+ICON	ICONO
+HIGHLIGHT	COLOR
+Repository	Repositorio
+Code	Código
+Mobile	Móvil
+Server	Servidor
+Database	Base de datos
+Library	Biblioteca
+Tool	Herramienta
+Launch	Lanzamiento
+Game	Juego
+Experiment	Experimento
+Docs	Documentación
+Design	Diseño
+Config	Configuración
+Favourite	Favorito
+Personal	Personal
+Blue	Azul
+Teal	Azul verdoso
+Green	Verde
+Yellow	Amarillo
+Orange	Naranja
+Red	Rojo
+Pink	Rosa
+Purple	Morado
+Gray	Gris
+Reset to the default look	Restablecer el aspecto predeterminado
+the working tree	el árbol de trabajo
+Starting at {ref}	A partir de {ref}
+At {ref}	En {ref}
+Push it to {remote}	Push a {remote}
+Renames {branch} on this computer; its remote copy keeps its name.	Cambia el nombre de {branch} en este equipo; la copia remota conserva su nombre.
+Sign in to {host}	Iniciar sesión en {host}
+Create {noun}	Crear {noun}
+{branch} → {base} (the branch is pushed first)	{branch} → {base} (primero se hace push de la rama)
+Focus the changed files list	Enfocar la lista de archivos modificados
+Select a file, or scroll the focused diff	Seleccionar un archivo o desplazar el diff enfocado
+Focus the open diff	Enfocar el diff abierto
+Open the file history	Abrir el historial del archivo
+Open the file blame	Abrir el blame del archivo
+Files · ↑/↓ · Tab: diff	Archivos · ↑/↓ · Tab: diff
+Diff · ↑/↓ · Tab: files	Diff · ↑/↓ · Tab: archivos
+Switch between changed files and the diff	Cambiar entre los archivos modificados y el diff
+Diff · ↑/↓	Diff · ↑/↓
+Context menus	Menús contextuales
+Copy the selected item's name, path, hash or URL	Copiar el nombre, ruta, hash o URL del elemento seleccionado
+Open the file or pull request, or check out the branch	Abrir el archivo o la Pull Request, o cambiar a la rama
+Open the file in the editor	Abrir el archivo en el editor
+Create a branch here	Crear una rama aquí
+Fetch the remote	Actualizar el remoto
+Open the file history or blame	Abrir el historial o blame del archivo
+GLOBAL BRANCH STYLES	ESTILOS GLOBALES DE RAMAS
+First matching rule wins. * matches any text, including /.	Se aplica la primera regla coincidente. * coincide con cualquier texto, incluida /.
+Repository rules take priority over global rules.	Las reglas del repositorio tienen prioridad sobre las globales.
+Color	Color
+Width	Grosor
+Dashed	Discontinua
+Remove rule	Eliminar regla
+Add rule	Añadir regla
+Repository branch styles	Estilos de ramas del repositorio
+Save repository styles	Guardar estilos del repositorio
+Could not find the Git directory	No se pudo encontrar el directorio Git
+Changes apply immediately; save them to keep them after closing the repository.	Los cambios se aplican al momento; guárdalos para conservarlos al cerrar el repositorio.
+Move rule up	Subir regla
+Move rule down	Bajar regla
+Patches	Parches
+Create patch	Crear parche
+Create patch…	Crear parche…
+Apply patch	Aplicar parche
+Apply patch…	Aplicar parche…
+Save patch	Guardar parche
+Save patch…	Guardar parche…
+Patch applied	Parche aplicado
+Patch saved	Parche guardado
+Patch failed	Error en el parche
+Creating patch	Creando parche
+Applying patch	Aplicando parche
+Select files to include in the patch.	Selecciona los archivos que incluirá el parche.
+Includes current staged, unstaged and new file contents relative to HEAD; the Git index is unchanged.	Incluye el contenido actual de los archivos preparados, sin preparar y nuevos respecto a HEAD; el índice Git no se modifica.
+Conflicted files are excluded.	Los archivos con conflictos quedan excluidos.
+Select all	Seleccionar todos
+Select none	No seleccionar ninguno
+No changed files to export.	No hay archivos modificados para exportar.
+Select at least one file	Selecciona al menos un archivo
+A selected file has conflicts; resolve them before exporting	Un archivo seleccionado tiene conflictos; resuélvelos antes de exportar
+Patches cannot include submodules	Los parches no pueden incluir submódulos
+The selected files have no changes relative to HEAD	Los archivos seleccionados no tienen cambios respecto a HEAD
+Solid	Continua
+Long dashes	Rayas largas
+Dotted	Punteada
+Spaced dots	Puntos espaciados
+Dash and dot	Raya y punto
+Dash and two dots	Raya y dos puntos
+Double dash	Raya doble
+Stash selected changes, including untracked files	Guardar en un stash los archivos seleccionados, incluidos los nuevos
+Choose which files to stash, including untracked files.	Elige qué archivos guardar en el stash, incluidos los nuevos.
+Resolve conflicts before stashing.	Resuelve los conflictos antes de guardar en un stash.
+Select at least one file.	Selecciona al menos un archivo.
+To stash a renamed file, select all files.	Para guardar un archivo renombrado, selecciona todos los archivos.
+Select all staged files when stashing a subset.	Para guardar solo algunos archivos, selecciona todos los que estén preparados.
+Changes have changed; reopen the stash dialog.	Los cambios han variado; vuelve a abrir el diálogo de stash.
+TASK LINKS	ENLACES A TAREAS
+Task links	Enlaces a tareas
+Repository task links	Enlaces a tareas del repositorio
+Use {task} in an HTTP(S) URL, for example https://company.atlassian.net/browse/{task}.	Usa {task} en una URL HTTP(S), por ejemplo https://empresa.atlassian.net/browse/{task}.
+URL template	Plantilla de URL
+Browser	Navegador
+Default browser	Navegador predeterminado
+Microsoft Edge	Microsoft Edge
+Google Chrome	Google Chrome
+Custom browser	Navegador personalizado
+Browser executable path	Ruta del ejecutable del navegador
+Add task template	Añadir plantilla de tarea
+Choose a global task template for this repository. Create templates in Settings.	Elige una plantilla global de tareas para este repositorio. Crea plantillas en Ajustes.
+Template no longer exists	La plantilla ya no existe
+Save repository task template	Guardar plantilla de tareas del repositorio
+Open task	Abrir tarea
+Configured browser	Navegador configurado
+No task key found in this branch	No se ha encontrado una clave de tarea en esta rama
+The URL must start with http:// or https:// and contain {task}.	La URL debe empezar por http:// o https:// y contener {task}.
+Choose a browser executable.	Elige un ejecutable de navegador.
+Could not open URL	No se ha podido abrir la URL
+SSH MANAGEMENT	GESTIÓN DE SSH
+Local system	Sistema local
+Manage SSH keys and config for the selected environment.	Gestiona las claves y la configuración SSH del entorno seleccionado.
+SSH environments refreshed.	Entornos SSH actualizados.
+Find WSL distributions	Buscar distribuciones WSL
+Refresh public keys	Actualizar claves públicas
+Edit SSH config	Editar configuración SSH
+Copy public key	Copiar clave pública
+Public key copied.	Clave pública copiada.
+This file is not an OpenSSH public key.	Este archivo no contiene una clave pública OpenSSH.
+Key filename	Nombre del archivo de la clave
+Comment	Comentario
+Create Ed25519 key	Crear clave Ed25519
+Click the terminal and enter a passphrase when asked. ssh-keygen creates the key in this environment.	Haz clic en el terminal e introduce una frase de protección cuando se solicite. ssh-keygen creará la clave en este entorno.
+Key generation process ended. Refresh public keys to inspect the result.	El proceso de creación ha terminado. Actualiza las claves públicas para comprobar el resultado.
+Close key terminal	Cerrar terminal de claves
+SSH config	Configuración SSH
+Save SSH config	Guardar configuración SSH
+Close SSH config	Cerrar configuración SSH
+Discard SSH config changes	Descartar cambios de configuración SSH
+SSH config saved.	Configuración SSH guardada.
+SSH config changed on disk. Reload it before saving.	La configuración SSH ha cambiado en disco. Vuelve a cargarla antes de guardar.
+The .ssh folder does not exist. Create a key first or create the folder yourself.	La carpeta .ssh no existe. Crea una clave primero o crea la carpeta manualmente.
+Use a simple key filename (letters, numbers, dot, underscore or hyphen).	Usa un nombre de archivo sencillo para la clave (letras, números, punto, guion bajo o guion).
+A key with this name already exists.	Ya existe una clave con ese nombre.
+Git executable	Ejecutable de Git
+git from PATH	git del PATH
+The executable is resolved in the selected Git environment.	El ejecutable se busca en el entorno de Git seleccionado.
+WSL distribution for Git	Distribución WSL para Git
+Empty = local Git	Vacío = Git local
+Restart Ramal to apply Git changes.	Reinicia Ramal para aplicar los cambios de Git.
+Git, SSH and tasks	Git, SSH y tareas
+WSL folders use their distribution's Git automatically; other folders use local Git. Use Git / SSH in a repository to override its environment, executable or SSH config, then restart ramal.	Las carpetas de WSL usan automáticamente el Git de su distribución; las demás usan Git local. Usa Git / SSH en un repositorio para cambiar su entorno, ejecutable o configuración SSH y reinicia ramal.
+In Settings, manage public SSH keys and edit SSH config for the local system or a WSL distribution. Key generation asks for a passphrase in the terminal.	En Ajustes, gestiona las claves públicas y edita la configuración SSH del sistema local o de una distribución WSL. La generación de claves solicita una frase de protección en el terminal.
+WSL Git uses its distribution's SSH configuration. Protected keys must be unlocked in an SSH agent available to WSL processes.	Git de WSL usa la configuración SSH de su distribución. Las claves protegidas deben desbloquearse en un agente SSH disponible para los procesos de WSL.
+Add task URL templates in Settings, select one in the repository's Task links, then right-click a branch to open its task in the configured browser or another browser.	Añade plantillas de URL de tareas en Ajustes, elige una en Enlaces a tareas del repositorio y haz clic derecho en una rama para abrir su tarea en el navegador configurado u otro navegador.
+Local Git is unavailable; WSL repositories may still be opened.	Git local no está disponible; todavía puedes abrir repositorios de WSL.
+Used for local repositories by default; WSL folders use their distribution's Git.	Se usa para los repositorios locales; las carpetas de WSL usan el Git de su distribución.
+Repository Git and SSH	Git y SSH del repositorio
+Automatic: WSL folders use their distribution; other folders use local Git.	Automático: las carpetas de WSL usan su distribución; las demás usan Git local.
+Automatic	Automático
+WSL distribution	Distribución WSL
+Use environment default	Usar el valor predeterminado del entorno
+SSH config file	Archivo de configuración SSH
+Use SSH default	Usar la configuración SSH predeterminada
+The SSH config path must exist in the chosen environment. Leave it empty to use its normal SSH configuration.	La ruta del archivo SSH debe existir en el entorno elegido. Déjala vacía para usar su configuración SSH habitual.
+Restart Ramal to apply repository Git and SSH changes.	Reinicia Ramal para aplicar los cambios de Git y SSH del repositorio.
+Save repository Git and SSH	Guardar Git y SSH del repositorio
+Enter a WSL distribution name.	Introduce el nombre de una distribución WSL.
+Paths cannot contain line breaks.	Las rutas no pueden contener saltos de línea.

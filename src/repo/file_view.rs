@@ -29,6 +29,7 @@ pub(crate) struct FileView {
     pub rev: Option<String>,
     pub tab: FileTab,
     pub history: Option<Result<Vec<FileCommit>, String>>,
+    pub history_loading: bool,
     pub blame: Option<Result<BlameData, String>>,
 }
 
@@ -46,6 +47,7 @@ impl FileView {
             rev,
             tab,
             history: None,
+            history_loading: false,
             blame: None,
         }
     }
@@ -57,6 +59,16 @@ impl FileView {
             FileTab::Blame => self.blame.is_none(),
         }
     }
+}
+
+/// Locate an open diff in the history, including the path it had before a rename.
+pub(super) fn history_position(commits: &[FileCommit], key: &DiffKey) -> Option<usize> {
+    let DiffKey::Commit { hash, path } = key else {
+        return None;
+    };
+    commits
+        .iter()
+        .position(|commit| commit.hash == *hash && commit.path == *path)
 }
 
 /// Runs `git blame` and colours the lines; on a background thread.
@@ -74,54 +86,111 @@ pub(crate) fn load_blame(
 }
 
 impl RepoTab {
+    pub(super) fn window_history_panel(&self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        let t = Tokens::get(ui.ctx());
+        widgets::panel_header(ui, "File history", |_| {});
+        let Some(view) = &self.file_view else { return };
+        let commits = match &view.history {
+            None => {
+                ui.spinner();
+                return;
+            }
+            Some(Err(message)) => {
+                error(ui, message);
+                return;
+            }
+            Some(Ok(commits)) => commits,
+        };
+        if commits.is_empty() {
+            ui.label(crate::i18n::tr("No commits touch this file yet."));
+            return;
+        }
+        let now = git::now();
+        ui.spacing_mut().item_spacing.y = 0.0;
+        egui::ScrollArea::vertical()
+            .id_salt(("window_file_history", &view.path))
+            .auto_shrink(false)
+            .show_rows(ui, 48.0, commits.len(), |ui, range| {
+                for commit in &commits[range] {
+                    let selected = self.diff.as_ref().is_some_and(|diff| {
+                        matches!(&diff.key, DiffKey::Commit { hash, path } if *hash == commit.hash && *path == commit.path)
+                    });
+                    let (rect, response) = ui.allocate_exact_size(
+                        vec2(ui.available_width(), 48.0), Sense::click());
+                    let painter = ui.painter_at(rect);
+                    if selected {
+                        painter.rect_filled(rect, 0.0, t.row_selected);
+                    } else if response.hovered() {
+                        painter.rect_filled(rect, 0.0, t.hover);
+                    }
+                    widgets::avatar(ui, pos2(rect.left() + 21.0, rect.center().y),
+                        10.0, &commit.author, &commit.email);
+                    let text_rect = Rect::from_min_max(
+                        pos2(rect.left() + 40.0, rect.top()),
+                        pos2(rect.right() - 8.0, rect.bottom()));
+                    let text = painter.with_clip_rect(text_rect);
+                    text.text(pos2(text_rect.left(), rect.top() + 15.0), Align2::LEFT_CENTER,
+                        &commit.summary, FontId::proportional(12.5), t.text);
+                    let metadata = format!("{}  ·  {}  ·  {}", commit.author,
+                        crate::i18n::relative_time(commit.time, now),
+                        commit.hash.get(..7).unwrap_or(&commit.hash));
+                    text.text(pos2(text_rect.left(), rect.top() + 33.0), Align2::LEFT_CENTER,
+                        metadata, FontId::proportional(11.0), t.text_dim);
+                    if response.on_hover_text(format!("{}\n{}\n{}", commit.summary, commit.author, commit.path)).clicked() {
+                        acts.push(Action::OpenHistoryDiff(DiffKey::Commit {
+                            hash: commit.hash.clone(), path: commit.path.clone(),
+                        }));
+                    }
+                }
+            });
+    }
+
     pub(super) fn file_view(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
         let t = Tokens::get(ui.ctx());
         let Some(view) = &self.file_view else { return };
 
-        egui::Frame::new()
-            .fill(t.chrome)
-            .inner_margin(egui::Margin::symmetric(10, 6))
-            .stroke(Stroke::new(1.0, t.separator))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    icons::inline(ui, "history", 16.0, t.icon);
-                    ui.label(egui::RichText::new(&view.path).font(theme::medium(13.0)));
-                    if let Some(rev) = &view.rev {
-                        widgets::chip(
-                            ui,
-                            &format!("at {}", rev.get(..8).unwrap_or(rev)),
-                            t.text_dim,
-                        );
-                    }
-                    ui.add_space(12.0);
-                    for (tab, label) in [(FileTab::History, "History"), (FileTab::Blame, "Blame")] {
-                        let on = view.tab == tab;
-                        let b = ui.add(
-                            egui::Button::new(egui::RichText::new(label).color(if on {
+        widgets::pane_header_frame(t).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                icons::inline(ui, "history", 16.0, t.icon);
+                ui.label(egui::RichText::new(&view.path).font(theme::medium(13.0)));
+                if let Some(rev) = &view.rev {
+                    widgets::chip(
+                        ui,
+                        &format!("at {}", rev.get(..8).unwrap_or(rev)),
+                        t.text_dim,
+                    );
+                }
+                ui.add_space(12.0);
+                for (tab, label) in [(FileTab::History, "History"), (FileTab::Blame, "Blame")] {
+                    let on = view.tab == tab;
+                    let b = ui.add(
+                        egui::Button::new(
+                            egui::RichText::new(crate::i18n::tr(label)).color(if on {
                                 t.text
                             } else {
                                 t.text_dim
-                            }))
-                            .frame_when_inactive(on),
-                        );
-                        if on {
-                            widgets::active_underline(ui, b.rect, t.accent);
-                        }
-                        if b.clicked() && !on {
-                            acts.push(Action::FileView {
-                                path: view.path.clone(),
-                                rev: view.rev.clone(),
-                                tab,
-                            });
-                        }
+                            }),
+                        )
+                        .frame_when_inactive(on),
+                    );
+                    if on {
+                        widgets::active_underline(ui, b.rect, t.accent);
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icons::small_button(ui, "x", "Close (Esc)").clicked() {
-                            acts.push(Action::CloseFileView);
-                        }
-                    });
+                    if b.clicked() && !on {
+                        acts.push(Action::FileView {
+                            path: view.path.clone(),
+                            rev: view.rev.clone(),
+                            tab,
+                        });
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if icons::small_button(ui, "x", "Close (Esc)").clicked() {
+                        acts.push(Action::CloseFileView);
+                    }
                 });
             });
+        });
 
         match view.tab {
             FileTab::History => self.history_list(ui, acts),
@@ -145,7 +214,10 @@ impl RepoTab {
         };
         if commits.is_empty() {
             ui.centered_and_justified(|ui| {
-                ui.label(egui::RichText::new("No commits touch this file yet.").color(t.text_dim));
+                ui.label(
+                    egui::RichText::new(crate::i18n::tr("No commits touch this file yet."))
+                        .color(t.text_dim),
+                );
             });
             return;
         }
@@ -182,7 +254,7 @@ impl RepoTab {
                     let when = p.text(
                         pos2(hash.left() - 16.0, mid),
                         Align2::RIGHT_CENTER,
-                        git::relative_time(c.time, now),
+                        crate::i18n::relative_time(c.time, now),
                         FontId::proportional(11.5),
                         t.text_dim,
                     );
@@ -286,7 +358,7 @@ impl RepoTab {
                             p.text(
                                 pos2(gutter.left() + 10.0, mid),
                                 Align2::LEFT_CENTER,
-                                "Not committed yet",
+                                crate::i18n::tr("Not committed yet"),
                                 small,
                                 t.warning,
                             );
@@ -305,7 +377,7 @@ impl RepoTab {
                             let when = p.text(
                                 pos2(gutter.right() - 8.0, mid),
                                 Align2::RIGHT_CENTER,
-                                git::relative_time(line.time, now),
+                                crate::i18n::relative_time(line.time, now),
                                 small.clone(),
                                 t.text_faint,
                             );
@@ -326,7 +398,7 @@ impl RepoTab {
                         let gutter_resp = gutter_resp.on_hover_text(format!(
                             "{} · {}\n{}\nClick to show the commit",
                             line.author,
-                            git::relative_time(line.time, now),
+                            crate::i18n::relative_time(line.time, now),
                             line.summary
                         ));
                         if gutter_resp.clicked() {
@@ -394,4 +466,55 @@ fn error(ui: &mut Ui, e: &str) {
         ui.add_space(12.0);
         ui.colored_label(t.danger, e);
     });
+}
+
+#[cfg(test)]
+mod history_navigation_tests {
+    use super::*;
+
+    #[test]
+    fn locates_commits_using_the_path_at_each_revision() {
+        let commits = vec![
+            FileCommit {
+                hash: "new".into(),
+                path: "new.rs".into(),
+                ..Default::default()
+            },
+            FileCommit {
+                hash: "old".into(),
+                path: "old.rs".into(),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            history_position(
+                &commits,
+                &DiffKey::Commit {
+                    hash: "old".into(),
+                    path: "old.rs".into()
+                }
+            ),
+            Some(1)
+        );
+        assert_eq!(
+            history_position(
+                &commits,
+                &DiffKey::Commit {
+                    hash: "old".into(),
+                    path: "new.rs".into()
+                }
+            ),
+            None
+        );
+        assert_eq!(
+            history_position(
+                &commits,
+                &DiffKey::Commit {
+                    hash: "other".into(),
+                    path: "old.rs".into()
+                }
+            ),
+            None
+        );
+    }
 }

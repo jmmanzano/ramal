@@ -1,4 +1,4 @@
-//! VS Code's colour themes ([`theme`]), to import into gitcraft.
+//! VS Code's colour themes ([`theme`]), to import into ramal.
 //!
 //! Listing them means scanning every extension's `package.json` (built-in ones included), so
 //! that is only done when the list is asked for, and kept. An imported theme remembers its

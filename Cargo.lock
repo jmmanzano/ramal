@@ -1446,30 +1446,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gitcraft"
-version = "0.4.1"
-dependencies = [
- "eframe",
- "egui",
- "egui_extras",
- "egui_kittest",
- "image",
- "md5",
- "notify",
- "notify-rust",
- "open",
- "portable-pty",
- "rfd",
- "serde",
- "serde_json",
- "syntect",
- "two-face",
- "ureq",
- "vt100",
- "winresource",
-]
-
-[[package]]
 name = "gl_generator"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3066,6 +3042,30 @@ name = "r-efi"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
+
+[[package]]
+name = "ramal"
+version = "1.0.0"
+dependencies = [
+ "eframe",
+ "egui",
+ "egui_extras",
+ "egui_kittest",
+ "image",
+ "md5",
+ "notify",
+ "notify-rust",
+ "open",
+ "portable-pty",
+ "rfd",
+ "serde",
+ "serde_json",
+ "syntect",
+ "two-face",
+ "ureq",
+ "vt100",
+ "winresource",
+]
 
 [[package]]
 name = "range-alloc"

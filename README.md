@@ -1,233 +1,185 @@
-<p align="center"><img src="assets/app-icon/gitcraft-256.png" width="128" alt="gitcraft"></p>
-<p align="center"><a href="https://buymeacoffee.com/vancete"><img src="https://raw.githubusercontent.com/pachadotdev/buymeacoffee-badges/main/bmc-yellow.svg" alt="Buy Me a Coffee"></a></p>
+<p align="center"><img src="assets/app-icon/ramal-256.png" width="128" alt="Ramal"></p>
 
-# gitcraft
+# Ramal
 
-A visual git client: a simplified yet powerful take on the usual graph-based git GUIs.
-Rust + [egui/eframe](https://github.com/emilk/egui), the same technical stack of the ArtCraft suite, so it builds on Windows, Linux and macOS and stays light and fast. It drives the installed `git` command line,
-so your config, credentials and hooks apply as usual.
+Ramal es un cliente visual de Git desarrollado como un fork independiente de [Gitcraft](https://github.com/Vancete/gitcraft), de Vancete. El fork parte de la versión **0.4.1**, en el commit [`49d275c248a7ce6d4a152de7173163f4d39a51ee`](https://github.com/Vancete/gitcraft/commit/49d275c248a7ce6d4a152de7173163f4d39a51ee).
 
-![gitcraft: branches, remotes and worktrees on the left, the graph with branch pills and relative dates, uncommitted changes on the right and the integrated terminal below](docs/screenshot.png)
+Está escrito en Rust con [egui/eframe](https://github.com/emilk/egui), la misma base técnica de la suite ArtCraft. Funciona en Windows, Linux y macOS y utiliza el comando `git` instalado, por lo que respeta la configuración, las credenciales y los hooks habituales.
 
-## Features
+## Capturas
 
-**Repositories and tabs**
+Historial de commits con el gráfico de ramas y el detalle de un commit:
 
-- Start page: checks that `git` is installed; open, create (`git init`) or clone a repository;
-  recent repositories.
-- Browser-like tabs, one per repository (Ctrl+T, Ctrl+W, middle-click; Ctrl+Shift+T reopens the
-  one closed last). Open tabs, recents, theme and settings are remembered.
-- Changes made elsewhere (editor, terminal) show up by themselves: the folder is watched.
+![Historial de commits y gráfico de ramas en Ramal](assets/screenshots/historial.png)
 
-**Graph**
+Historial de un archivo, con los commits que lo han modificado:
 
-- Every branch, coloured lanes, ↑/↓ to move. History loads 1500 commits at a time as you scroll.
-- Branch and tag pills in their own column left of the graph, on each branch's tip only, joined
-  to their commit: white text, a laptop icon when the branch is local, a cloud when a remote has
-  it at that commit (`x` and `origin/x` make one pill), a pull-request icon when one is open,
-  `+N` when more refs share the commit, the author's avatar and how long ago it was ("2 hours
-  ago"). Author, date and hash columns are optional (Settings). Drag the bars between the column
-  headers to resize the columns (they make room for each other instead of overlapping);
-  double-click the graph's bar to fit it to its lanes. A pill too narrow for its name shows it
-  whole under the pointer.
-- The checked-out branch's pill is solid, the others a darker shade. Double-click a pill to
-  check that branch (or tag) out; hover `+N` to list every pill of the commit and double-click
-  the one you want.
-- Double-click a pill further on than its branch (the remote's, say) to move the branch there,
-  checking it out if needed: uncommitted changes are stashed and applied again on top (if they
-  clash, the files are left with conflicts to fix and the stash is kept). When the two have
-  diverged, the toolbar turns into the choices for a moment: rebase, merge or reset.
-- Hide or solo branches: an eye on each branch in the left pane (on hover) hides it from the
-  graph, with its own commits; _Solo_ in its menu draws only the soloed ones. The headers show
-  how many are drawn (`4/5`), the toolbar says how many are hidden and shows them all again on a
-  click. Kept per repository.
-- Stashes in the graph, above the commit they were made on, marked with their icon.
-- Each commit's summary, followed by the rest of its message, faded and cut to fit.
-- An _Uncommitted changes_ row on top while the working tree is dirty.
-- Search (Ctrl+F) through messages, authors and hashes of all history, or switch to _Code_ to
-  find the commits that added or removed a piece of text in a file (`git log -S`); Enter /
-  Shift+Enter jump between results, loading older history when needed.
-- Right-click a commit of the checked-out branch to edit its message, move it up or down, or
-  drop it, without going through the interactive rebase (Ctrl+Z undoes each).
-- Right-click a commit: create a branch or a tag, check it out, interactive rebase onto it,
-  cherry-pick, revert, reset the current branch to it (soft / mixed / hard, confirmed), the menu
-  of each branch on it, copy the hash, message or branch name. Right-click a branch's pill to get
-  check out, fast-forward, merge, rebase and interactive rebase for that branch on top.
-- Compare: Ctrl+click a second commit (or _Compare with…_ in the commit menu, the changes row
-  standing for the working tree) to list the files that differ between the two and open each
-  diff. On a branch, _Changes x adds to main_ shows only what it changed since the two diverged,
-  as a pull request shows it, and _Compare main with x_ every difference; a checkbox switches
-  between the two. The right pane says how many commits each side has that the other hasn't.
-- Interactive rebase: the commits to rewrite, newest on top; pick, reword (edit the message in
-  place), squash, fix up or drop each one, move them up and down, then _Start rebase_. Ctrl+Z
-  undoes it.
+![Historial de revisiones de un archivo en Ramal](assets/screenshots/historial-archivo.png)
 
-**Branches, remotes, worktrees, stashes, tags** (left)
+Ventana externa de diferencias: muestra el historial del archivo a la izquierda, la comparación de la revisión seleccionada en el centro y el detalle del commit a la derecha. Puedes navegar por las revisiones desde el historial o con las flechas de la cabecera:
 
-- Local branches with ahead/behind; right-click: check out (or in a new worktree), fast-forward,
-  merge into / (interactively) rebase onto the current branch, push, create a pull request,
-  rename, delete…
-- Remotes: add, edit (name and URL), fetch one, remove; their branches below each.
-- Worktrees: add (existing or new branch), open in a tab, open a terminal there, lock, remove,
-  prune.
-- Stashes: stash (with a message, untracked files included), see what a stash holds, apply, pop,
-  drop.
-- Pull / merge requests of GitHub (through `gh`) or GitLab (through `glab`): list, open in the
-  browser, check out, create from a branch.
-- Tags: create (light or annotated, optionally pushed), push, delete locally or on the remote.
+![Comparación de archivos en Ramal](assets/screenshots/comparacion.png)
 
-**Changes and commits** (right)
+## Funciones destacadas de Ramal
 
-- Conflicted / unstaged / staged lists with stage, unstage, discard and mark-resolved buttons,
-  _Stage all_ / _Unstage all_; right-click a file to open it, open it in your editor, show it in
-  its folder, see its history or blame, or ignore it (the file, its extension or its folder go
-  into `.gitignore`; a tracked file stops being tracked).
-- Part of a file: _Stage hunk_, _Discard hunk_ and _Unstage hunk_ on each hunk of its diff, or
-  click the changed lines you want (Shift+click for a range) and stage, unstage or discard only
-  those. Discarding can be undone with Ctrl+Z.
-- Commit box (Ctrl+Enter; with nothing staged it stages everything), _Amend last commit_
-  (warns when the commit is already pushed), the identity you commit as, and saved identities to
-  switch a repository to.
-- Undo / redo (Ctrl+Z / Ctrl+Y) of commits, amends, merges, rebases, pulls, resets,
-  cherry-picks, reverts, checkouts, branch create / rename / delete, tags and stashes.
+- **Interfaz en español e inglés:** selecciona el idioma en Ajustes → Interfaz → Idioma. La elección se guarda para futuras sesiones.
+- **Gráfico personalizable:** activa los fondos de color para distinguir las filas de commits y crea reglas por nombre o patrón de rama, como `main` o `feature/*`, para elegir el color, el grosor y el tipo de línea. Las reglas pueden ser globales o específicas de un repositorio.
+- **Parches:** crea y aplica archivos `.patch` a partir de una selección de cambios, incluidos archivos binarios y no rastreados, sin modificar el índice durante la exportación o aplicación.
+- **Git y SSH para Windows y WSL:** las carpetas de una distribución WSL usan automáticamente su Git y su configuración SSH. Cada repositorio puede elegir otro entorno, ejecutable Git o archivo de configuración SSH. Desde Ajustes también puedes gestionar claves y archivos SSH de los entornos disponibles.
+- **Enlaces a tareas:** define plantillas de URL y navegadores, asígnalos por repositorio y abre desde una rama una tarea como `NPH-12536`.
+- **Repositorios organizados:** asigna etiquetas a los repositorios recientes para agruparlos en la pantalla de inicio.
 
-**Diffs and conflicts** (centre)
+## Funciones
 
-- Unified or side by side, syntax colours (bat's languages: TypeScript, Vue, TOML, Dockerfile…),
-  the changed part of each line marked, whitespace changes optional, images shown before / after.
-  Esc closes.
-- Only the changes or the whole file, and side by side or unified, both kept for next time. A
-  strip beside the scrollbar marks where the changes are; click it to jump there, or use the
-  arrows (Alt+Up / Alt+Down) for the change before or after. Drag over the lines to select text,
-  Ctrl+C or right-click to copy it.
-- A commit's files as a list of paths or a tree of their folders (a switch above them).
-- Code colours: four styles of gitcraft's own (CodeCraft's), or any colour theme installed in
-  VS Code (or Insiders, VSCodium) imported in Settings › Themes, which then colours the whole
-  window as well.
-- Double-click a line of a diff, or right-click it, to open the file in your editor at that line.
-- Conflicts open in a three-pane editor: each conflict's two sides with _Ours_, _Theirs_ and
-  _Both_ buttons, and the result below (editable). _Use mine_ / _Use theirs_ for a whole file.
-- A merge, rebase, cherry-pick or revert stopped on conflicts shows a banner with _Abort_; the
-  commit box finishes it (_Continue rebase_ during a rebase).
-- File history (every commit that changed the file, following renames; click one for its diff)
-  and blame (who last changed each line, newer changes marked brighter; click to go to the
-  commit).
+**Repositorios y pestañas**
 
-**Toolbar, terminal, app**
+- Página de inicio para comprobar la instalación de `git`, abrir, crear (`git init`) o clonar repositorios y acceder a los recientes.
+- Añade una o varias etiquetas a cada repositorio reciente para organizarlo en grupos; un repositorio con varias etiquetas aparece en cada grupo correspondiente.
+- Pestañas como las de un navegador, una por repositorio: Ctrl+T, Ctrl+W y clic central; Ctrl+Shift+T vuelve a abrir la última cerrada. Se recuerdan las pestañas abiertas, los repositorios recientes, el tema y los ajustes.
+- Los cambios realizados desde el editor, la terminal u otros programas aparecen automáticamente gracias a la vigilancia de la carpeta.
 
-- Undo, redo, Fetch, Pull and Push (with incoming / outgoing counts), new branch, stash, terminal,
-  search, open the folder (Explorer / Finder, your editor), refresh (F5).
-- Background fetch every few minutes (Settings; 0 turns it off).
-- HTTPS sign-in: when a remote wants a username and password (or token) and no credential helper
-  provides them, a dialog asks and the operation runs again. They stay in memory for the tab;
-  git's own credential helper, if there is one, stores them. Cloning asks the same way.
-- Terminal panel with tabs: PowerShell, cmd, Git Bash, WSL… on Windows, your shells elsewhere, in a
-  real pseudo-terminal (ConPTY on Windows) with colours, scrollback, mouse selection and copy
-  (Ctrl+C with a selection, Ctrl+Shift+C or right-click).
-- Command palette (Ctrl+P): every action and branch, fuzzy matched.
-- Manual (F1, or the book in the title bar): what each part does and every keyboard shortcut.
-- Avatars: on a GitHub repository, the authors' GitHub accounts (through `gh` when installed, else
-  GitHub's API); on GitLab, the host's avatar API; elsewhere Gravatar (a hash of the email).
-  Cached on disk; can be turned off.
-- Settings: zoom (applied with a button), branch column width, graph columns, avatars,
-  notifications, update check, code themes, background fetch, editor command, default shell and
-  terminal font size, saved identities.
-- On macOS and Linux, ssh's questions (a password, a key's passphrase, trusting a new host) come
-  up in a dialog: gitcraft is ssh's `SSH_ASKPASS`.
-- Checks GitHub every 12 hours for a newer release and shows a pill to download it (can be turned
-  off).
-- Toasts, and a desktop notification when a long operation ends while the window is in the
-  background.
-- Themes: Dark, Medium Gray and Light, from PhotoCraft's Pro palettes.
+**Gráfico**
 
-## Download
+- Todas las ramas, con carriles de colores y navegación con ↑/↓. El historial carga 1500 commits cada vez al desplazarse.
+- En Ajustes → Interfaz → Filas de commits puedes activar **Colorear el fondo de las filas**. Está desactivado por defecto y utiliza colores distintos para facilitar el seguimiento de las filas del gráfico.
+- Estilos de rama: añade reglas globales ordenadas en Ajustes y reglas del repositorio mediante el botón de la paleta de su barra de herramientas. Patrones como `main` o `feature/*` coinciden con nombres de ramas locales y remotas. Puedes elegir un color opcional, un multiplicador de anchura y una línea continua o uno de siete patrones discontinuos o punteados. Las reglas del repositorio se guardan en `ramal/branch-styles.json` dentro del directorio común de Git y prevalecen sobre las globales. En el historial compartido gana la primera regla que coincida; los estilos siguen el historial del primer padre de cada rama identificada. Las ramas eliminadas no se pueden identificar.
+- Las etiquetas de ramas y tags aparecen en una columna a la izquierda del gráfico, solo en su último commit y unidas a él. Muestran texto blanco, un portátil para una rama local, una nube cuando existe una rama remota en ese commit (`x` y `origin/x` comparten etiqueta), un icono de pull request si hay una abierta y `+N` si coinciden más referencias. También se muestran el avatar del autor y la antigüedad del commit. Las columnas de autor, fecha y hash son opcionales. Arrastra los separadores de las cabeceras para cambiar su anchura; las columnas se ajustan sin superponerse. Haz doble clic en el separador del gráfico para ajustarlo a sus carriles. Si una etiqueta no cabe, su nombre completo aparece al pasar el puntero.
+- La etiqueta de la rama activa tiene un color sólido; las demás son más oscuras. Haz doble clic en una etiqueta para cambiar a esa rama o tag. Pasa el puntero sobre `+N` para ver las referencias del commit y haz doble clic en la que quieras.
+- Haz doble clic en una etiqueta situada más adelante que una rama, por ejemplo la remota, para mover allí la rama y activarla si hace falta. Los cambios sin confirmar se guardan temporalmente en un stash y se reaplican; si hay conflictos, quedan para resolver y se conserva el stash. Si las ramas han divergido, la barra ofrece rebase, merge o reset.
+- Oculta o aísla ramas desde el panel izquierdo: el ojo que aparece al pasar el puntero oculta la rama y sus commits; *Solo* en su menú muestra únicamente las ramas aisladas. Las cabeceras indican cuántas se muestran (`4/5`) y la barra permite recuperar todas. La elección se guarda por repositorio.
+- Los stashes aparecen en el gráfico sobre el commit en el que se crearon, con su icono.
+- Cada commit muestra su resumen y, atenuado y recortado al espacio disponible, el resto del mensaje. Si hay cambios sin confirmar, aparece una fila encima del historial.
+- Busca con Ctrl+F en mensajes, autores y hashes de todo el historial, o cambia a *Código* para localizar commits que añadieron o eliminaron texto en un archivo (`git log -S`). Enter y Shift+Enter recorren los resultados y cargan historial anterior si es necesario.
+- Haz clic derecho en un commit de la rama activa para editar su mensaje, moverlo o eliminarlo sin abrir el editor de rebase interactivo. Ctrl+Z deshace cada operación.
+- El menú de un commit permite crear una rama o tag, hacer checkout, rebase interactivo, cherry-pick, revert o reset de la rama actual hasta ese commit (soft, mixed o hard, con confirmación); también ofrece los menús de sus ramas y permite copiar el hash, mensaje o nombre de rama. El menú de una etiqueta de rama ofrece checkout, fast-forward, merge, rebase y rebase interactivo sobre ella.
+- Comparación: Ctrl+clic en un segundo commit, o *Comparar con…* en su menú, muestra los archivos diferentes y permite abrir cada diff. La fila de cambios representa el árbol de trabajo. En una rama, *Cambios que x añade a main* muestra lo cambiado desde la divergencia, como una pull request; *Comparar main con x* muestra todas las diferencias. Una casilla alterna entre ambas vistas y el panel derecho indica cuántos commits exclusivos tiene cada lado.
+- Rebase interactivo: los commits que se van a reescribir aparecen con el más reciente arriba. Se pueden mover y marcar como pick, reword —editando el mensaje—, squash, fixup o drop antes de iniciar el rebase. Ctrl+Z deshace los cambios.
 
-Ready-made builds for Windows, Linux (x86-64) and macOS (Apple silicon and Intel) are on the
-[releases page](https://github.com/Vancete/gitcraft/releases). Git must be installed.
+**Ramas, remotos, worktrees, stashes y tags** (izquierda)
 
-- **Windows:** `gitcraft-…-setup.exe` installs it for your user (no administrator rights), with a
-  Start menu entry, an optional desktop icon, _Open in gitcraft_ on folders and an uninstaller.
-  The `.zip` is the same program without installing.
-- **Linux:** `gitcraft-….deb` (Debian, Ubuntu, Mint…) and `gitcraft-….rpm` (Fedora, openSUSE…)
-  install it with its applications menu entry, from the software centre or with
-  `sudo apt install ./gitcraft-….deb` / `sudo dnf install ./gitcraft-….rpm`.
-  `gitcraft-….AppImage` runs on any distribution: make it executable (`chmod +x`) and run it;
-  _Add gitcraft to the applications menu_ on its start page (or in Settings) adds a menu entry,
-  which follows the AppImage when you replace it with a newer one. The `.tar.gz` holds the bare
-  binary and a `.desktop` file.
-- **macOS** (11 or later): open `gitcraft-…-macos-universal.dmg` and drag gitcraft to
-  Applications; the `.zip` holds the same app. It isn't notarized by Apple, so the first time
-  macOS refuses to open it: go to _System Settings › Privacy & Security_ and click _Open
-  Anyway_, or run `xattr -dr com.apple.quarantine /Applications/gitcraft.app`. git comes with
-  the Xcode command line tools (`xcode-select --install`) or Homebrew.
+- Ramas locales con commits por delante y por detrás. Su menú permite hacer checkout —también en otro worktree—, fast-forward, merge o rebase sobre la rama actual, push, crear una pull request, renombrar o eliminar.
+- Remotos: añadir, editar nombre y URL, hacer fetch de uno o eliminarlo; debajo aparecen sus ramas.
+- Worktrees: añadir uno con una rama existente o nueva, abrirlo en una pestaña o terminal, bloquearlo, eliminarlo o limpiar sus referencias.
+- Stashes: guardar todos los archivos o una selección, con mensaje e incluidos los no rastreados; ver su contenido, aplicar, hacer pop o eliminar. Git incluye todos los archivos preparados en un stash parcial, por lo que la selección debe incluirlos; guardar un archivo renombrado requiere actualmente seleccionar todos los archivos.
+- Pull requests de GitHub mediante `gh` o merge requests de GitLab mediante `glab`: listarlas, abrirlas en el navegador, hacer checkout o crearlas desde una rama.
+- Tags: crear ligeros o anotados, publicarlos y eliminarlos localmente o en el remoto.
 
-A release is built by `.github/workflows/release.yml` whenever a `v*` tag is pushed
-(`packaging/windows/gitcraft.iss` for the installer, `packaging/linux/build-appimage.sh` for the
-AppImage, `[package.metadata.deb]` / `[package.metadata.generate-rpm]` in `Cargo.toml` for the
-packages, `packaging/macos/build-app.sh` for the universal app, its `.dmg` and `.zip`).
+**Parches**
 
-## Build and run
+- Desde el menú de parches de la barra del repositorio puedes crear o aplicar un archivo `.patch`. Elige uno o varios archivos modificados: el parche recoge su contenido actual respecto a HEAD, incluidos archivos preparados, sin preparar, no rastreados, binarios y renombrados, sin modificar el índice. No se pueden exportar archivos con conflictos ni submódulos. Al aplicar un parche se comprueba primero y se deja el índice intacto; necesita una base compatible y, si hay conflictos, los comunica sin aplicar cambios parcialmente.
+
+**Cambios y commits** (derecha)
+
+- Listas de archivos con conflictos, sin preparar y preparados, con botones para preparar, retirar de preparación, descartar y marcar como resuelto, además de *Preparar todo* y *Retirar todo*. El menú de un archivo permite abrirlo, abrirlo en el editor, mostrar su carpeta, consultar su historial o blame e ignorarlo por archivo, extensión o carpeta mediante `.gitignore`; un archivo rastreado deja de estarlo.
+- Prepara, retira o descarta un bloque del diff, o selecciona líneas concretas —Shift+clic para un rango— y aplica la acción solo a ellas. Los descartes se pueden deshacer con Ctrl+Z.
+- Cuadro de commit con Ctrl+Enter —si no hay nada preparado, prepara todo—, opción de modificar el último commit con aviso si ya se publicó, identidad actual e identidades guardadas para cambiar la configuración del repositorio.
+- Deshacer y rehacer con Ctrl+Z y Ctrl+Y para commits, enmiendas, merges, rebases, pulls, resets, cherry-picks, reverts, checkouts, creación, cambio de nombre o eliminación de ramas, tags y stashes.
+
+**Diffs y conflictos** (centro)
+
+- Vista unificada o lado a lado, colores de sintaxis para los lenguajes de bat —TypeScript, Vue, TOML, Dockerfile y otros—, resaltado de la parte modificada de cada línea, cambios de espacios opcionales y comparación de imágenes antes y después. Esc cierra la vista.
+- Muestra solo los cambios o el archivo completo, en vista unificada o lado a lado; la aplicación recuerda ambas opciones. Una banda junto a la barra de desplazamiento señala los cambios: haz clic en ella o usa Alt+↑ y Alt+↓ para recorrerlos. Arrastra sobre las líneas para seleccionar texto y cópialo con Ctrl+C o clic derecho.
+- Los archivos de un commit se muestran como lista de rutas o árbol de carpetas, mediante el selector situado encima.
+- Al consultar los archivos de un commit, puedes filtrar por nombre de archivo sin distinguir mayúsculas de minúsculas. El historial de un archivo sigue sus cambios de nombre.
+- Colores de código: cuatro estilos propios de Ramal, procedentes de CodeCraft, o un tema instalado en VS Code, Insiders o VSCodium, importado desde Ajustes → Temas. El tema importado también colorea la ventana.
+- Haz doble clic o clic derecho en una línea del diff para abrir el archivo en esa línea en el editor.
+- Los conflictos se abren en un editor de tres paneles: ambos lados con botones *Nuestro*, *Suyo* y *Ambos*, y debajo el resultado editable. También se puede elegir un lado para todo el archivo.
+- Un merge, rebase, cherry-pick o revert detenido por conflictos muestra un aviso con la opción de abortar. El cuadro de commit permite finalizar la operación o continuar el rebase.
+- Historial de archivo con todos los commits que lo modificaron, incluidos renombres; selecciona uno para ver su diff. La vista blame muestra quién modificó cada línea por última vez, destaca los cambios más recientes y permite ir al commit.
+- Desde el diff abierto a partir del historial de un archivo, usa las flechas de la cabecera para navegar al commit anterior o siguiente que modificó ese archivo, sin volver a la lista. El contador indica la posición en su historial.
+- La vista de diferencias también se puede abrir en una ventana externa, con el historial del archivo, la comparación y el detalle del commit en paneles independientes. Selecciona un commit del historial para ver sus cambios.
+
+**Barra de herramientas, terminal y aplicación**
+
+- Deshacer, rehacer, fetch, pull y push con el número de commits entrantes y salientes; crear rama, stash, terminal, búsqueda, abrir la carpeta en el explorador o editor y actualizar con F5.
+- Fetch en segundo plano cada pocos minutos, configurable en Ajustes; 0 lo desactiva.
+- Autenticación HTTPS: si un remoto solicita usuario y contraseña o token y ningún gestor de credenciales los proporciona, aparece un diálogo y se repite la operación. Se conservan en memoria para esa pestaña; el gestor de credenciales de Git puede guardarlos. La clonación funciona igual.
+- Panel de terminal con pestañas: PowerShell, cmd, Git Bash y WSL en Windows, y las shells disponibles en otros sistemas. Utiliza una pseudoterminal real —ConPTY en Windows— con colores, historial de desplazamiento, selección con el ratón y copia con Ctrl+C si hay selección, Ctrl+Shift+C o clic derecho.
+- Paleta de comandos con Ctrl+P para buscar acciones y ramas por coincidencia aproximada.
+- Navega por los archivos modificados con Alt+1 y ↑/↓; Alt+2 pasa al diff, donde ↑/↓ desplazan el contenido; Tab alterna entre paneles. Ctrl+Shift+H abre el historial y Ctrl+Shift+B, blame; usa Cmd en macOS.
+- Manual con F1 o el libro de la barra de título, con una explicación de cada parte y todos los atajos.
+- Avatares: cuentas de GitHub para repositorios de GitHub —mediante `gh` si está instalado o la API en otro caso—, API de avatares del servidor GitLab o Gravatar mediante un hash del correo. Se guardan en caché y pueden desactivarse.
+- Ajustes de idioma —inglés o español de España—, zoom, anchura de la columna de ramas, columnas y fondos del gráfico, avatares, notificaciones, actualizaciones, temas de código, fetch en segundo plano, comando del editor, shell predeterminada, tamaño de fuente de la terminal e identidades guardadas.
+- Enlaces a tareas: añade en Ajustes plantillas de URL con nombre, por ejemplo `https://empresa.atlassian.net/browse/{task}`, y elige un navegador para cada una. En **Enlaces a tareas** de cada repositorio puedes seleccionar y guardar su plantilla. El menú de una rama extrae una clave en mayúsculas de estilo Jira, como `NPH-12536`, y la abre con el navegador configurado u otro elegido en el menú. Un navegador personalizado debe ser el nombre o la ruta de un ejecutable.
+- Gestión SSH en Ajustes: listar y copiar claves públicas, crear de forma interactiva una clave Ed25519 con `ssh-keygen` y editar la configuración SSH del entorno elegido. En Windows se pueden localizar distribuciones WSL para gestionar sus directorios SSH de Linux. La creación solicita la frase de protección en la terminal integrada y rechaza nombres de archivo existentes. Antes de guardar la configuración se comprueba si ha cambiado en disco. Las carpetas de Windows usan Git local y las de WSL usan automáticamente el Git y la configuración SSH de su distribución. En cada repositorio, **Git / SSH** permite elegir otro entorno, ejecutable Git o archivo de configuración SSH; reinicia para aplicar los cambios. Antes de operaciones remotas, desbloquea las claves protegidas en un agente SSH disponible para los procesos de WSL.
+- En macOS y Linux, las preguntas de SSH —contraseña, frase de protección o confianza en un host nuevo— aparecen en un diálogo: Ramal actúa como `SSH_ASKPASS`.
+- Consulta GitHub cada 12 horas para detectar nuevas versiones y muestra un aviso para descargarlas; se puede desactivar.
+- Avisos en pantalla y notificación de escritorio cuando termina una operación larga con la ventana en segundo plano.
+- Temas oscuro, gris medio y claro, basados en las paletas Pro de PhotoCraft.
+
+## Descarga
+
+Los paquetes para Windows y Debian se publican en la [página de versiones](https://github.com/jmmanzano/ramal/releases). Es necesario tener Git instalado. Para instalar un paquete Debian descargado:
 
 ```bash
-cargo run --release                   # start
-cargo run --release -- path/to/repo   # open a repository directly
+sudo apt install ./ramal-linux-amd64.deb
+```
+
+El flujo de GitHub compila el ejecutable de Windows y el paquete Debian. Una etiqueta de versión formada por `v` y la versión de `Cargo.toml` publica una release; una ejecución manual solo genera artefactos descargables.
+
+## Compilación y ejecución
+
+```bash
+cargo run --release                   # iniciar
+cargo run --release -- path/to/repo   # abrir directamente un repositorio
 cargo test
 ```
 
-Linux needs the usual eframe system packages (e.g. `libxkbcommon-dev`, `libgtk-3-dev` for the
-file dialogs, `libdbus-1-dev` for notifications). Pull requests need the GitHub CLI (`gh`) or
-GitLab CLI (`glab`), logged in.
+Linux necesita los paquetes de sistema habituales de eframe, por ejemplo `libxkbcommon-dev`, `libgtk-3-dev` para los diálogos de archivos y `libdbus-1-dev` para las notificaciones. Para las pull requests se necesita la CLI de GitHub (`gh`) o GitLab (`glab`) con una sesión iniciada.
 
-### Looking at the UI headlessly
+Al ejecutar la aplicación Linux dentro de WSL, activa **Ajustes → WSL → Usar integración de escritorio Linux en WSL** si el selector de carpetas o los enlaces no utilizan el escritorio Linux. Esta opción usa `zenity` para seleccionar carpetas y `xdg-open` para abrir enlaces; instálalos dentro de la distribución Linux y configura su navegador predeterminado. Está desactivada por defecto. Si la asociación del navegador Linux apunta a un lanzador de Windows como `wslview`, cambia también el navegador predeterminado de Linux.
 
-`examples/ui_shot.rs` drives the app without a window (egui_kittest) and saves PNGs:
+### Examinar la interfaz sin ventana
+
+`examples/ui_shot.rs` controla la aplicación sin abrir una ventana mediante egui_kittest y guarda imágenes PNG:
 
 ```bash
 cargo run --example ui_shot -- path/to/repo /tmp/shot click:500,266 shot key:Escape shot
 ```
 
-Steps: `click:x,y`, `dclick:x,y`, `rclick:x,y`, `cclick:x,y` (with Ctrl / Cmd), `sclick:x,y`
-(with Shift), `drag:x1,y1,x2,y2`, `hover:x,y`, `wheel:x,y,dy` (negative scrolls down), `leave`,
-`open:path` (another repository in a new tab),
-`key:Name`, `ckey:Name` (with Ctrl / Cmd), `type:text`, `wait:ms`, `shot`. The README screenshot
-was made this way, on a demo repository.
+Pasos disponibles: `click:x,y`, `dclick:x,y`, `rclick:x,y`, `cclick:x,y` —con Ctrl/Cmd—, `sclick:x,y` —con Shift—, `drag:x1,y1,x2,y2`, `hover:x,y`, `wheel:x,y,dy` —un valor negativo desplaza hacia abajo—, `leave`, `open:path` —otro repositorio en una pestaña nueva—, `key:Name`, `ckey:Name` —con Ctrl/Cmd—, `type:text`, `wait:ms` y `shot`. La captura del README se creó así, sobre un repositorio de demostración.
 
-## Layout
+## Estructura
 
-| File                     | Job                                                                                |
-| ------------------------ | ---------------------------------------------------------------------------------- |
-| `src/git.rs`             | `git` CLI wrapper and output parsing (refs, log, status, stashes, remotes, search) |
-| `src/graph.rs`           | lane layout for the commit graph                                                   |
-| `src/forge.rs`           | pull / merge requests through `gh` and `glab`                                      |
-| `src/avatars.rs`         | avatars from GitHub, GitLab or Gravatar, cached on disk                            |
-| `src/update.rs`          | new-release check                                                                  |
-| `src/desktop_entry.rs`   | applications menu entry for the AppImage                                           |
-| `src/shell_path.rs`      | on macOS, the login shell's PATH for the commands gitcraft starts                  |
-| `src/settings.rs`        | user settings and their form                                                       |
-| `src/manual.rs`          | the manual (F1): features and keyboard shortcuts                                   |
-| `src/theme.rs`           | colour tokens, fonts, egui style (PhotoCraft's Pro themes)                         |
-| `src/icons.rs`           | embedded Lucide SVG icons, tinted                                                  |
-| `src/terminal.rs`        | integrated terminal: pty, VT parsing (`vt100`), painting, keys, selection          |
-| `src/repo/mod.rs`        | one repository tab: state, background git work, undo / redo, toolbar               |
-| `src/repo/sidebar.rs`    | branches, remotes, worktrees, stashes, pull requests, tags                         |
-| `src/repo/branch_filter.rs` | branches hidden from or soloed in the graph                                     |
-| `src/repo/columns.rs` | widths of the graph's columns: what a drag changes and what gets squeezed |
-| `src/repo/graph_view.rs` | commit graph, pills, search bar, commit menu                                       |
-| `src/repo/detail.rs`     | commit / stash detail, changes and commit box                                      |
-| `src/repo/diff.rs`       | diff loading, pairing and the diff view (unified, split, images)                   |
-| `src/repo/highlight.rs`  | syntax colours (syntect, with bat's syntaxes from `two-face`)                      |
-| `src/vscode/`            | VS Code's colour themes: finding them, and reading one for code and window         |
-| `src/code_theme.rs`      | gitcraft's code styles and the code theme in use                                   |
-| `src/askpass.rs`         | ssh's questions shown in the window (`SSH_ASKPASS`)                                |
-| `src/repo/conflict.rs`   | three-pane conflict editor                                                         |
-| `src/repo/rebase.rs`     | interactive rebase editor and its todo list                                        |
-| `src/repo/file_view.rs`  | a file's history and blame                                                         |
-| `src/repo/dialogs.rs`    | branch, tag, stash, remote, worktree, pull request and confirm dialogs             |
-| `src/repo/widgets.rs`    | shared painted widgets (panel headers, file rows, avatars, tabs)                   |
-| `src/app.rs`             | window shell: tabs, start page, cloning, palette, settings, toasts                 |
+| Archivo | Función |
+| --- | --- |
+| `src/git.rs` | Adaptador de la CLI de `git` y análisis de referencias, historial, estado, stashes, remotos y búsquedas. |
+| `src/branch_styles.rs` | Reglas de color, grosor y patrones de línea para las ramas del gráfico. |
+| `src/graph.rs` | Disposición de los carriles del gráfico de commits. |
+| `src/forge.rs` | Pull y merge requests mediante `gh` y `glab`. |
+| `src/avatars.rs` | Avatares de GitHub, GitLab o Gravatar, con caché en disco. |
+| `src/update.rs` | Comprobación de nuevas versiones. |
+| `src/desktop_entry.rs` | Entrada del menú de aplicaciones para el AppImage. |
+| `src/shell_path.rs` | En macOS, PATH de la shell de inicio para los comandos que ejecuta Ramal. |
+| `src/settings.rs` | Ajustes del usuario y su formulario. |
+| `src/i18n.rs` y `src/i18n/es-ES.tsv` | Selección de idioma y catálogo de traducciones al español. |
+| `src/ssh_manager.rs` | Gestión de claves y configuración SSH local o de WSL. |
+| `src/task_links.rs` | Plantillas de enlaces a tareas y selección de navegador. |
+| `src/manual.rs` | Manual de funciones y atajos de teclado, accesible con F1. |
+| `src/theme.rs` | Colores, fuentes y estilo de egui basados en los temas Pro de PhotoCraft. |
+| `src/icons.rs` | Iconos SVG de Lucide integrados y coloreados. |
+| `src/terminal.rs` | Terminal integrada: pty, interpretación VT (`vt100`), dibujo, teclas y selección. |
+| `src/repo/mod.rs` | Pestaña del repositorio: estado, operaciones Git en segundo plano, deshacer/rehacer y barra de herramientas. |
+| `src/repo/sidebar.rs` | Ramas, remotos, worktrees, stashes, pull requests y tags. |
+| `src/repo/branch_filter.rs` | Ramas ocultas o aisladas en el gráfico. |
+| `src/repo/columns.rs` | Anchura y ajuste de las columnas del gráfico al arrastrar sus separadores. |
+| `src/repo/graph_view.rs` | Gráfico de commits, etiquetas, búsqueda y menú de commits. |
+| `src/repo/detail.rs` | Detalle de commits y stashes, cambios y cuadro de commit. |
+| `src/repo/diff.rs` | Carga y visualización de diffs unificados, divididos y de imágenes. |
+| `src/repo/patch.rs` | Acciones de creación y aplicación de parches. |
+| `src/repo/highlight.rs` | Colores de sintaxis con syntect y las sintaxis de bat mediante `two-face`. |
+| `src/vscode/` | Búsqueda y lectura de temas de VS Code para el código y la ventana. |
+| `src/code_theme.rs` | Estilos de código de Ramal y tema activo. |
+| `src/askpass.rs` | Preguntas de SSH mostradas en la ventana mediante `SSH_ASKPASS`. |
+| `src/repo/conflict.rs` | Editor de conflictos de tres paneles. |
+| `src/repo/rebase.rs` | Editor de rebase interactivo y lista de operaciones. |
+| `src/repo/file_view.rs` | Historial y blame de un archivo. |
+| `src/repo/dialogs.rs` | Diálogos de ramas, tags, stashes, remotos, worktrees, pull requests y confirmación. |
+| `src/repo/widgets.rs` | Componentes gráficos compartidos: cabeceras, filas de archivos, avatares y pestañas. |
+| `src/app.rs` | Ventana principal, pestañas, inicio, clonación, paleta, ajustes y avisos. |
 
-Assets and their licences: [ATTRIBUTION.md](ATTRIBUTION.md).
+Recursos y sus licencias: [ATTRIBUTION.md](ATTRIBUTION.md).
 
-## License
+## Licencia
 
-MIT OR Apache-2.0, at your option ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).
+MIT o Apache-2.0, a tu elección ([LICENSE-MIT](LICENSE-MIT), [LICENSE-APACHE](LICENSE-APACHE)).

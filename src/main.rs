@@ -3,18 +3,19 @@
 
 use std::sync::atomic::Ordering;
 
-use gitcraft::app;
+use ramal::app;
 
 fn main() -> eframe::Result {
     // Started by ssh to ask the user something (see `askpass`): ask the window and exit.
-    if let Some(code) = gitcraft::askpass::run_if_asked() {
+    if let Some(code) = ramal::askpass::run_if_asked() {
         std::process::exit(code);
     }
-    let options = eframe::NativeOptions {
+    #[allow(unused_mut)]
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("GitCraft")
-            // Matches gitcraft.desktop, so Linux desktops show its icon and group its windows.
-            .with_app_id("gitcraft")
+            .with_title("Ramal")
+            // Matches ramal.desktop, so Linux desktops show its icon and group its windows.
+            .with_app_id("ramal")
             .with_inner_size([1400.0, 860.0])
             .with_min_inner_size([800.0, 500.0])
             .with_icon(app::window_icon()),
@@ -29,8 +30,16 @@ fn main() -> eframe::Result {
         })),
         ..Default::default()
     };
+    // Enumerating OpenGL adapters can crash inside older Windows graphics drivers.
+    // Use DirectX 12 by default, while allowing an explicit wgpu backend override.
+    #[cfg(target_os = "windows")]
+    if std::env::var_os("WGPU_BACKEND").is_none()
+        && let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup
+    {
+        setup.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
+    }
     eframe::run_native(
-        "gitcraft",
+        "ramal",
         options,
         Box::new(|cc| {
             let open_arg = std::env::args_os().nth(1).map(std::path::PathBuf::from);

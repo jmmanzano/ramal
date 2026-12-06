@@ -1,10 +1,10 @@
-//! Headless screenshots of gitcraft driven by a small script, for checking the UI without a
+//! Headless screenshots of ramal driven by a small script, for checking the UI without a
 //! window (and without touching the real mouse).
 //!
 //! `cargo run --example ui_shot -- <repo> <out-prefix> [step]...`
 //!
 //! Steps (coordinates in points, window is 1400×860):
-//! `click:x,y`, `dclick:x,y`, `rclick:x,y`, `mclick:x,y` (middle button), `hover:x,y`, `drag:x1,y1,x2,y2`, `press:x,y` / `move:x,y` / `release:x,y` (a drag in parts), `leave` (pointer off the window), `open:path` (a repository in a new tab), `askpass:prompt` (ssh asking, `|` for a new line), `key:Escape`, `ckey:P` (Ctrl/Cmd+key), `cskey:T` (Ctrl/Cmd+Shift+key), `type:text`, `wait:ms`, `shot`.
+//! `click:x,y`, `dclick:x,y`, `rclick:x,y`, `mclick:x,y` (middle button), `hover:x,y`, `drag:x1,y1,x2,y2`, `press:x,y` / `move:x,y` / `release:x,y` (a drag in parts), `leave` (pointer off the window), `open:path` (a repository in a new tab), `askpass:prompt` (ssh asking, `|` for a new line), `key:Escape`, `ckey:P` (Ctrl/Cmd+key), `akey:1` (Alt+key), `cskey:T` (Ctrl/Cmd+Shift+key), `type:text`, `wait:ms`, `shot`.
 //! Each `shot` writes `<out-prefix>-<n>.png`.
 
 use std::time::{Duration, Instant};
@@ -26,7 +26,7 @@ fn main() {
         .with_size([1400.0, 860.0])
         // A frame's worth of time per step, so two clicks make a double-click.
         .with_step_dt(1.0 / 60.0)
-        .build_eframe(|cc| gitcraft::app::App::new(cc, Some(repo.into())));
+        .build_eframe(|cc| ramal::app::App::new(cc, Some(repo.into())));
     settle(&mut harness, 1500);
 
     let mut shots = 0;
@@ -90,7 +90,7 @@ fn main() {
             }
             "askpass" => {
                 let prompt = arg.replace('|', "\n");
-                std::thread::spawn(move || gitcraft::askpass::ask_window(&prompt));
+                std::thread::spawn(move || ramal::askpass::ask_window(&prompt));
                 settle(&mut harness, 600);
             }
             "leave" => {
@@ -182,6 +182,12 @@ fn main() {
                 }
                 settle(&mut harness, 200);
             }
+            "akey" => {
+                if let Some(key) = Key::from_name(arg) {
+                    harness.key_press_modifiers(Modifiers::ALT, key);
+                }
+                settle(&mut harness, 300);
+            }
             "ckey" => {
                 if let Some(key) = Key::from_name(arg) {
                     harness.key_press_modifiers(Modifiers::COMMAND, key);
@@ -216,7 +222,7 @@ fn main() {
 }
 
 /// Steps frames for `ms` of real time, so background git work can land.
-fn settle(harness: &mut Harness<'_, gitcraft::app::App>, ms: u64) {
+fn settle(harness: &mut Harness<'_, ramal::app::App>, ms: u64) {
     let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
         harness.step();

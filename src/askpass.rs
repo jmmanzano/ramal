@@ -1,6 +1,6 @@
 //! Questions ssh asks while git runs: a password, a key's passphrase, whether to trust a host
-//! seen for the first time. gitcraft runs git with no terminal, so ssh can't ask there; it asks
-//! the program in `SSH_ASKPASS` instead, which is gitcraft itself started again as a helper.
+//! seen for the first time. ramal runs git with no terminal, so ssh can't ask there; it asks
+//! the program in `SSH_ASKPASS` instead, which is ramal itself started again as a helper.
 //!
 //! The helper passes the question to the running window over a localhost port (with a random
 //! token, so nothing else can ask), the window shows it in a dialog, and the answer goes back
@@ -17,7 +17,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 /// Tells the helper where the window listens: `port token`.
-const ENV: &str = "GITCRAFT_ASKPASS";
+const ENV: &str = "RAMAL_ASKPASS";
 /// How long a question waits for its answer before ssh is told no.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -68,7 +68,7 @@ pub fn apply(cmd: &mut Command) {
         return;
     };
     cmd.env("SSH_ASKPASS", exe);
-    // Ask even when gitcraft was started from a terminal (OpenSSH 8.4 and later)…
+    // Ask even when ramal was started from a terminal (OpenSSH 8.4 and later)…
     cmd.env("SSH_ASKPASS_REQUIRE", "force");
     // …and older ones only ask with a display set.
     if std::env::var_os("DISPLAY").is_none() {
@@ -138,7 +138,7 @@ fn serve(stream: TcpStream, token: &str) {
 pub fn run_if_asked() -> Option<i32> {
     let info = std::env::var(ENV).ok()?;
     let prompt = std::env::args().nth(1).unwrap_or_default();
-    // git's own username / password prompts for HTTPS keep failing as before: gitcraft asks
+    // git's own username / password prompts for HTTPS keep failing as before: ramal asks
     // for those itself and remembers them for the tab.
     if prompt.starts_with("Username for '") || prompt.starts_with("Password for '") {
         return Some(1);
