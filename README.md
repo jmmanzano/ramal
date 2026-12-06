@@ -115,7 +115,7 @@ Los paquetes para Windows y Debian se publican en la [página de versiones](http
 sudo apt install ./ramal-linux-amd64.deb
 ```
 
-El flujo de GitHub compila el ejecutable de Windows y el paquete Debian. Una etiqueta de versión formada por `v` y la versión de `Cargo.toml` publica una release; una ejecución manual solo genera artefactos descargables.
+El flujo de GitHub genera el ejecutable y el instalador de Windows, además del paquete Debian. Una etiqueta de versión formada por `v` y la versión de `Cargo.toml` publica una release; una ejecución manual solo genera artefactos descargables.
 
 ## Compilación y ejecución
 
