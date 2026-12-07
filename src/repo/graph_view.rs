@@ -67,6 +67,13 @@ const ROW_TINTS: [Color32; 20] = [
     Color32::from_rgb(195, 115, 145),
 ];
 
+fn timeline_branch_priority(name: &str) -> u8 {
+    match name {
+        "main" | "master" => 0,
+        _ => 1,
+    }
+}
+
 /// Use the actual background, including imported themes, rather than the theme name.
 fn dark_graph(t: Tokens) -> bool {
     u32::from(t.dock.r()) * 299 + u32::from(t.dock.g()) * 587 + u32::from(t.dock.b()) * 114
@@ -379,7 +386,52 @@ impl RepoTab {
 
     pub(super) fn graph_view(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
         let t = Tokens::get(ui.ctx());
-        let global_rules = Settings::get(ui.ctx()).branch_styles;
+        let settings = Settings::get(ui.ctx());
+        if settings.show_branch_timeline {
+            let previous_view = self.branch_history_view;
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                ui.selectable_value(
+                    &mut self.branch_history_view,
+                    false,
+                    crate::i18n::tr("Graph"),
+                );
+                ui.selectable_value(
+                    &mut self.branch_history_view,
+                    true,
+                    crate::i18n::tr("Branches"),
+                );
+            });
+            if previous_view != self.branch_history_view && !self.history_view_load_failed {
+                let view = if self.branch_history_view {
+                    super::history_view::HistoryView::Branches
+                } else {
+                    super::history_view::HistoryView::Graph
+                };
+                self.history_view_error = self
+                    .branch_style_path
+                    .as_ref()
+                    .ok_or_else(|| crate::i18n::tr("Could not find the Git directory").to_owned())
+                    .and_then(|path| {
+                        super::history_view::save(&path.with_file_name("history-view.json"), view)
+                    })
+                    .err();
+            }
+        }
+        if let Some(error) = &self.history_view_error {
+            ui.colored_label(
+                t.danger,
+                format!(
+                    "{}: {error}",
+                    crate::i18n::tr("Could not save or load history view")
+                ),
+            );
+        }
+        if settings.show_branch_timeline && self.branch_history_view {
+            self.branch_history_view(ui, acts);
+            return;
+        }
+        let global_rules = settings.branch_styles;
         let rules: Vec<_> = self
             .branch_style_local
             .iter()
@@ -597,6 +649,691 @@ impl RepoTab {
             }
         });
         ui.data_mut(|d| d.insert_temp(offset_id, out.state.offset.y));
+    }
+
+    fn save_author_colors(&mut self) {
+        if self.author_colors_load_failed {
+            return;
+        }
+        self.author_colors_error = self
+            .branch_style_path
+            .as_ref()
+            .ok_or_else(|| crate::i18n::tr("Could not find the Git directory").to_owned())
+            .and_then(|path| {
+                crate::author_colors::save(
+                    &path.with_file_name("author-colors.json"),
+                    &self.author_colors,
+                )
+            })
+            .err();
+    }
+
+    fn author_colors_editor(&mut self, ctx: &egui::Context) {
+        if !self.author_colors_open {
+            return;
+        }
+        let mut authors = std::collections::BTreeMap::new();
+        for c in &self.history {
+            if !c.email.trim().is_empty() || !c.author.trim().is_empty() {
+                authors
+                    .entry(crate::author_colors::key(&c.email, &c.author))
+                    .or_insert_with(|| format!("{} <{}>", c.author, c.email));
+            }
+        }
+        for key in self.author_colors.colors.keys() {
+            authors.entry(key.clone()).or_insert_with(|| key.clone());
+        }
+        let mut open = true;
+        let mut changed = false;
+        egui::Window::new(crate::i18n::tr("Repository author colours"))
+            .id(egui::Id::new(("author-colors", &self.path)))
+            .open(&mut open).show(ctx, |ui| {
+                ui.label(crate::i18n::tr("Choose colours for authors in the loaded history. Unconfigured authors use the graph colour."));
+                egui::ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
+                    for (key, label) in &authors {
+                        ui.push_id(key, |ui| ui.horizontal(|ui| {
+                            let mut active = self.author_colors.colors.contains_key(key);
+                            if ui.checkbox(&mut active, label).changed() {
+                                if active { self.author_colors.colors.insert(key.clone(), [230, 160, 65]); }
+                                else { self.author_colors.colors.remove(key); }
+                                changed = true;
+                            }
+                            if let Some(rgb) = self.author_colors.colors.get_mut(key) {
+                                changed |= ui.color_edit_button_srgb(rgb).changed();
+                            }
+                        }));
+                    }
+                });
+                if let Some(error) = &self.author_colors_error { ui.colored_label(Tokens::get(ctx).danger, error); }
+            });
+        self.author_colors_open = open;
+        if changed {
+            self.save_author_colors();
+        }
+    }
+
+    /// Plastic-inspired timeline: branches are horizontal lanes and commits are placed by date.
+    fn branch_history_view(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        let t = Tokens::get(ui.ctx());
+        let previous_enabled = self.author_colors.enabled;
+        ui.horizontal(|ui| {
+            ui.checkbox(
+                &mut self.author_colors.enabled,
+                crate::i18n::tr("Colour commits by author"),
+            );
+            if ui.button(crate::i18n::tr("Author colours…")).clicked() {
+                self.author_colors_open = true;
+            }
+        });
+        if previous_enabled != self.author_colors.enabled {
+            self.save_author_colors();
+        }
+        self.author_colors_editor(ui.ctx());
+        // A tracking ref belongs to its local branch; unrelated remote refs remain separate.
+        let mut branches: Vec<(String, String, Vec<String>)> = self
+            .refs
+            .local
+            .iter()
+            .map(|b| (b.name.clone(), b.target.clone(), Vec::new()))
+            .collect();
+        for (_, remote_refs) in &self.refs.remotes {
+            for remote in remote_refs {
+                let local = self
+                    .refs
+                    .local
+                    .iter()
+                    .position(|b| b.upstream == remote.name && !b.upstream.is_empty())
+                    .or_else(|| {
+                        self.refs.local.iter().position(|b| {
+                            remote
+                                .name
+                                .split_once('/')
+                                .is_some_and(|(_, suffix)| suffix == b.name)
+                                && remote.target == b.target
+                        })
+                    });
+                if let Some(i) = local {
+                    branches[i].2.push(remote.target.clone());
+                } else {
+                    branches.push((remote.name.clone(), remote.target.clone(), Vec::new()));
+                }
+            }
+        }
+        // Detached HEAD and unborn repositories can still have uncommitted changes.
+        if self.index.contains_key(WIP_HASH) && self.refs.current.is_none() {
+            let label = if self.refs.head.is_empty() {
+                crate::i18n::tr("Uncommitted changes").to_owned()
+            } else {
+                "HEAD".to_owned()
+            };
+            branches.push((label, self.refs.head.clone(), Vec::new()));
+        }
+        branches.sort_by(|a, b| {
+            let rank = |name: &str| {
+                if name == "main" || name == "master" {
+                    0
+                } else {
+                    1
+                }
+            };
+            rank(&a.0).cmp(&rank(&b.0)).then_with(|| a.0.cmp(&b.0))
+        });
+        branches.dedup_by(|a, b| a.0 == b.0);
+        if branches.is_empty() {
+            ui.label("No branches");
+            return;
+        }
+
+        let index: std::collections::HashMap<_, _> = self
+            .commits
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.hash.as_str(), i))
+            .collect();
+        // Give the conventional mainline first choice of shared first-parent history;
+        // for other branches, newer tips win, with names breaking ties.
+        branches.sort_by(|a, b| {
+            timeline_branch_priority(&a.0)
+                .cmp(&timeline_branch_priority(&b.0))
+                .then_with(|| {
+                    index
+                        .get(a.1.as_str())
+                        .copied()
+                        .unwrap_or(usize::MAX)
+                        .cmp(&index.get(b.1.as_str()).copied().unwrap_or(usize::MAX))
+                })
+                .then_with(|| a.0.cmp(&b.0))
+        });
+        // A commit has one visual owner, chosen deterministically. Each branch tip keeps
+        // its own marker, even when another ref points to the same commit.
+        let mut membership = vec![vec![false; self.commits.len()]; branches.len()];
+        let mut owner = vec![None; self.commits.len()];
+        for (lane, (_, tip, remote_tips)) in branches.iter().enumerate() {
+            for tip in std::iter::once(tip).chain(remote_tips.iter()) {
+                let mut cursor = index.get(tip.as_str()).copied();
+                while let Some(row) = cursor {
+                    if owner[row].is_some() {
+                        break;
+                    }
+                    owner[row] = Some(lane);
+                    membership[lane][row] = true;
+                    cursor = self.commits[row]
+                        .parents
+                        .first()
+                        .and_then(|p| index.get(p.as_str()).copied());
+                }
+            }
+        }
+        if let Some(&row) = index.get(WIP_HASH) {
+            let lane = self
+                .refs
+                .current
+                .as_ref()
+                .and_then(|current| branches.iter().position(|b| &b.0 == current))
+                .or_else(|| {
+                    if self.refs.current.is_none() {
+                        branches.iter().position(|b| {
+                            b.0 == "HEAD" || b.0 == crate::i18n::tr("Uncommitted changes")
+                        })
+                    } else {
+                        None
+                    }
+                });
+            if let Some(lane) = lane {
+                membership[lane][row] = true;
+                owner[row] = Some(lane);
+            }
+        }
+        // Git's date-order is newest first and preserves parent-before-child relationships
+        // when reversed, even if clocks disagree. Each loaded commit gets its own slot.
+        let mut positions = vec![0.0; self.commits.len()];
+        let mut slot = 0usize;
+        for (row, commit) in self.commits.iter().enumerate().rev() {
+            if commit.hash != WIP_HASH {
+                positions[row] = slot as f32 * 36.0;
+                slot += 1;
+            }
+        }
+        if let Some(&row) = index.get(WIP_HASH) {
+            positions[row] = slot as f32 * 36.0;
+            slot += 1;
+        }
+        let lane_h = 78.0_f32;
+        let left = 96.0_f32;
+        let timeline_w = (slot.saturating_sub(1) as f32 * 36.0).max(0.0);
+        let canvas_w = (left + timeline_w + 160.0).max(ui.available_width());
+        // Pack non-overlapping visual bounds (including labels) into the same row.
+        let bounds: Vec<(f32, f32)> = branches
+            .iter()
+            .enumerate()
+            .map(|(lane, (_, tip, remote_tips))| {
+                let rows = membership[lane]
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, present)| present.then_some(i))
+                    .chain(
+                        std::iter::once(tip)
+                            .chain(remote_tips.iter())
+                            .filter_map(|h| index.get(h.as_str()).copied()),
+                    );
+                let mut lo = f32::INFINITY;
+                let mut hi = f32::NEG_INFINITY;
+                for row in rows {
+                    let x = positions[row];
+                    lo = lo.min(x);
+                    hi = hi.max(x);
+                }
+                if !lo.is_finite() {
+                    lo = 0.0;
+                    hi = 0.0;
+                }
+                (lo - 20.0, hi + 20.0)
+            })
+            .collect();
+        let mut occupied: Vec<Vec<(f32, f32)>> = Vec::new();
+        let mut visual_lane = Vec::new();
+        for (lane, &(lo, end)) in bounds.iter().enumerate() {
+            let hi = end.max(lo + branches[lane].0.chars().count() as f32 * 8.0 + 16.0);
+            let row = occupied
+                .iter()
+                .position(|spans| spans.iter().all(|&(a, b)| hi + 12.0 < a || lo > b + 12.0))
+                .unwrap_or(occupied.len());
+            if row == occupied.len() {
+                occupied.push(Vec::new());
+            }
+            occupied[row].push((lo, hi));
+            visual_lane.push(row);
+        }
+        let lane_id = ui.id().with("timeline-selected-lane");
+        let mut selected_lane = ui.data(|d| d.get_temp::<String>(lane_id));
+        let mut navigation_target: Option<(usize, usize)> = None;
+        if !ui.ctx().egui_wants_keyboard_input() && self.dialog.is_none() && !self.keys_blocked {
+            if let Some(row) = self.selected.filter(|&row| row < self.commits.len()) {
+                let lane = selected_lane
+                    .as_ref()
+                    .and_then(|name| branches.iter().position(|b| &b.0 == name))
+                    .filter(|&lane| {
+                        membership[lane][row] || branches[lane].1 == self.commits[row].hash
+                    })
+                    .or(owner[row]);
+                if let Some(lane) = lane {
+                    let (left_key, right_key, up_key, down_key) = ui.input(|i| {
+                        (
+                            i.key_pressed(Key::ArrowLeft),
+                            i.key_pressed(Key::ArrowRight),
+                            i.key_pressed(Key::ArrowUp),
+                            i.key_pressed(Key::ArrowDown),
+                        )
+                    });
+                    if left_key || right_key {
+                        navigation_target = membership[lane]
+                            .iter()
+                            .enumerate()
+                            .filter(|(r, present)| {
+                                **present
+                                    && if left_key {
+                                        positions[*r] < positions[row]
+                                    } else {
+                                        positions[*r] > positions[row]
+                                    }
+                            })
+                            .min_by(|(a, _), (b, _)| {
+                                (positions[*a] - positions[row])
+                                    .abs()
+                                    .total_cmp(&(positions[*b] - positions[row]).abs())
+                            })
+                            .map(|(r, _)| (r, lane));
+                        if navigation_target.is_none() {
+                            if left_key {
+                                navigation_target = self.commits[row]
+                                    .parents
+                                    .first()
+                                    .and_then(|p| index.get(p.as_str()).copied())
+                                    .and_then(|r| owner[r].map(|other| (r, other)))
+                                    .filter(|&(_, other)| other != lane);
+                            } else {
+                                navigation_target = self
+                                    .commits
+                                    .iter()
+                                    .enumerate()
+                                    .filter(|(child, c)| {
+                                        c.parents.first() == Some(&self.commits[row].hash)
+                                            && owner[*child].is_some_and(|other| other != lane)
+                                    })
+                                    .min_by_key(|(child, _)| child.abs_diff(row))
+                                    .and_then(|(child, _)| {
+                                        owner[child].map(|other| (child, other))
+                                    });
+                            }
+                        }
+                    } else if up_key || down_key {
+                        let mut links = Vec::new();
+                        for parent in &self.commits[row].parents {
+                            if let Some(&to) = index.get(parent.as_str())
+                                && let Some(other) = owner[to]
+                            {
+                                if other != lane {
+                                    links.push((to, other));
+                                }
+                            }
+                        }
+                        for (child, c) in self.commits.iter().enumerate() {
+                            if c.parents.iter().any(|p| p == &self.commits[row].hash)
+                                && let Some(other) = owner[child]
+                            {
+                                if other != lane {
+                                    links.push((child, other));
+                                }
+                            }
+                        }
+                        navigation_target = links
+                            .into_iter()
+                            .filter(|&(_, other)| {
+                                if up_key {
+                                    visual_lane[other] < visual_lane[lane]
+                                } else {
+                                    visual_lane[other] > visual_lane[lane]
+                                }
+                            })
+                            .min_by_key(|&(r, other)| {
+                                (
+                                    visual_lane[other].abs_diff(visual_lane[lane]),
+                                    r.abs_diff(row),
+                                )
+                            });
+                    }
+                }
+            }
+        }
+        if let Some((row, lane)) = navigation_target {
+            selected_lane = Some(branches[lane].0.clone());
+            acts.push(Action::Select(row));
+        }
+        ui.data_mut(|d| d.insert_temp(lane_id, selected_lane.clone()));
+        let canvas_h = 46.0 + occupied.len() as f32 * lane_h;
+        let origins = crate::branch_history::load(&self.path);
+        let scroll_id = ui.id().with("branch-timeline-initialized-v2");
+        let initialized = ui.data(|data| data.get_temp::<bool>(scroll_id).unwrap_or(false));
+        ui.data_mut(|data| data.insert_temp(scroll_id, true));
+        ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
+        let available_width = ui.available_width();
+        let available_height =
+            (ui.available_height() - if self.has_more { 34.0 } else { 0.0 }).max(32.0);
+        let mut scroll = egui::ScrollArea::both()
+            .id_salt("branch-timeline-v2")
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+            .max_width(available_width)
+            .max_height(available_height)
+            .stick_to_right(true)
+            .auto_shrink([false, false]);
+        if !initialized {
+            scroll = scroll.horizontal_scroll_offset((canvas_w - available_width + 32.0).max(0.0));
+        }
+        // A wheel over the graph follows the timeline; the vertical bar remains available.
+        let viewport = ui.available_rect_before_wrap();
+        if ui.input(|i| i.pointer.hover_pos().is_some_and(|p| viewport.contains(p))) {
+            ui.input_mut(|i| {
+                i.smooth_scroll_delta.x += i.smooth_scroll_delta.y;
+                i.smooth_scroll_delta.y = 0.0;
+            });
+        }
+        scroll.show(ui, |ui| {
+            let (rect, _) =
+                ui.allocate_exact_size(egui::vec2(canvas_w, canvas_h), egui::Sense::hover());
+            let p = ui.painter_at(rect);
+            let x_of = |row: usize| rect.left() + left + positions[row];
+            if let Some((row, lane)) = navigation_target {
+                let point = egui::pos2(
+                    x_of(row),
+                    rect.top() + 46.0 + visual_lane[lane] as f32 * lane_h + lane_h * 0.5,
+                );
+                ui.scroll_to_rect(
+                    egui::Rect::from_center_size(point, egui::vec2(24.0, 24.0)),
+                    None,
+                );
+            }
+            for (lane, (name, _, _)) in branches.iter().enumerate() {
+                let y = rect.top() + 46.0 + visual_lane[lane] as f32 * lane_h + lane_h * 0.5;
+                let left_x = rect.left() + left + bounds[lane].0;
+                let right_x = rect.left() + left + bounds[lane].1;
+                p.rect_filled(
+                    egui::Rect::from_min_max(
+                        egui::pos2(left_x, y - 16.0),
+                        egui::pos2(right_x, y + 16.0),
+                    ),
+                    8.0,
+                    t.accent.gamma_multiply(0.13),
+                );
+                p.text(
+                    egui::pos2(left_x, y - 23.0),
+                    egui::Align2::LEFT_CENTER,
+                    name,
+                    egui::FontId::proportional(13.0),
+                    t.text,
+                );
+                if let Some(origin) = origins.get(name)
+                    && let Some(&row) = index.get(origin.target.as_str())
+                    && membership[lane][row]
+                {
+                    let point = egui::pos2(x_of(row), y);
+                    let col = match &origin.kind {
+                        crate::branch_history::OriginKind::Created => t.accent,
+                        crate::branch_history::OriginKind::Detected => t.text_dim,
+                    };
+                    p.circle_stroke(point, 9.0, egui::Stroke::new(1.5, col));
+                    let label = match &origin.kind {
+                        crate::branch_history::OriginKind::Created => "recorded branch base",
+                        crate::branch_history::OriginKind::Detected => {
+                            "commit date when branch was first detected"
+                        }
+                    };
+                    ui.interact(
+                        egui::Rect::from_center_size(point, egui::vec2(20.0, 20.0)),
+                        ui.id().with(("branch-origin", name)),
+                        egui::Sense::hover(),
+                    )
+                    .on_hover_text(format!(
+                        "{label}: {} · {}",
+                        crate::git::relative_time(origin.observed_at, crate::git::now()),
+                        origin.target
+                    ));
+                }
+                for (row, c) in self.commits.iter().enumerate() {
+                    if !membership[lane][row] {
+                        continue;
+                    }
+                    let point = egui::pos2(x_of(row), y);
+                    for (parent_number, parent) in c.parents.iter().enumerate() {
+                        let Some(&to) = index.get(parent.as_str()) else {
+                            continue;
+                        };
+                        let Some(target_lane) = owner[to] else {
+                            continue;
+                        };
+                        let target_y = rect.top()
+                            + 46.0
+                            + visual_lane[target_lane] as f32 * lane_h
+                            + lane_h * 0.5;
+                        let end = egui::pos2(x_of(to), target_y);
+                        if parent_number == 0 {
+                            p.line_segment([point, end], egui::Stroke::new(2.0, t.accent));
+                        } else {
+                            // Sample a cubic curve and draw alternating segments for merge edges.
+                            let control1 = egui::pos2(point.x + (end.x - point.x) * 0.55, point.y);
+                            let control2 = egui::pos2(point.x + (end.x - point.x) * 0.45, end.y);
+                            let sample = |t: f32| {
+                                let u = 1.0 - t;
+                                egui::pos2(
+                                    u * u * u * point.x
+                                        + 3.0 * u * u * t * control1.x
+                                        + 3.0 * u * t * t * control2.x
+                                        + t * t * t * end.x,
+                                    u * u * u * point.y
+                                        + 3.0 * u * u * t * control1.y
+                                        + 3.0 * u * t * t * control2.y
+                                        + t * t * t * end.y,
+                                )
+                            };
+                            let n = ((end - point).length() / 4.0).ceil().max(4.0) as usize;
+                            for k in (0..n).step_by(2) {
+                                p.line_segment(
+                                    [
+                                        sample(k as f32 / n as f32),
+                                        sample((k + 1).min(n) as f32 / n as f32),
+                                    ],
+                                    egui::Stroke::new(1.6, t.text_dim),
+                                );
+                            }
+                        }
+                    }
+                }
+                // A shared tip is a visual marker for the same Git commit.
+                if let Some(&row) = index.get(branches[lane].1.as_str())
+                    && !membership[lane][row]
+                {
+                    let point = egui::pos2(x_of(row), y);
+                    if let Some(other) = owner[row] {
+                        let end = egui::pos2(
+                            x_of(row),
+                            rect.top() + 46.0 + visual_lane[other] as f32 * lane_h + lane_h * 0.5,
+                        );
+                        p.line_segment([point, end], egui::Stroke::new(1.0, t.text_dim));
+                    }
+                    let c = &self.commits[row];
+                    let color = if self.author_colors.enabled {
+                        self.author_colors
+                            .colors
+                            .get(&crate::author_colors::key(&c.email, &c.author))
+                            .map(|&[r, g, b]| Color32::from_rgb(r, g, b))
+                            .unwrap_or(t.accent)
+                    } else {
+                        t.accent
+                    };
+                    p.circle_stroke(point, 8.0, egui::Stroke::new(1.5, color));
+                    p.circle_stroke(point, 4.5, egui::Stroke::new(1.5, color));
+                    if self.commits[row].parents.len() > 1 {
+                        p.circle_filled(point, 2.0, color);
+                    }
+                    let response = ui
+                        .interact(
+                            egui::Rect::from_center_size(point, egui::vec2(18.0, 18.0)),
+                            ui.id().with(("shared-tip", lane)),
+                            egui::Sense::click(),
+                        )
+                        .on_hover_text(&self.commits[row].summary);
+                    if response.clicked() || response.secondary_clicked() {
+                        ui.data_mut(|d| d.insert_temp(lane_id, Some(name.clone())));
+                        acts.push(Action::Select(row));
+                    }
+                    self.commit_menu(&response, row, !self.is_busy(), acts);
+                }
+                // Show where the tracking ref points, including when it differs from the local tip.
+                for (remote_number, tip) in branches[lane].2.iter().enumerate() {
+                    if let Some(&row) = index.get(tip.as_str()) {
+                        let point = egui::pos2(x_of(row), y);
+                        p.circle_stroke(point, 8.0, egui::Stroke::new(1.5, t.text_dim));
+                        ui.interact(
+                            egui::Rect::from_center_size(point, egui::vec2(20.0, 20.0)),
+                            ui.id().with(("remote-tip", lane, remote_number)),
+                            egui::Sense::hover(),
+                        )
+                        .on_hover_text(format!("Remote: {}", &tip[..tip.len().min(8)]));
+                    }
+                }
+                for (row, c) in self.commits.iter().enumerate() {
+                    if !membership[lane][row] {
+                        continue;
+                    }
+                    let point = egui::pos2(x_of(row), y);
+                    if c.hash == WIP_HASH {
+                        p.circle_filled(point, 8.0, t.dock);
+                        p.add(egui::Shape::dashed_line(
+                            &circle_points(point, 8.0, 20),
+                            egui::Stroke::new(1.7, t.text_dim),
+                            3.0,
+                            2.0,
+                        ));
+                        if self.selected == Some(row) {
+                            p.circle_stroke(point, 11.0, egui::Stroke::new(2.0, t.warning));
+                        }
+                        let response = ui
+                            .interact(
+                                egui::Rect::from_center_size(point, egui::vec2(20.0, 20.0)),
+                                ui.id().with("timeline-wip"),
+                                egui::Sense::click(),
+                            )
+                            .on_hover_text(crate::i18n::tr("Uncommitted changes"));
+                        if response.clicked() || response.secondary_clicked() {
+                            ui.data_mut(|d| d.insert_temp(lane_id, Some(name.clone())));
+                            acts.push(Action::Select(row));
+                        }
+                        egui::Popup::context_menu(&response)
+                            .style(crate::theme::menu_style)
+                            .show(|ui| {
+                                if ui
+                                    .add_enabled(
+                                        !self.is_busy(),
+                                        egui::Button::new(crate::i18n::tr("Stage all changes")),
+                                    )
+                                    .clicked()
+                                {
+                                    acts.push(Action::Ops {
+                                        label: "Stage all".into(),
+                                        ops: ops(&[&["add", "-A"]]),
+                                        refresh: Refresh::Status,
+                                    });
+                                }
+                                if ui
+                                    .add_enabled(
+                                        !self.is_busy(),
+                                        egui::Button::new(crate::i18n::tr("Stash changes…")),
+                                    )
+                                    .clicked()
+                                {
+                                    acts.push(Action::Dialog(Dialog::stash(&self.work)));
+                                }
+                            });
+                        continue;
+                    }
+                    let selected = self
+                        .selected
+                        .and_then(|r| self.commits.get(r))
+                        .is_some_and(|s| s.hash == c.hash);
+                    let color = if self.author_colors.enabled {
+                        self.author_colors
+                            .colors
+                            .get(&crate::author_colors::key(&c.email, &c.author))
+                            .map(|&[r, g, b]| Color32::from_rgb(r, g, b))
+                            .unwrap_or(t.accent)
+                    } else {
+                        t.accent
+                    };
+                    p.circle_filled(point, 8.0, t.dock);
+                    if selected {
+                        p.circle_stroke(point, 11.0, egui::Stroke::new(2.0, t.warning));
+                    }
+                    p.circle_stroke(
+                        point,
+                        8.0,
+                        egui::Stroke::new(if selected { 2.5 } else { 1.5 }, color),
+                    );
+                    p.circle_stroke(point, 4.5, egui::Stroke::new(1.5, color));
+                    if c.parents.len() > 1 {
+                        p.circle_filled(point, 2.0, color);
+                    }
+                    let hit = egui::Rect::from_center_size(point, egui::vec2(18.0, 18.0));
+                    let response = ui.interact(
+                        hit,
+                        ui.id().with(("timeline-commit", lane, &c.hash)),
+                        egui::Sense::click(),
+                    );
+                    response.clone().on_hover_text(format!(
+                        "{} · {} · {}",
+                        &c.hash[..c.hash.len().min(8)],
+                        c.summary,
+                        c.date
+                    ));
+                    if response.clicked() || response.secondary_clicked() {
+                        ui.data_mut(|d| d.insert_temp(lane_id, Some(name.clone())));
+                        acts.push(Action::Select(row));
+                    }
+                    self.commit_menu(&response, row, !self.is_busy(), acts);
+                }
+            }
+            // Use Git's formatted author dates, sampled at visible spatial intervals.
+            let mut dated: Vec<_> = self
+                .commits
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.hash != WIP_HASH && !c.date.is_empty())
+                .collect();
+            dated.sort_by_key(|(row, _)| std::cmp::Reverse(*row));
+            let mut last_x = f32::NEG_INFINITY;
+            for (row, c) in dated {
+                let x = x_of(row);
+                if x - last_x < 140.0 {
+                    continue;
+                }
+                last_x = x;
+                p.line_segment(
+                    [
+                        egui::pos2(x, rect.top() + 24.0),
+                        egui::pos2(x, rect.bottom()),
+                    ],
+                    egui::Stroke::new(1.0, t.separator),
+                );
+                p.text(
+                    egui::pos2(x + 4.0, rect.top() + 12.0),
+                    egui::Align2::LEFT_CENTER,
+                    &c.date,
+                    egui::FontId::proportional(11.0),
+                    t.text_dim,
+                );
+            }
+        });
+        if self.has_more && ui.button("Load older commits…").clicked() {
+            acts.push(Action::LoadMore);
+        }
     }
 
     /// Compares two rows of the graph, the older one first; the changes row stands for the

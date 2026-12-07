@@ -614,3 +614,11 @@ Restart Ramal to apply repository Git and SSH changes.	Reinicia Ramal para aplic
 Save repository Git and SSH	Guardar Git y SSH del repositorio
 Enter a WSL distribution name.	Introduce el nombre de una distribución WSL.
 Paths cannot contain line breaks.	Las rutas no pueden contener saltos de línea.
+Colour commits by author	Colorear commits por autor
+Authors are identified by email; name is used when email is missing	Los autores se identifican por correo; si falta, se usa el nombre
+Author colours…	Colores de autores…
+Repository author colours	Colores de autores del repositorio
+Choose colours for authors in the loaded history. Unconfigured authors use the graph colour.	Elige colores para los autores del historial cargado. Los autores sin color utilizan el color del gráfico.
+Branch timeline	Vista de ramas
+Enable branch timeline	Activar vista de ramas
+Could not save or load history view	No se pudo guardar o cargar la vista del historial

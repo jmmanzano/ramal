@@ -10,6 +10,7 @@ mod diff;
 mod file_view;
 mod graph_view;
 pub(crate) mod highlight;
+mod history_view;
 mod patch;
 mod rebase;
 mod sidebar;
@@ -518,6 +519,10 @@ pub struct RepoTab {
     /// Rows of the graph: the WIP pseudo-commit (when the tree is dirty) followed by `history`.
     commits: Vec<Commit>,
     graph: Graph,
+    author_colors: crate::author_colors::AuthorColors,
+    author_colors_error: Option<String>,
+    author_colors_load_failed: bool,
+    author_colors_open: bool,
     branch_style_path: Option<PathBuf>,
     branch_style_error: Option<String>,
     branch_style_open: bool,
@@ -607,6 +612,10 @@ pub struct RepoTab {
     diff_successor: Option<git::StatusFile>,
     /// Branches hidden from the graph or soloed in it.
     pub(crate) graph_filter: BranchFilter,
+    /// Alternate branch-first rendering of the same Git history.
+    branch_history_view: bool,
+    history_view_error: Option<String>,
+    history_view_load_failed: bool,
     last_fetch: Instant,
 
     terminals: Vec<Terminal>,
@@ -645,6 +654,28 @@ impl RepoTab {
                 },
                 Err(e) => (None, Vec::new(), Some(e)),
             };
+        let (branch_history_view, history_view_error) = match branch_style_path.as_deref() {
+            Some(path) => match history_view::load(&path.with_file_name("history-view.json")) {
+                Ok(view) => (view == history_view::HistoryView::Branches, None),
+                Err(error) => (false, Some(error)),
+            },
+            None => (
+                false,
+                Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
+            ),
+        };
+        let (author_colors, author_colors_error) = match branch_style_path.as_deref() {
+            Some(path) => {
+                match crate::author_colors::load(&path.with_file_name("author-colors.json")) {
+                    Ok(colors) => (colors, None),
+                    Err(error) => (Default::default(), Some(error)),
+                }
+            }
+            None => (
+                Default::default(),
+                Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
+            ),
+        };
         let (task_template, task_link_error) = match branch_style_path.as_deref() {
             Some(p) => match crate::task_links::load(&crate::task_links::repo_path(p)) {
                 Ok(id) => (id, None),
@@ -680,6 +711,10 @@ impl RepoTab {
                 rows: Vec::new(),
                 width: 0,
             },
+            author_colors_load_failed: author_colors_error.is_some(),
+            author_colors,
+            author_colors_error,
+            author_colors_open: false,
             branch_style_path,
             branch_style_local,
             branch_style_error,
@@ -751,6 +786,9 @@ impl RepoTab {
             edit_message: None,
             diff_successor: None,
             graph_filter: BranchFilter::default(),
+            branch_history_view,
+            history_view_load_failed: history_view_error.is_some(),
+            history_view_error,
             last_fetch: Instant::now(),
             terminals: Vec::new(),
             active_terminal: 0,
@@ -2078,6 +2116,7 @@ impl RepoTab {
                 self.loading = false;
                 match result {
                     Ok(loaded) => {
+                        crate::branch_history::observe(&self.path, &loaded.refs, &loaded.history);
                         self.load_error = None;
                         self.refs = loaded.refs;
                         self.has_more = loaded.history.len() >= loaded.requested;

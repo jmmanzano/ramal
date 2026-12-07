@@ -72,6 +72,8 @@ pub struct Settings {
     pub show_hash: bool,
     /// Tint successive commit rows with different colours.
     pub color_commit_rows: bool,
+    /// Show the alternative branch timeline selector.
+    pub show_branch_timeline: bool,
     /// Diffs side by side rather than unified.
     pub diff_split: bool,
     /// Diffs show the whole file, not just the lines around the changes.
@@ -120,6 +122,7 @@ impl Default for Settings {
             show_date: false,
             show_hash: false,
             color_commit_rows: false,
+            show_branch_timeline: true,
             diff_split: false,
             diff_whole_file: false,
             files_as_tree: false,
@@ -220,6 +223,9 @@ impl Settings {
             ui.end_row();
             ui.label(crate::i18n::tr("Commit rows"));
             ui.checkbox(&mut self.color_commit_rows, crate::i18n::tr("Colour row backgrounds"));
+            ui.end_row();
+            ui.label(crate::i18n::tr("Branch timeline"));
+            ui.checkbox(&mut self.show_branch_timeline, crate::i18n::tr("Enable branch timeline"));
             ui.end_row();
             ui.label(crate::i18n::tr("Avatars"));
             ui.checkbox(&mut self.avatars, crate::i18n::tr("Load from GitHub, GitLab or Gravatar"))
@@ -684,6 +690,17 @@ mod tests {
         settings.color_commit_rows = true;
         let saved = serde_json::to_string(&settings)?;
         assert!(serde_json::from_str::<Settings>(&saved)?.color_commit_rows);
+        Ok(())
+    }
+
+    #[test]
+    fn branch_timeline_setting_round_trips_and_old_settings_enable_it()
+    -> Result<(), serde_json::Error> {
+        let mut settings: Settings = serde_json::from_str("{}")?;
+        assert!(settings.show_branch_timeline);
+        settings.show_branch_timeline = false;
+        let restored: Settings = serde_json::from_str(&serde_json::to_string(&settings)?)?;
+        assert!(!restored.show_branch_timeline);
         Ok(())
     }
 }

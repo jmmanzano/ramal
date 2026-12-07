@@ -2,7 +2,9 @@
 
 pub mod app;
 pub mod askpass;
+mod author_colors;
 mod avatars;
+mod branch_history;
 mod branch_styles;
 mod code_theme;
 mod desktop_entry;
