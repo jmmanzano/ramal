@@ -10,6 +10,7 @@ fn main() {
     let mut res = winresource::WindowsResource::new();
     res.set_icon("assets/app-icon/ramal.ico")
         .set("ProductName", "ramal")
+        .set("CompanyName", "José Miguel Manzano")
         .set("FileDescription", "ramal")
         .set("LegalCopyright", "MIT OR Apache-2.0")
         .set("OriginalFilename", "ramal.exe")

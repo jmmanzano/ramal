@@ -622,3 +622,5 @@ Choose colours for authors in the loaded history. Unconfigured authors use the g
 Branch timeline	Vista de ramas
 Enable branch timeline	Activar vista de ramas
 Could not save or load history view	No se pudo guardar o cargar la vista del historial
+Choose a remote for the first push	Elige un remoto para el primer push
+Push tag to remote	Enviar etiqueta al remoto

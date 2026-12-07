@@ -136,7 +136,7 @@ impl RepoTab {
                                 if ui.button(crate::i18n::tr("Copy name")).clicked() {
                                     ui.ctx().copy_text(tag.name.clone());
                                 }
-                                if let Some(remote) = self.default_remote() {
+                                for remote in self.remotes.iter().map(|r| r.name.clone()) {
                                     if ui
                                         .add_enabled(
                                             idle,
@@ -460,22 +460,32 @@ impl RepoTab {
             }
         }
         ui.separator();
-        if let Some(remote) = self.default_remote()
-            && ui
+        for remote in &self.remotes {
+            if ui
                 .add_enabled(
                     idle,
                     egui::Button::new(crate::i18n::message(
                         "Push to {remote}",
-                        &[("remote", &remote)],
+                        &[("remote", &remote.name)],
                     )),
                 )
                 .clicked()
-        {
-            acts.push(Action::Ops {
-                label: format!("Push {}", b.name),
-                ops: ops(&[&["push", "-u", &remote, &b.name]]),
-                refresh: Refresh::All,
-            });
+            {
+                // Explicit destinations must not silently change the branch's upstream.
+                let mut push = vec![
+                    "push".to_owned(),
+                    remote.name.clone(),
+                    format!("refs/heads/{0}:refs/heads/{0}", b.name),
+                ];
+                if b.upstream.is_empty() || b.upstream_gone() {
+                    push.insert(1, "-u".to_owned());
+                }
+                acts.push(Action::Ops {
+                    label: format!("Push {} to {}", b.name, remote.name),
+                    ops: vec![push],
+                    refresh: Refresh::All,
+                });
+            }
         }
         if let Some(forge) = self.forge {
             let existing = self.prs.iter().find(|p| p.branch == b.name);

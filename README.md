@@ -72,11 +72,11 @@ Ventana externa de diferencias: muestra el historial del archivo a la izquierda,
 **Ramas, remotos, worktrees, stashes y tags** (izquierda)
 
 - Ramas locales con commits por delante y por detrás. Su menú permite hacer checkout —también en otro worktree—, fast-forward, merge o rebase sobre la rama actual, push, crear una pull request, renombrar o eliminar.
-- Remotos: añadir, editar nombre y URL, hacer fetch de uno o eliminarlo; debajo aparecen sus ramas.
+- Remotos: añadir, editar nombre y URL, hacer fetch de uno o eliminarlo; debajo aparecen sus ramas. El menú de cada rama permite elegir el remoto de push. El botón Push conserva su comportamiento habitual y, si aún no hay upstream y existen varios remotos, permite elegirlo; su menú contextual también ofrece todos los destinos. Enviar a otro remoto conserva el upstream existente.
 - Worktrees: añadir uno con una rama existente o nueva, abrirlo en una pestaña o terminal, bloquearlo, eliminarlo o limpiar sus referencias.
 - Stashes: guardar todos los archivos o una selección, con mensaje e incluidos los no rastreados; ver su contenido, aplicar, hacer pop o eliminar. Git incluye todos los archivos preparados en un stash parcial, por lo que la selección debe incluirlos; guardar un archivo renombrado requiere actualmente seleccionar todos los archivos.
-- Pull requests de GitHub mediante `gh` o merge requests de GitLab mediante `glab`: listarlas, abrirlas en el navegador, hacer checkout o crearlas desde una rama.
-- Tags: crear ligeros o anotados, publicarlos y eliminarlos localmente o en el remoto.
+- Pull requests de GitHub mediante `gh` o merge requests de GitLab mediante `glab`: listarlas, abrirlas en el navegador, hacer checkout o crearlas desde una rama. Este flujo utiliza el remoto predeterminado (origin, o el primero si no existe origin); la selección de un remoto para pull requests aún no está disponible.
+- Tags: crear ligeros o anotados, elegir el remoto al publicarlos y enviarlos o eliminarlos en cualquiera de los remotos desde su menú.
 
 **Parches**
 
