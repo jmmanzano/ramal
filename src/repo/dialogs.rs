@@ -312,6 +312,8 @@ impl RepoTab {
                             || (enter && valid)
                         {
                             let name = name.trim().to_owned();
+                            let source = local.iter().find(|b| b.name == previous).map(|b| b.name.clone());
+                            crate::branch_history::record_created(&self.path, &name, at, source);
                             let args: Vec<String> = if *checkout {
                                 vec!["switch".into(), "-c".into(), name.clone(), at.clone()]
                             } else {

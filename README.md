@@ -12,6 +12,10 @@ Historial de commits con el gráfico de ramas y el detalle de un commit:
 
 ![Historial de commits y gráfico de ramas en Ramal](assets/screenshots/historial.png)
 
+Vista de ramas horizontal, experimental:
+
+![Vista experimental de ramas en Ramal](assets/screenshots/historial-ramas.png)
+
 Historial de un archivo, con los commits que lo han modificado:
 
 ![Historial de revisiones de un archivo en Ramal](assets/screenshots/historial-archivo.png)
@@ -24,10 +28,20 @@ Ventana externa de diferencias: muestra el historial del archivo a la izquierda,
 
 - **Interfaz en español e inglés:** selecciona el idioma en Ajustes → Interfaz → Idioma. La elección se guarda para futuras sesiones.
 - **Gráfico personalizable:** activa los fondos de color para distinguir las filas de commits y crea reglas por nombre o patrón de rama, como `main` o `feature/*`, para elegir el color, el grosor y el tipo de línea. Las reglas pueden ser globales o específicas de un repositorio.
+- **Vista de ramas experimental:** activa o desactiva esta opción en Ajustes → Interfaz → Vista de ramas y cambia entre el gráfico habitual y una línea temporal horizontal por ramas. La vista elegida se recuerda por repositorio en el directorio Git común. El eje X muestra la fecha de autor con separación uniforme entre commits, y cada carril sigue el primer padre hasta encontrar historial compartido. Los padres adicionales de un merge se conectan con líneas discontinuas entre carriles. Las ramas cuyos intervalos no coinciden comparten fila y una banda sombreada delimita cada una. La referencia remota de seguimiento se agrupa con la rama local y un círculo señala su punta. La rueda desplaza el gráfico horizontalmente; las flechas izquierda y derecha recorren commits de la rama y arriba y abajo siguen conexiones de merge y de primer padre entre ramas. La opción de colorear commits por autor permite elegir los colores del repositorio por correo electrónico (o por nombre si falta); se guardan en `ramal/author-colors.json` dentro del directorio Git común. Los autores sin color configurado usan el color del gráfico. Los cambios sin confirmar aparecen al final de la rama activa con una marca discontinua y permiten abrir el panel de cambios; Los commits se representan con dos círculos, con un centro adicional en los merges; su menú contextual ofrece las mismas acciones que el historial.
+- **Referencias visuales de ramas:** las ramas creadas desde Ramal guardan su commit base y la hora local de creación; al abrir un repositorio también se conserva la primera punta observada y su fecha de commit para las ramas existentes. Estos datos se guardan en `.git/ramal/branch-history.json` (o en el directorio Git común de un worktree), no son referencias Git y no se sincronizan con push/fetch. Una fecha detectada no representa la fecha real de creación.
 - **Parches:** crea y aplica archivos `.patch` a partir de una selección de cambios, incluidos archivos binarios y no rastreados, sin modificar el índice durante la exportación o aplicación.
 - **Git y SSH para Windows y WSL:** las carpetas de una distribución WSL usan automáticamente su Git y su configuración SSH. Cada repositorio puede elegir otro entorno, ejecutable Git o archivo de configuración SSH. Desde Ajustes también puedes gestionar claves y archivos SSH de los entornos disponibles.
 - **Enlaces a tareas:** define plantillas de URL y navegadores, asígnalos por repositorio y abre desde una rama una tarea como `NPH-12536`.
 - **Repositorios organizados:** asigna etiquetas a los repositorios recientes para agruparlos en la pantalla de inicio.
+
+### Limitaciones de la vista de ramas experimental
+
+- La asignación de commits a carriles es una representación: Git no conserva una rama propietaria de cada commit. Se sigue el primer padre y se da prioridad visual a `main` o `master`; los orígenes deducidos pueden ser ambiguos.
+- Solo se representan los commits cargados. Usa **Load older commits…** para ampliar el historial; la aplicación carga hasta 100 000 commits. Los padres u orígenes que no estén disponibles no pueden conectarse.
+- La separación horizontal entre commits es uniforme: las fechas son las de autor y la distancia no representa el tiempo transcurrido. Las fechas pueden no seguir el orden del historial.
+- Las referencias de origen y los colores se guardan localmente en el directorio Git común y no se sincronizan con `push` o `fetch`. Las fechas obtenidas al detectar ramas existentes son fechas de commits, no fechas de creación. Los cambios externos de nombre o las ramas eliminadas pueden dejar metadatos antiguos.
+- Los merges fast-forward no crean un commit de merge y no tienen una conexión de merge propia. La vista no identifica actualmente relaciones de cherry-pick.
 
 ## Funciones
 
