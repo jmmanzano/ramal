@@ -257,6 +257,7 @@ enum Outcome {
 
 impl RepoTab {
     pub(super) fn dialogs(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
+        let pr_remote = self.default_remote();
         let Some(dialog) = &mut self.dialog else {
             return;
         };
@@ -540,7 +541,10 @@ impl RepoTab {
                     );
                     if let Some(remote) = remote {
                         ui.add_space(4.0);
-                        ui.checkbox(push, crate::i18n::message("Push it to {remote}", &[("remote", remote)]));
+                        ui.checkbox(push, crate::i18n::tr("Push tag to remote"));
+                        egui::ComboBox::from_id_salt("tag-remote").selected_text(remote.as_str()).show_ui(ui, |ui| {
+                            for candidate in &self.remotes { ui.selectable_value(remote, candidate.name.clone(), &candidate.name); }
+                        });
                     }
                     ui.add_space(8.0);
                     let valid = !name.trim().is_empty();
@@ -685,9 +689,8 @@ impl RepoTab {
                     if *base_suggestions_open {
                         let mut names: Vec<&str> = local.iter().map(|b| b.name.as_str()).collect();
                         names.extend(self.refs.remotes.iter()
-                            .filter(|(remote, _)| remote == "origin")
-                            .flat_map(|(_, branches)| branches.iter())
-                            .filter_map(|b| b.name.strip_prefix("origin/"))
+                            .filter(|(remote, _)| Some(remote) == pr_remote.as_ref())
+                            .flat_map(|(remote, branches)| branches.iter().filter_map(move |b| b.name.strip_prefix(remote.as_str()).and_then(|s| s.strip_prefix('/'))))
                             .filter(|name| *name != "HEAD"));
                         names.sort_unstable();
                         names.dedup();

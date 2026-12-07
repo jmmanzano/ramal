@@ -1845,6 +1845,30 @@ impl RepoTab {
             );
             return;
         }
+        // A first push to a multi-remote repository requires a destination choice.
+        if self.remotes.len() > 1 {
+            self.prompt = Some(Prompt {
+                text: crate::i18n::tr("Choose a remote for the first push").to_owned(),
+                options: self
+                    .remotes
+                    .iter()
+                    .map(|remote| {
+                        let label = format!("Push {current} to {}", remote.name);
+                        (
+                            label.clone(),
+                            remote.url.clone(),
+                            Action::Ops {
+                                label,
+                                ops: ops(&[&["push", "-u", &remote.name, &current]]),
+                                refresh: Refresh::All,
+                            },
+                            false,
+                        )
+                    })
+                    .collect(),
+            });
+            return;
+        }
         // First push of a branch: publish it and track the remote one.
         match self.default_remote() {
             Some(remote) => self.run_ops(
@@ -2691,9 +2715,22 @@ impl RepoTab {
                 self.busy_op = Some(label.clone());
                 self.op_started = Some(Instant::now());
                 let path = self.path.clone();
+                // Forge detection and PR listing use the default remote; publish there too.
+                let remote = self.default_remote();
+                let Some(remote) = remote else {
+                    self.busy_op = None;
+                    return;
+                };
                 spawn(&self.tx, ctx, move || {
-                    // Publish the branch first, so the forge can see it.
-                    let pushed = git::run(Some(&path), &["push", "-u", "origin", &branch]);
+                    // Preserve existing upstream configuration when publishing for a PR.
+                    let pushed = git::run(
+                        Some(&path),
+                        &[
+                            "push",
+                            &remote,
+                            &format!("refs/heads/{branch}:refs/heads/{branch}"),
+                        ],
+                    );
                     let result = pushed.and_then(|_| {
                         forge::create(&path, forge, &branch, &base, &title, &body, draft)
                     });
@@ -3341,14 +3378,54 @@ impl RepoTab {
             {
                 acts.push(Action::Pull);
             }
-            if icons::tool_button_count(ui, "arrow-up-from-line", "Push", ahead, idle && has_remote)
-                .on_hover_text(crate::i18n::tr(
-                    "Push the current branch (publishes it if it has no upstream yet)",
-                ))
-                .clicked()
-            {
+            let push = icons::tool_button_count(
+                ui,
+                "arrow-up-from-line",
+                "Push",
+                ahead,
+                idle && has_remote,
+            )
+            .on_hover_text(crate::i18n::tr(
+                "Push the current branch (publishes it if it has no upstream yet)",
+            ));
+            if push.clicked() {
                 acts.push(Action::Push);
             }
+            egui::Popup::context_menu(&push)
+                .style(crate::theme::menu_style)
+                .show(|ui| {
+                    if let Some(current) = &self.refs.current {
+                        let upstream_exists = self.refs.local.iter().any(|b| {
+                            &b.name == current && !b.upstream.is_empty() && !b.upstream_gone()
+                        });
+                        for remote in &self.remotes {
+                            if ui
+                                .add_enabled(
+                                    idle,
+                                    egui::Button::new(crate::i18n::message(
+                                        "Push to {remote}",
+                                        &[("remote", &remote.name)],
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                let mut args = vec![
+                                    "push".to_owned(),
+                                    remote.name.clone(),
+                                    format!("refs/heads/{current}:refs/heads/{current}"),
+                                ];
+                                if !upstream_exists {
+                                    args.insert(1, "-u".to_owned());
+                                }
+                                acts.push(Action::Ops {
+                                    label: format!("Push {current} to {}", remote.name),
+                                    ops: vec![args],
+                                    refresh: Refresh::All,
+                                });
+                            }
+                        }
+                    }
+                });
             widgets::toolbar_separator(ui);
             let head = self.refs.head.clone();
             if icons::tool_button(ui, "git-branch-plus", "Branch", idle && !head.is_empty())
