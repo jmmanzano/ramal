@@ -271,6 +271,7 @@ impl RepoTab {
                             ui.add(egui::TextEdit::singleline(&mut snapshot_filter)
                                 .hint_text(crate::i18n::tr("Search file names"))
                                 .desired_width(ui.available_width()));
+                            ui.label(RichText::new(crate::i18n::tr("Click a file to view its changes in this commit.")).small().color(t.text_dim));
                             let filter = snapshot_filter.to_lowercase();
                             let matching: Vec<_> = files.iter().filter(|file| filename_matches(&file.path, &filter)).collect();
                             ui.label(RichText::new(if crate::i18n::is_spanish() { format!("{} archivos", matching.len()) } else { format!("{} files", matching.len()) }).color(t.text_dim));
@@ -425,18 +426,30 @@ impl RepoTab {
                     RowExtra::Stats(f.added, f.removed)
                 },
             );
-            if f.status != ' ' {
-                self.track_detail_file(&k, &r.row);
-            }
+            self.track_detail_file(&k, &r.row);
             if f.status == ' ' {
                 egui::Popup::context_menu(&r.row)
                     .style(crate::theme::menu_style)
                     .show(|ui| {
+                        if ui
+                            .button(crate::i18n::tr("Edit working file in Ramal"))
+                            .clicked()
+                        {
+                            acts.push(Action::EditFile(f.path.clone(), None));
+                            ui.close();
+                        }
                         if widgets::file_view_menu_item(ui, "File history", Key::H) {
                             acts.push(Action::FileView {
                                 path: f.path.clone(),
                                 rev: rev.map(str::to_owned),
                                 tab: super::file_view::FileTab::History,
+                            });
+                        }
+                        if widgets::file_view_menu_item(ui, "Blame", Key::B) {
+                            acts.push(Action::FileView {
+                                path: f.path.clone(),
+                                rev: rev.map(str::to_owned),
+                                tab: super::file_view::FileTab::Blame,
                             });
                         }
                         if widgets::context_menu_item(
@@ -452,16 +465,8 @@ impl RepoTab {
                 widgets::file_menu(&r.row, &f.path, rev, false, acts);
             }
             if r.row.clicked() {
-                if f.status == ' ' {
-                    acts.push(Action::FileView {
-                        path: f.path.clone(),
-                        rev: rev.map(str::to_owned),
-                        tab: super::file_view::FileTab::Blame,
-                    });
-                } else {
-                    acts.push(Action::FocusDetailFile(k.clone()));
-                    acts.push(Action::OpenDiff(k));
-                }
+                acts.push(Action::FocusDetailFile(k.clone()));
+                acts.push(Action::OpenDiff(k));
             }
         }
     }

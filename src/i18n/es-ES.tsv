@@ -652,7 +652,7 @@ Discard unsaved file changes?	¿Descartar los cambios sin guardar del archivo?
 Save or discard file changes before closing.	Guarda o descarta los cambios del archivo antes de cerrar.
 Working…	En curso…
 Choose Edit in Ramal from a working-tree file's menu to edit UTF-8 text. Use Find next, Replace next or Replace all in file, then save with Ctrl+S (Cmd+S on macOS).	Elige Editar en Ramal en el menú de un archivo del árbol de trabajo para editar texto UTF-8. Usa Buscar siguiente, Reemplazar siguiente o Reemplazar todo en el archivo y guarda con Ctrl+S (Cmd+S en macOS).
-Find in files (Ctrl+Shift+F) searches tracked and non-ignored untracked files for literal text. Filter by part of a path or leave the text blank to find files by path. Open a result to edit, or confirm Replace in files to write the replacements to disk.	Buscar en archivos (Ctrl+Mayús+F) busca texto literal en archivos rastreados y en archivos nuevos no ignorados. Filtra por parte de la ruta o deja vacío el texto para buscar por ruta. Abre un resultado para editarlo o confirma Reemplazar en archivos para escribir los cambios en disco.
+Find in files (Ctrl+Shift+F) opens in the central pane and searches tracked and non-ignored untracked files for literal text. Ctrl+F, Ctrl+H and Ctrl+L focus the search, replacement and path filter; Ctrl+Enter searches and Esc closes it (use Cmd on macOS). Open a result to edit, or confirm Replace in files to write the replacements to disk.	Buscar en archivos (Ctrl+Mayús+F) se abre en el panel central y busca texto literal en archivos rastreados y en archivos nuevos no ignorados. Ctrl+F, Ctrl+H y Ctrl+L enfocan la búsqueda, el reemplazo y el filtro de rutas; Ctrl+Intro busca y Esc cierra (usa Cmd en macOS). Abre un resultado para editarlo o confirma Reemplazar en archivos para escribir los cambios en disco.
 Unsaved file changes	Cambios del archivo sin guardar
 The editor uses the selected code theme. Ctrl+F focuses search, Ctrl+H focuses replacement, F3 finds the next match and Shift+F3 the previous one (use Cmd on macOS).	El editor usa el tema de código seleccionado. Ctrl+F activa la búsqueda, Ctrl+H el reemplazo, F3 busca la siguiente coincidencia y Mayús+F3 la anterior (usa Cmd en macOS).
 In the branch timeline, an extra ring marks commits with Git tags. Hover to see the tags and use the context menu to check one out. Branch names stay visible while scrolling along their lanes.	En la vista de ramas, un círculo adicional señala los commits con etiquetas Git. Pasa el puntero para verlas y usa el menú contextual para hacer checkout. Los nombres de las ramas siguen visibles al desplazarse por sus carriles.
@@ -666,3 +666,29 @@ Discard all changes	Descartar todos los cambios
 Discard all	Descartar todos
 Discard all unstaged changes and delete untracked files? This cannot be undone.	¿Descartar todos los cambios sin preparar y eliminar los archivos sin seguimiento? Esta acción no se puede deshacer.
 Select file	Seleccionar archivo
+Edit working file in Ramal	Editar el archivo de trabajo en Ramal
+Click a file to view its changes in this commit.	Haz clic en un archivo para ver sus cambios en este commit.
+Restore file from comparison…	Restaurar archivo desde la comparación…
+Restore file from left	Restaurar archivo desde la izquierda
+Restore file from right	Restaurar archivo desde la derecha
+Restore file	Restaurar archivo
+Restore “{path}” from the selected revision? Existing changes may be lost, and the file may be deleted if absent from that revision.	¿Restaurar «{path}» desde la revisión seleccionada? Se pueden perder los cambios existentes y el archivo puede eliminarse si no existe en esa revisión.
+Apply selected lines from the right to the working tree	Aplicar al árbol de trabajo las líneas seleccionadas de la derecha
+Apply selected lines from the left to the working tree	Aplicar al árbol de trabajo las líneas seleccionadas de la izquierda
+Restore left	Restaurar izquierda
+Restore right	Restaurar derecha
+Apply this hunk from the left to the working tree	Aplicar este bloque de la izquierda al árbol de trabajo
+Apply this hunk from the right to the working tree	Aplicar este bloque de la derecha al árbol de trabajo
+Apply comparison changes	Aplicar cambios de la comparación
+Apply the selected changes from the {side} to “{path}” in the working tree? Git will reject the patch if its context does not match.	¿Aplicar los cambios seleccionados del {side} a «{path}» en el árbol de trabajo? Git rechazará el parche si el contexto no coincide.
+Apply changes	Aplicar cambios
+left side	lado izquierdo
+right side	lado derecho
+In a comparison, restore a file or apply selected lines or a hunk from either side to the working tree. Git rejects patches whose context does not match; the index stays unchanged.	En una comparación, restaura un archivo o aplica líneas seleccionadas o un bloque de cualquiera de los lados al árbol de trabajo. Git rechaza los parches cuyo contexto no coincida; el índice permanece intacto.
+In All files, click a file to see its changes in the selected commit. Use its context menu to edit the current working-tree version; saving leaves the change unstaged.	En Todos los archivos, haz clic en un archivo para ver sus cambios en el commit seleccionado. Usa el menú contextual para editar la versión actual del árbol de trabajo; al guardar, el cambio queda sin preparar.
+Create a branch at the selected commit, or HEAD	Crear una rama en el commit seleccionado o en HEAD
+Context menu shortcuts act on the item whose menu is open.	Los atajos de los menús contextuales actúan sobre el elemento cuyo menú está abierto.
+Focus search (Ctrl+F / Cmd+F)	Ir a la búsqueda (Ctrl+F / Cmd+F)
+Focus replacement (Ctrl+H / Cmd+H)	Ir al reemplazo (Ctrl+H / Cmd+H)
+Focus file filter (Ctrl+L / Cmd+L)	Ir al filtro de archivos (Ctrl+L / Cmd+L)
+Search files (Ctrl+Enter / Cmd+Enter)	Buscar archivos (Ctrl+Intro / Cmd+Intro)

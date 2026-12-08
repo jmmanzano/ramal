@@ -350,31 +350,26 @@ impl RepoTab {
         badge_color(&self.branch_style_rules, badge, fallback)
     }
 
-    pub(super) fn repository_settings_window(&mut self, ctx: &egui::Context) {
-        if !self.repo_settings_open {
-            return;
-        }
-        let mut open = true;
-        egui::Window::new(crate::i18n::tr("Repository settings"))
-            .id(egui::Id::new(("repo-settings", &self.path)))
-            .default_width(720.0)
-            .open(&mut open)
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(ctx.content_rect().height() * 0.75)
-                    .show(ui, |ui| {
-                        ui.collapsing(crate::i18n::tr("Repository Git and SSH"), |ui| {
-                            self.repo_git_settings(ui)
-                        });
-                        ui.collapsing(crate::i18n::tr("Repository task links"), |ui| {
-                            self.task_link_settings(ui)
-                        });
-                        ui.collapsing(crate::i18n::tr("Repository branch styles"), |ui| {
-                            self.branch_styles_settings(ui)
-                        });
-                    });
+    pub(super) fn repository_settings_panel(&mut self, ui: &mut Ui) {
+        widgets::panel_header(ui, "Repository settings", |ui| {
+            if icons::small_button(ui, "x", "Close (Esc)").clicked() {
+                self.repo_settings_open = false;
+            }
+        });
+        egui::ScrollArea::both()
+            .id_salt("repository_settings")
+            .show(ui, |ui| {
+                ui.add_space(8.0);
+                ui.collapsing(crate::i18n::tr("Repository Git and SSH"), |ui| {
+                    self.repo_git_settings(ui)
+                });
+                ui.collapsing(crate::i18n::tr("Repository task links"), |ui| {
+                    self.task_link_settings(ui)
+                });
+                ui.collapsing(crate::i18n::tr("Repository branch styles"), |ui| {
+                    self.branch_styles_settings(ui)
+                });
             });
-        self.repo_settings_open = open;
     }
 
     fn branch_styles_settings(&mut self, ui: &mut Ui) {

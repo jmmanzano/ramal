@@ -57,6 +57,7 @@ const FEATURES: &[(&str, &[&str])] = &[
         &[
             "Ctrl+click a second commit to list the files that differ between the two (the changes row is the working tree).",
             "On a branch's menu, “Changes x adds to main” shows what it changed since they diverged, like a pull request; “Compare main with x” shows every difference.",
+            "In a comparison, restore a file or apply selected lines or a hunk from either side to the working tree. Git rejects patches whose context does not match; the index stays unchanged.",
         ],
     ),
     (
@@ -68,8 +69,9 @@ const FEATURES: &[(&str, &[&str])] = &[
             "Use the open-in-new-window button in a diff to see the file history on the left and the commit's files on the right. Click a commit to see its changes to the file. Close the window or use the same button to return it to the main window.",
             "View changed files as a list of paths or a tree of folders using the switch above them.",
             "The editor uses the selected code theme. Ctrl+F focuses search, Ctrl+H focuses replacement, F3 finds the next match and Shift+F3 the previous one (use Cmd on macOS).",
+            "In All files, click a file to see its changes in the selected commit. Use its context menu to edit the current working-tree version; saving leaves the change unstaged.",
             "Choose Edit in Ramal from a working-tree file's menu to edit UTF-8 text. Use Find next, Replace next or Replace all in file, then save with Ctrl+S (Cmd+S on macOS).",
-            "Find in files (Ctrl+Shift+F) searches tracked and non-ignored untracked files for literal text. Filter by part of a path or leave the text blank to find files by path. Open a result to edit, or confirm Replace in files to write the replacements to disk.",
+            "Find in files (Ctrl+Shift+F) opens in the central pane and searches tracked and non-ignored untracked files for literal text. Ctrl+F, Ctrl+H and Ctrl+L focus the search, replacement and path filter; Ctrl+Enter searches and Esc closes it (use Cmd on macOS). Open a result to edit, or confirm Replace in files to write the replacements to disk.",
             "Double-click a line of a diff (or right-click it) to open the file in your editor at that line; the <> button opens it at the first change. The editor is set in Settings.",
             "Write the summary and description and commit; amend the last commit; pick the identity you commit as.",
             "Double-click a commit's message in the right pane to edit it (any commit of the checked-out branch with no merges after it).",
@@ -82,6 +84,7 @@ const FEATURES: &[(&str, &[&str])] = &[
             "Left pane: local branches with ahead / behind counts, remotes, worktrees, stashes, pull requests and tags.",
             "Conflicts open in a three-pane editor with Ours, Theirs and Both for each conflict.",
             "Right-click a file for its history and blame.",
+            "Context menu shortcuts act on the item whose menu is open.",
             "A terminal panel with tabs, in the repository's folder.",
             "When ssh needs a password, a key's passphrase or to trust a new host, ramal asks in a dialog (macOS and Linux).",
         ],
@@ -106,6 +109,10 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("↑ / ↓", "Previous / next commit"),
             ("Cmd+F", "Search commits"),
+            (
+                "Cmd+Shift+N",
+                "Create a branch at the selected commit, or HEAD",
+            ),
             ("Enter / Shift+Enter", "Next / previous search result"),
             ("Cmd+click", "Compare with the selected commit"),
             (

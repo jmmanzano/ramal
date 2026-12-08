@@ -995,7 +995,13 @@ impl DiffOptions {
 
 /// The patch of one file in a commit.
 pub fn file_diff(repo: &Path, hash: &str, path: &str, opts: DiffOptions) -> Result<String, String> {
-    let mut args = vec!["show", "--format=", "--diff-merges=first-parent", "-M"];
+    let mut args = vec![
+        "--literal-pathspecs",
+        "show",
+        "--format=",
+        "--diff-merges=first-parent",
+        "-M",
+    ];
     opts.push_args(&mut args);
     args.extend([hash, "--", path]);
     run(Some(repo), &args)
@@ -1028,7 +1034,7 @@ pub fn range_file_diff(
     path: &str,
     opts: DiffOptions,
 ) -> Result<String, String> {
-    let mut args = vec!["diff", "-M"];
+    let mut args = vec!["--literal-pathspecs", "diff", "-M"];
     opts.push_args(&mut args);
     args.push(from);
     args.extend(to);
@@ -2246,6 +2252,25 @@ mod patch_tests {
         command(repo, &["config", "user.name", "Test"])?;
         command(repo, &["config", "user.email", "test@example.invalid"])?;
         command(repo, &["config", "core.autocrlf", "false"])?;
+        Ok(())
+    }
+
+    #[test]
+    fn commit_file_diff_treats_the_selected_path_literally()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = PatchTemp::new()?;
+        let repo = tmp.0.join("repo");
+        init(&repo)?;
+        write(&repo, "a[1].txt", b"old literal\n")?;
+        write(&repo, "a1.txt", b"old other\n")?;
+        command(&repo, &["add", "."])?;
+        command(&repo, &["commit", "-qm", "base"])?;
+        write(&repo, "a[1].txt", b"new literal\n")?;
+        write(&repo, "a1.txt", b"new other\n")?;
+        command(&repo, &["commit", "-qam", "change"])?;
+        let diff = file_diff(&repo, "HEAD", "a[1].txt", DiffOptions::default())?;
+        assert!(diff.contains("+new literal"));
+        assert!(!diff.contains("+new other"));
         Ok(())
     }
 

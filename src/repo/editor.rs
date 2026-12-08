@@ -26,6 +26,8 @@ pub(super) struct Editor {
     error: Option<String>,
     discard: Option<Destination>,
     confirm_replace: bool,
+    focus_find: bool,
+    text_id: Option<egui::Id>,
 }
 
 struct Document {
@@ -45,6 +47,7 @@ struct Document {
 enum Destination {
     Search,
     File(String, Option<usize>),
+    Close,
 }
 
 pub(super) struct Search {
@@ -309,7 +312,17 @@ impl RepoTab {
         ctx: &egui::Context,
     ) {
         self.editor.open = true;
+        self.repo_settings_open = false;
         self.editor_destination(Destination::File(path, line), ctx);
+    }
+
+    pub(super) fn open_file_search(&mut self, ctx: &egui::Context) {
+        self.repo_settings_open = false;
+        self.editor.open = true;
+        self.editor.focus_find = true;
+        if self.editor.document.is_some() {
+            self.editor_destination(Destination::Search, ctx);
+        }
     }
 
     fn editor_destination(&mut self, destination: Destination, ctx: &egui::Context) {
@@ -331,13 +344,18 @@ impl RepoTab {
     fn load_editor_destination(&mut self, destination: Destination, ctx: &egui::Context) {
         self.editor.error = None;
         self.editor.document = None;
-        if let Destination::File(path, line) = destination {
-            self.editor.pending = true;
-            let repo = self.path.clone();
-            spawn(&self.tx, ctx, move || {
-                let text = checked_path(&repo, &path).and_then(|full| read_text(&full));
-                Msg::Editor(Reply::Open(path, line, text))
-            });
+        self.editor.text_id = None;
+        match destination {
+            Destination::File(path, line) => {
+                self.editor.pending = true;
+                let repo = self.path.clone();
+                spawn(&self.tx, ctx, move || {
+                    let text = checked_path(&repo, &path).and_then(|full| read_text(&full));
+                    Msg::Editor(Reply::Open(path, line, text))
+                });
+            }
+            Destination::Close => self.editor.open = false,
+            Destination::Search => self.editor.focus_find = true,
         }
     }
 
@@ -435,16 +453,35 @@ impl RepoTab {
 
     pub(super) fn editor_ui(&mut self, ui: &mut Ui) {
         let tokens = crate::theme::Tokens::get(ui.ctx());
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(tokens.dock).inner_margin(12))
+        egui::Frame::new()
+            .fill(tokens.dock)
+            .inner_margin(12)
             .show(ui, |ui| self.editor_panel(ui));
     }
 
     fn editor_panel(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
+        let tokens = crate::theme::Tokens::get(&ctx);
         let mut destination = None;
         let can_write = self.busy_op.is_none();
+        let find_id = ui.make_persistent_id("editor_find");
+        let replace_id = ui.make_persistent_id("editor_replace");
+        let filter_id = ui.make_persistent_id("editor_filter");
         let editor = &mut self.editor;
+        let keyboard_scope = !self.keys_blocked
+            && self.dialog.is_none()
+            && (!ctx.egui_wants_keyboard_input()
+                || ctx.memory(|memory| {
+                    [
+                        Some(find_id),
+                        Some(replace_id),
+                        Some(filter_id),
+                        editor.text_id,
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .any(|id| memory.has_focus(id))
+                }));
         ui.horizontal(|ui| {
             ui.heading(tr(if editor.document.is_some() {
                 "Edit in Ramal"
@@ -452,15 +489,38 @@ impl RepoTab {
                 "Find in files"
             }));
             if ui
-                .add_enabled(!editor.pending, egui::Button::new(tr("Close")))
+                .add_enabled_ui(!editor.pending, |ui| {
+                    crate::icons::small_button(ui, "x", "Close (Esc)")
+                })
+                .inner
                 .clicked()
             {
-                editor.open = false;
+                destination = Some(Destination::Close);
             }
-            if editor.document.is_some() && ui.button(tr("Back to search")).clicked() {
+            if editor.document.is_some()
+                && crate::icons::tool_button(ui, "search", "Back to search", !editor.pending)
+                    .clicked()
+            {
                 destination = Some(Destination::Search);
             }
         });
+        if keyboard_scope
+            && !editor.pending
+            && !egui::Popup::is_any_open(&ctx)
+            && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            if editor.discard.is_some() {
+                editor.discard = None;
+            } else if editor.confirm_replace {
+                editor.confirm_replace = false;
+            } else {
+                destination = Some(Destination::Close);
+            }
+        }
+        if let Some(destination) = destination.take() {
+            self.editor_destination(destination, &ctx);
+            return;
+        }
         if editor.pending {
             ui.horizontal(|ui| {
                 ui.spinner();
@@ -525,42 +585,69 @@ impl RepoTab {
             return;
         }
         let mut find = false;
-        let find_id = ui.make_persistent_id("editor_find");
-        let replace_id = ui.make_persistent_id("editor_replace");
-        if editor.document.is_some() {
-            if ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::F)) {
-                ui.memory_mut(|memory| memory.request_focus(find_id));
-            }
-            if ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::H)) {
-                ui.memory_mut(|memory| memory.request_focus(replace_id));
-            }
-        }
-        let input_size = egui::vec2(ui.available_width().min(500.0) * 0.6, 0.0);
+        let focus_find = editor.focus_find
+            || (keyboard_scope
+                && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::F)));
+        editor.focus_find = false;
+        let focus_replace =
+            keyboard_scope && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::H));
+        let focus_filter = keyboard_scope
+            && editor.document.is_none()
+            && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::L));
+        let input_width = (ui.available_width() - 150.0).clamp(40.0, 500.0);
         ui.separator();
         egui::Grid::new("editor_search_fields").show(ui, |ui| {
-            ui.label(tr("Find text"));
-            let input = ui.add(
-                TextEdit::singleline(&mut editor.query)
-                    .id(find_id)
-                    .min_size(input_size),
-            );
+            ui.horizontal(|ui| {
+                crate::icons::inline(ui, "search", 14.0, tokens.icon);
+                ui.label(tr("Find text"));
+            });
+            let input = ui
+                .add(
+                    TextEdit::singleline(&mut editor.query)
+                        .id(find_id)
+                        .min_size(egui::vec2(input_width, 0.0)),
+                )
+                .on_hover_text(tr("Focus search (Ctrl+F / Cmd+F)"));
+            if focus_find {
+                input.request_focus();
+            }
             if input.changed() {
                 editor.results = None;
             }
             find = submitted(ui, &input);
             ui.end_row();
 
-            ui.label(tr("Replace with"));
-            ui.add(
-                TextEdit::singleline(&mut editor.replacement)
-                    .id(replace_id)
-                    .min_size(input_size),
-            );
+            ui.horizontal(|ui| {
+                crate::icons::inline(ui, "refresh-cw", 14.0, tokens.icon);
+                ui.label(tr("Replace with"));
+            });
+            let replace = ui
+                .add(
+                    TextEdit::singleline(&mut editor.replacement)
+                        .id(replace_id)
+                        .min_size(egui::vec2(input_width, 0.0)),
+                )
+                .on_hover_text(tr("Focus replacement (Ctrl+H / Cmd+H)"));
+            if focus_replace {
+                replace.request_focus();
+            }
             ui.end_row();
 
             if editor.document.is_none() {
-                ui.label(tr("File path filter"));
-                let filter = ui.add(TextEdit::singleline(&mut editor.filter).min_size(input_size));
+                ui.horizontal(|ui| {
+                    crate::icons::inline(ui, "folder-open", 14.0, tokens.icon);
+                    ui.label(tr("File path filter"));
+                });
+                let filter = ui
+                    .add(
+                        TextEdit::singleline(&mut editor.filter)
+                            .id(filter_id)
+                            .min_size(egui::vec2(input_width, 0.0)),
+                    )
+                    .on_hover_text(tr("Focus file filter (Ctrl+L / Cmd+L)"));
+                if focus_filter {
+                    filter.request_focus();
+                }
                 if filter.changed() {
                     editor.results = None;
                 }
@@ -584,11 +671,13 @@ impl RepoTab {
                     .clicked()
                     || (can_write
                         && doc.text != doc.original
+                        && keyboard_scope
                         && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::S)));
                 let search_enabled = !editor.query.is_empty();
-                let next_key = ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F3));
-                let previous_key =
-                    ui.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::F3));
+                let next_key = keyboard_scope
+                    && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F3));
+                let previous_key = keyboard_scope
+                    && ui.input_mut(|input| input.consume_key(Modifiers::SHIFT, Key::F3));
                 if (ui
                     .add_enabled(
                         search_enabled,
@@ -702,6 +791,7 @@ impl RepoTab {
                 });
             ScrollArea::both().id_salt("text_editor").show(ui, |ui| {
                 let id = ui.make_persistent_id(("working_file", &doc.path));
+                editor.text_id = Some(id);
                 let reveal = doc.selection.take();
                 if let Some(selection) = reveal {
                     let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
@@ -779,10 +869,12 @@ impl RepoTab {
         } else {
             ui.horizontal_wrapped(|ui| {
                 let searchable = !editor.query.is_empty() || !editor.filter.is_empty();
-                let clicked = ui
-                    .add_enabled(searchable, egui::Button::new(tr("Search files")))
+                let clicked = crate::icons::tool_button(ui, "search", "Search files", searchable)
+                    .on_hover_text(tr("Search files (Ctrl+Enter / Cmd+Enter)"))
                     .clicked();
-                if searchable && (clicked || find) {
+                let search_key = keyboard_scope
+                    && ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::Enter));
+                if searchable && (clicked || find || search_key) {
                     editor.pending = true;
                     editor.error = None;
                     editor.results = None;
@@ -793,15 +885,17 @@ impl RepoTab {
                         Msg::Editor(Reply::Search(search(&repo, &query, &filter)))
                     });
                 }
-                if ui
-                    .add_enabled(
-                        can_write
-                            && editor.results.as_ref().is_some_and(|results| {
-                                !results.truncated && !results.files.is_empty()
-                            }),
-                        egui::Button::new(tr("Replace in files")),
-                    )
-                    .clicked()
+                if crate::icons::tool_button(
+                    ui,
+                    "refresh-cw",
+                    "Replace in files",
+                    can_write
+                        && editor
+                            .results
+                            .as_ref()
+                            .is_some_and(|results| !results.truncated && !results.files.is_empty()),
+                )
+                .clicked()
                 {
                     editor.confirm_replace = true;
                 }
@@ -859,6 +953,56 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn closing_or_returning_to_search_preserves_unsaved_text_until_confirmed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let Fixture(ref repo) = Fixture::new()?;
+        crate::git::init(repo)?;
+        let ctx = egui::Context::default();
+        let mut tab = RepoTab::with_filter(repo.clone(), Default::default(), &ctx);
+        tab.editor.open = true;
+        tab.editor_reply(
+            Reply::Open("file.txt".into(), None, Ok("original".into())),
+            &ctx,
+        );
+        if let Some(doc) = &mut tab.editor.document {
+            doc.text = "edited".into();
+        }
+        tab.editor_destination(Destination::Close, &ctx);
+        assert!(tab.editor.open);
+        assert!(matches!(tab.editor.discard, Some(Destination::Close)));
+        assert_eq!(
+            tab.editor.document.as_ref().map(|doc| doc.text.as_str()),
+            Some("edited")
+        );
+        tab.editor.discard = None;
+        tab.open_file_search(&ctx);
+        assert!(matches!(tab.editor.discard, Some(Destination::Search)));
+        assert_eq!(
+            tab.editor.document.as_ref().map(|doc| doc.text.as_str()),
+            Some("edited")
+        );
+        tab.load_editor_destination(Destination::Close, &ctx);
+        assert!(!tab.editor.open && tab.editor.document.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn saving_a_tracked_file_leaves_the_edit_unstaged() -> Result<(), Box<dyn std::error::Error>> {
+        let Fixture(ref repo) = Fixture::new()?;
+        crate::git::init(repo)?;
+        fs::write(repo.join("file.txt"), "original\n")?;
+        crate::git::run(Some(repo), &["add", "--", "file.txt"])?;
+        save(repo, "file.txt", "original\n", "edited\n")?;
+        let status = crate::git::status(repo)?;
+        assert!(status.unstaged.iter().any(|file| file.path == "file.txt"));
+        assert_eq!(
+            crate::git::file_at(repo, Some(""), "file.txt")?,
+            b"original\n"
+        );
+        Ok(())
     }
 
     #[test]
