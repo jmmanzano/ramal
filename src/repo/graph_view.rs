@@ -67,6 +67,100 @@ const ROW_TINTS: [Color32; 20] = [
     Color32::from_rgb(195, 115, 145),
 ];
 
+/// First-parent commits ahead of an upstream, only when its loaded tip is reached.
+fn timeline_ahead_rows(
+    commits: &[git::Commit],
+    index: &std::collections::HashMap<&str, usize>,
+    tip: &str,
+    upstream: &str,
+) -> Vec<usize> {
+    let mut rows = Vec::new();
+    let mut cursor = Some(tip);
+    while let Some(hash) = cursor {
+        if hash == upstream {
+            return rows;
+        }
+        let Some(&row) = index.get(hash) else {
+            return Vec::new();
+        };
+        if rows.len() >= commits.len() {
+            return Vec::new();
+        }
+        rows.push(row);
+        cursor = commits[row].parents.first().map(String::as_str);
+    }
+    Vec::new()
+}
+
+/// Choose a visual counterpart without changing the configured upstream.
+fn timeline_remote<'a>(
+    local: &git::Branch,
+    refs: &'a Refs,
+    commits: &[git::Commit],
+    index: &std::collections::HashMap<&str, usize>,
+) -> Option<&'a git::Branch> {
+    let remotes = refs.remotes.iter().flat_map(|(_, branches)| branches);
+    if !local.upstream.is_empty() {
+        return remotes
+            .into_iter()
+            .find(|remote| remote.name == local.upstream);
+    }
+    let mut matching = remotes.filter(|remote| {
+        remote
+            .name
+            .split_once('/')
+            .is_some_and(|(_, name)| name == local.name)
+    });
+    let remote = matching.next()?;
+    if matching.next().is_some() {
+        return None;
+    }
+    if remote.target == local.target
+        || !timeline_ahead_rows(commits, index, &local.target, &remote.target).is_empty()
+    {
+        Some(remote)
+    } else {
+        None
+    }
+}
+
+/// A same-named remote at an already grouped tip represents the same visible point.
+fn timeline_remote_lane(
+    remote: &git::Branch,
+    locals: &[git::Branch],
+    selected: &[Option<&git::Branch>],
+) -> Option<usize> {
+    selected
+        .iter()
+        .position(|candidate| candidate.is_some_and(|candidate| candidate.name == remote.name))
+        .or_else(|| {
+            locals.iter().enumerate().position(|(index, local)| {
+                let same_name = remote
+                    .name
+                    .split_once('/')
+                    .is_some_and(|(_, name)| name == local.name);
+                let same_tip = remote.target == local.target
+                    || selected[index].is_some_and(|candidate| candidate.target == remote.target);
+                same_name && same_tip
+            })
+        })
+}
+
+/// The working-tree marker connects to the active lane's own marker at HEAD.
+fn timeline_parent_lane(
+    hash: &str,
+    parent: &str,
+    lane: usize,
+    lane_tip: &str,
+    parent_owner: Option<usize>,
+) -> Option<usize> {
+    if hash == WIP_HASH && parent == lane_tip {
+        Some(lane)
+    } else {
+        parent_owner
+    }
+}
+
 fn timeline_branch_priority(name: &str) -> u8 {
     match name {
         "main" | "master" => 0,
@@ -729,6 +823,18 @@ impl RepoTab {
             self.save_author_colors();
         }
         self.author_colors_editor(ui.ctx());
+        let index: std::collections::HashMap<_, _> = self
+            .commits
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.hash.as_str(), i))
+            .collect();
+        let visual_remotes: Vec<_> = self
+            .refs
+            .local
+            .iter()
+            .map(|local| timeline_remote(local, &self.refs, &self.commits, &index))
+            .collect();
         // A tracking ref belongs to its local branch; unrelated remote refs remain separate.
         let mut branches: Vec<(String, String, Vec<String>)> = self
             .refs
@@ -738,22 +844,11 @@ impl RepoTab {
             .collect();
         for (_, remote_refs) in &self.refs.remotes {
             for remote in remote_refs {
-                let local = self
-                    .refs
-                    .local
-                    .iter()
-                    .position(|b| b.upstream == remote.name && !b.upstream.is_empty())
-                    .or_else(|| {
-                        self.refs.local.iter().position(|b| {
-                            remote
-                                .name
-                                .split_once('/')
-                                .is_some_and(|(_, suffix)| suffix == b.name)
-                                && remote.target == b.target
-                        })
-                    });
+                let local = timeline_remote_lane(remote, &self.refs.local, &visual_remotes);
                 if let Some(i) = local {
-                    branches[i].2.push(remote.target.clone());
+                    if !branches[i].2.contains(&remote.target) {
+                        branches[i].2.push(remote.target.clone());
+                    }
                 } else {
                     branches.push((remote.name.clone(), remote.target.clone(), Vec::new()));
                 }
@@ -784,12 +879,6 @@ impl RepoTab {
             return;
         }
 
-        let index: std::collections::HashMap<_, _> = self
-            .commits
-            .iter()
-            .enumerate()
-            .map(|(i, c)| (c.hash.as_str(), i))
-            .collect();
         // Give the conventional mainline first choice of shared first-parent history;
         // for other branches, newer tips win, with names breaking ties.
         branches.sort_by(|a, b| {
@@ -858,7 +947,6 @@ impl RepoTab {
             positions[row] = slot as f32 * 36.0;
             slot += 1;
         }
-        let lane_h = 78.0_f32;
         let left = 96.0_f32;
         let timeline_w = (slot.saturating_sub(1) as f32 * 36.0).max(0.0);
         let canvas_w = (left + timeline_w + 160.0).max(ui.available_width());
@@ -904,6 +992,24 @@ impl RepoTab {
             occupied[row].push((lo, hi));
             visual_lane.push(row);
         }
+        let local_ahead: Vec<Vec<usize>> = branches
+            .iter()
+            .map(|(name, tip, _)| {
+                let Some(local) = self
+                    .refs
+                    .local
+                    .iter()
+                    .position(|branch| &branch.name == name)
+                else {
+                    return Vec::new();
+                };
+                let Some(remote) = visual_remotes[local] else {
+                    return Vec::new();
+                };
+                timeline_ahead_rows(&self.commits, &index, tip, &remote.target)
+            })
+            .collect();
+        let lane_h = 78.0_f32;
         let lane_id = ui.id().with("timeline-selected-lane");
         let mut selected_lane = ui.data(|d| d.get_temp::<String>(lane_id));
         let mut navigation_target: Option<(usize, usize)> = None;
@@ -1064,13 +1170,44 @@ impl RepoTab {
                     8.0,
                     t.accent.gamma_multiply(0.13),
                 );
-                p.text(
-                    egui::pos2(left_x, y - 23.0),
-                    egui::Align2::LEFT_CENTER,
-                    name,
-                    egui::FontId::proportional(13.0),
-                    t.text,
-                );
+                // Shade the complete visual span between the tracked tip and the local tip.
+                if let (Some(&newest), Some(&oldest)) =
+                    (local_ahead[lane].first(), local_ahead[lane].last())
+                {
+                    let start = (x_of(oldest) - 18.0).max(left_x);
+                    let end = (x_of(newest) + 18.0).min(right_x);
+                    if start < end {
+                        p.rect_filled(
+                            egui::Rect::from_min_max(
+                                egui::pos2(start, y - 16.0),
+                                egui::pos2(end, y + 16.0),
+                            ),
+                            0.0,
+                            t.warning.gamma_multiply(0.25),
+                        );
+                    }
+                }
+                // Keep the label within its own lane and the visible viewport.
+                let visible = ui.clip_rect();
+                if right_x >= visible.left() && left_x <= visible.right() {
+                    let font = egui::FontId::proportional(13.0);
+                    let width = p
+                        .layout_no_wrap(name.clone(), font.clone(), t.text)
+                        .size()
+                        .x;
+                    let label_x = left_x.max(visible.left() + 4.0).min(right_x.max(left_x));
+                    let clip = egui::Rect::from_min_max(
+                        egui::pos2(left_x.max(visible.left()), y - 32.0),
+                        egui::pos2((right_x + width).min(visible.right()), y - 14.0),
+                    );
+                    p.with_clip_rect(clip).text(
+                        egui::pos2(label_x, y - 23.0),
+                        egui::Align2::LEFT_CENTER,
+                        name,
+                        font,
+                        t.text,
+                    );
+                }
                 if let Some(origin) = origins.get(name)
                     && let Some(&row) = index.get(origin.target.as_str())
                     && membership[lane][row]
@@ -1107,7 +1244,13 @@ impl RepoTab {
                         let Some(&to) = index.get(parent.as_str()) else {
                             continue;
                         };
-                        let Some(target_lane) = owner[to] else {
+                        let Some(target_lane) = timeline_parent_lane(
+                            &c.hash,
+                            parent,
+                            lane,
+                            &branches[lane].1,
+                            owner[to],
+                        ) else {
                             continue;
                         };
                         let target_y = rect.top()
@@ -1281,18 +1424,37 @@ impl RepoTab {
                     if c.parents.len() > 1 {
                         p.circle_filled(point, 2.0, color);
                     }
-                    let hit = egui::Rect::from_center_size(point, egui::vec2(18.0, 18.0));
+                    let tags: Vec<&str> = c
+                        .refs
+                        .iter()
+                        .filter_map(|decoration| decoration.strip_prefix("tag: "))
+                        .collect();
+                    if !tags.is_empty() {
+                        p.circle_stroke(point, 13.0, egui::Stroke::new(1.5, t.text_dim));
+                    }
+                    let hit = egui::Rect::from_center_size(point, egui::vec2(30.0, 30.0));
                     let response = ui.interact(
                         hit,
                         ui.id().with(("timeline-commit", lane, &c.hash)),
                         egui::Sense::click(),
                     );
-                    response.clone().on_hover_text(format!(
+                    let mut tooltip = format!(
                         "{} · {} · {}",
                         &c.hash[..c.hash.len().min(8)],
                         c.summary,
                         c.date
-                    ));
+                    );
+                    if local_ahead[lane].contains(&row) {
+                        tooltip.push_str("\n");
+                        tooltip.push_str(crate::i18n::tr("Local commit ahead of remote"));
+                    }
+                    if !tags.is_empty() {
+                        tooltip.push_str("\n");
+                        tooltip.push_str(crate::i18n::tr("Tags"));
+                        tooltip.push_str(": ");
+                        tooltip.push_str(&tags.join(", "));
+                    }
+                    response.clone().on_hover_text(tooltip);
                     if response.clicked() || response.secondary_clicked() {
                         ui.data_mut(|d| d.insert_temp(lane_id, Some(name.clone())));
                         acts.push(Action::Select(row));
@@ -1398,6 +1560,21 @@ impl RepoTab {
             return;
         };
         let hash = commit.hash.clone();
+        let tags: Vec<&str> = commit
+            .refs
+            .iter()
+            .filter_map(|decoration| decoration.strip_prefix("tag: "))
+            .collect();
+        if !tags.is_empty() {
+            ui.menu_button(crate::i18n::tr("Tags"), |ui| {
+                for tag in tags {
+                    if ui.add_enabled(idle, egui::Button::new(tag)).clicked() {
+                        acts.push(Action::Checkout(format!("refs/tags/{tag}")));
+                        ui.close();
+                    }
+                }
+            });
+        }
         let short = hash.get(..8).unwrap_or(&hash).to_owned();
         let summary = commit.summary.clone();
         let is_head = hash == self.refs.head;
@@ -2687,6 +2864,145 @@ fn edge(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ahead_highlighting_requires_a_loaded_first_parent_path_to_upstream() {
+        let commits = vec![
+            git::Commit {
+                hash: "local".into(),
+                parents: vec!["middle".into(), "side".into()],
+                ..Default::default()
+            },
+            git::Commit {
+                hash: "middle".into(),
+                parents: vec!["remote".into()],
+                ..Default::default()
+            },
+            git::Commit {
+                hash: "remote".into(),
+                parents: vec![],
+                ..Default::default()
+            },
+            git::Commit {
+                hash: "side".into(),
+                parents: vec![],
+                ..Default::default()
+            },
+        ];
+        let index = commits
+            .iter()
+            .enumerate()
+            .map(|(row, commit)| (commit.hash.as_str(), row))
+            .collect();
+        assert_eq!(
+            timeline_ahead_rows(&commits, &index, "local", "remote"),
+            vec![0, 1]
+        );
+        assert!(timeline_ahead_rows(&commits, &index, "remote", "remote").is_empty());
+        assert!(timeline_ahead_rows(&commits, &index, "remote", "local").is_empty());
+        assert!(timeline_ahead_rows(&commits, &index, "local", "side").is_empty());
+        assert!(timeline_ahead_rows(&commits, &index, "local", "missing").is_empty());
+    }
+
+    #[test]
+    fn visual_remote_uses_upstream_or_a_unique_matching_ancestor() {
+        let commits = vec![
+            git::Commit {
+                hash: "local".into(),
+                parents: vec!["remote".into()],
+                ..Default::default()
+            },
+            git::Commit {
+                hash: "remote".into(),
+                ..Default::default()
+            },
+        ];
+        let index = commits
+            .iter()
+            .enumerate()
+            .map(|(row, commit)| (commit.hash.as_str(), row))
+            .collect();
+        let make_branch = |name: &str, target: &str, upstream: &str| git::Branch {
+            name: name.into(),
+            target: target.into(),
+            upstream: upstream.into(),
+            is_head: false,
+            track: String::new(),
+        };
+        let mut local = make_branch("main", "local", "");
+        let mut refs = Refs::default();
+        refs.remotes.push((
+            "origin".into(),
+            vec![make_branch("origin/main", "remote", "")],
+        ));
+        assert_eq!(
+            timeline_remote(&local, &refs, &commits, &index).map(|b| b.name.as_str()),
+            Some("origin/main")
+        );
+        refs.remotes.push((
+            "other".into(),
+            vec![make_branch("other/main", "remote", "")],
+        ));
+        assert!(timeline_remote(&local, &refs, &commits, &index).is_none());
+        local.upstream = "other/main".into();
+        assert_eq!(
+            timeline_remote(&local, &refs, &commits, &index).map(|b| b.name.as_str()),
+            Some("other/main")
+        );
+        local.upstream.clear();
+        refs.remotes.pop();
+        refs.remotes[0].1[0].target = "missing".into();
+        assert!(timeline_remote(&local, &refs, &commits, &index).is_none());
+    }
+
+    #[test]
+    fn remotes_at_the_same_commit_share_the_local_lane() {
+        let branch = |name: &str, target: &str, upstream: &str| git::Branch {
+            name: name.into(),
+            target: target.into(),
+            upstream: upstream.into(),
+            is_head: false,
+            track: String::new(),
+        };
+        let local = branch("main", "local", "gitea/main");
+        let gitea = branch("gitea/main", "remote", "");
+        let origin = branch("origin/main", "remote", "");
+        let other = branch("origin/main", "other", "");
+        let different_branch = branch("origin/other", "remote", "");
+        let locals = vec![local];
+        let selected = vec![Some(&gitea)];
+        assert_eq!(timeline_remote_lane(&gitea, &locals, &selected), Some(0));
+        assert_eq!(timeline_remote_lane(&origin, &locals, &selected), Some(0));
+        assert_eq!(timeline_remote_lane(&other, &locals, &selected), None);
+        assert_eq!(
+            timeline_remote_lane(&different_branch, &locals, &selected),
+            None
+        );
+    }
+
+    #[test]
+    fn working_tree_connects_to_the_active_branch_at_a_shared_tip() {
+        assert_eq!(
+            timeline_parent_lane(WIP_HASH, "head", 1, "head", Some(0)),
+            Some(1)
+        );
+        assert_eq!(
+            timeline_parent_lane("commit", "head", 1, "head", Some(0)),
+            Some(0)
+        );
+        assert_eq!(
+            timeline_parent_lane(WIP_HASH, "other", 1, "head", Some(0)),
+            Some(0)
+        );
+        assert_eq!(
+            timeline_parent_lane(WIP_HASH, "head", 1, "head", None),
+            Some(1)
+        );
+        assert_eq!(
+            timeline_parent_lane("commit", "missing", 1, "head", None),
+            None
+        );
+    }
 
     #[test]
     fn row_tints_are_distinct_and_respond_to_hover_in_each_theme() {
