@@ -2,6 +2,8 @@
 
 # Ramal
 
+**Idioma / Language:** [🇪🇸 Español](README.md) · [🇬🇧 English](README.en.md)
+
 Ramal es un cliente visual de Git desarrollado como un fork independiente de [Gitcraft](https://github.com/Vancete/gitcraft), de Vancete. El fork parte de la versión **0.4.1**, en el commit [`49d275c248a7ce6d4a152de7173163f4d39a51ee`](https://github.com/Vancete/gitcraft/commit/49d275c248a7ce6d4a152de7173163f4d39a51ee).
 
 Está escrito en Rust con [egui/eframe](https://github.com/emilk/egui), la misma base técnica de la suite ArtCraft. Funciona en Windows, Linux y macOS y utiliza el comando `git` instalado, por lo que respeta la configuración, las credenciales y los hooks habituales.
@@ -138,13 +140,20 @@ La configuración del repositorio se muestra en el panel central y reúne los aj
 
 ## Descarga
 
-Los paquetes para Windows y Debian se publican en la [página de versiones](https://github.com/jmmanzano/ramal/releases). Es necesario tener Git instalado. Para instalar un paquete Debian descargado:
+Los paquetes para Windows, Debian, RPM y AppImage se publican en la [página de versiones](https://github.com/jmmanzano/ramal/releases). Es necesario tener Git instalado. Para instalar un paquete Debian descargado:
 
 ```bash
 sudo apt install ./ramal-linux-amd64.deb
 ```
 
-El flujo de GitHub genera el ejecutable y el instalador de Windows, además del paquete Debian. Una etiqueta de versión formada por `v` y la versión de `Cargo.toml` publica una release; una ejecución manual solo genera artefactos descargables.
+En una distribución que use RPM, instala `ramal-linux-x86_64.rpm` con `sudo dnf install ./ramal-linux-x86_64.rpm`. Para ejecutar el AppImage, dale permiso de ejecución y ábrelo:
+
+```bash
+chmod +x ramal-linux-x86_64.AppImage
+./ramal-linux-x86_64.AppImage
+```
+
+El flujo de GitHub genera el ejecutable y el instalador de Windows, además de paquetes Debian, RPM y AppImage. Una etiqueta de versión formada por `v` y la versión de `Cargo.toml` publica una release; una ejecución manual solo genera artefactos descargables.
 
 ## Compilación y ejecución
 

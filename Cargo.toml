@@ -1,6 +1,6 @@
 [package]
 name = "ramal"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -55,6 +55,13 @@ assets = [
     ["packaging/ramal.desktop", "usr/share/applications/", "644"],
     ["assets/app-icon/ramal-256.png", "usr/share/icons/hicolor/256x256/apps/ramal.png", "644"],
     ["README.md", "usr/share/doc/ramal/", "644"],
+    ["README.en.md", "usr/share/doc/ramal/", "644"],
+    ["ATTRIBUTION.md", "usr/share/doc/ramal/", "644"],
+    ["LICENSE-MIT", "usr/share/doc/ramal/", "644"],
+    ["LICENSE-APACHE", "usr/share/doc/ramal/", "644"],
+    ["assets/fonts/OFL-Inter.txt", "usr/share/doc/ramal/licenses/", "644"],
+    ["assets/fonts/OFL-JetBrainsMono.txt", "usr/share/doc/ramal/licenses/", "644"],
+    ["assets/icons/LICENSE-lucide.txt", "usr/share/doc/ramal/licenses/", "644"],
 ]
 
 [package.metadata.generate-rpm]
@@ -63,8 +70,13 @@ assets = [
     { source = "packaging/ramal.desktop", dest = "/usr/share/applications/ramal.desktop", mode = "644" },
     { source = "assets/app-icon/ramal-256.png", dest = "/usr/share/icons/hicolor/256x256/apps/ramal.png", mode = "644" },
     { source = "README.md", dest = "/usr/share/doc/ramal/README.md", mode = "644", doc = true },
+    { source = "README.en.md", dest = "/usr/share/doc/ramal/README.en.md", mode = "644", doc = true },
+    { source = "ATTRIBUTION.md", dest = "/usr/share/doc/ramal/ATTRIBUTION.md", mode = "644", doc = true },
     { source = "LICENSE-MIT", dest = "/usr/share/licenses/ramal/LICENSE-MIT", mode = "644", doc = true },
     { source = "LICENSE-APACHE", dest = "/usr/share/licenses/ramal/LICENSE-APACHE", mode = "644", doc = true },
+    { source = "assets/fonts/OFL-Inter.txt", dest = "/usr/share/licenses/ramal/OFL-Inter.txt", mode = "644", doc = true },
+    { source = "assets/fonts/OFL-JetBrainsMono.txt", dest = "/usr/share/licenses/ramal/OFL-JetBrainsMono.txt", mode = "644", doc = true },
+    { source = "assets/icons/LICENSE-lucide.txt", dest = "/usr/share/licenses/ramal/LICENSE-lucide.txt", mode = "644", doc = true },
 ]
 
 [package.metadata.generate-rpm.requires]

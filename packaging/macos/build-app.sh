@@ -30,7 +30,10 @@ for entry in 16x16:16 16x16@2x:32 32x32:32 32x32@2x:64 128x128:128 128x128@2x:25
 done
 iconutil -c icns -o "$app/Contents/Resources/ramal.icns" "$iconset"
 
-cp README.md ATTRIBUTION.md LICENSE-MIT LICENSE-APACHE "$app/Contents/Resources/"
+cp README.md README.en.md ATTRIBUTION.md LICENSE-MIT LICENSE-APACHE "$app/Contents/Resources/"
+mkdir "$app/Contents/Resources/Licenses"
+cp assets/fonts/OFL-Inter.txt assets/fonts/OFL-JetBrainsMono.txt assets/icons/LICENSE-lucide.txt \
+  "$app/Contents/Resources/Licenses/"
 
 # Not notarized: an ad-hoc signature, which Apple silicon needs to run the program at all.
 codesign --force --deep --sign - "$app"

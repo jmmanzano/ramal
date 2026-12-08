@@ -1,9 +1,9 @@
 ﻿; Inno Setup script for ramal's Windows installer. Built by the release workflow:
-;   iscc /DAppVersion=1.2.0 /DOutputName=ramal-v1.2.0-windows-x86_64-setup packaging\windows\ramal.iss
+;   iscc /DAppVersion=1.3.0 /DOutputName=ramal-v1.3.0-windows-x86_64-setup packaging\windows\ramal.iss
 ; Installs per user (no administrator rights needed) unless the user picks "all users".
 
 #ifndef AppVersion
-  #define AppVersion "1.2.0"
+  #define AppVersion "1.3.0"
 #endif
 #ifndef OutputName
   #define OutputName "ramal-setup"
@@ -46,9 +46,13 @@ Name: "foldermenu"; Description: "Add ""Open in ramal"" to the right-click menu 
 [Files]
 Source: "{#Root}\target\release\ramal.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Root}\README.en.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\ATTRIBUTION.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Root}\assets\fonts\OFL-Inter.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "{#Root}\assets\fonts\OFL-JetBrainsMono.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "{#Root}\assets\icons\LICENSE-lucide.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\ramal"; Filename: "{app}\ramal.exe"

@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   linux:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
@@ -18,7 +18,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgtk-3-dev libdbus-1-dev
+          sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgtk-3-dev libdbus-1-dev rpm
       - name: Check release version
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
@@ -29,17 +29,69 @@ jobs:
       - run: cargo build --release --locked
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deb
+          tool: cargo-deb,cargo-generate-rpm
       - name: Build and verify Debian package
         run: |
           cargo deb --locked --no-build --output ramal-linux-amd64.deb
           test "$(dpkg-deb -f ramal-linux-amd64.deb Package)" = ramal
           test "$(dpkg-deb -f ramal-linux-amd64.deb Architecture)" = amd64
           dpkg-deb --info ramal-linux-amd64.deb
+      - name: Build and verify RPM package
+        run: |
+          cargo generate-rpm --output ramal-linux-x86_64.rpm
+          test "$(rpm -qp --queryformat '%{NAME}' ramal-linux-x86_64.rpm)" = ramal
+          test "$(rpm -qp --queryformat '%{ARCH}' ramal-linux-x86_64.rpm)" = x86_64
+          rpm -qpl ramal-linux-x86_64.rpm
       - uses: actions/upload-artifact@v7
         with:
-          name: ramal-linux
+          name: ramal-linux-deb
           path: ramal-linux-amd64.deb
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ramal-linux-rpm
+          path: ramal-linux-x86_64.rpm
+          if-no-files-found: error
+          retention-days: 7
+
+  appimage:
+    # Build on an older LTS so the resulting glibc ABI remains usable on more distributions.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgtk-3-dev libdbus-1-dev libfuse2
+      - run: cargo build --release --locked
+      - name: Build AppImage
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
+          curl --fail --location --silent --show-error \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage \
+            --output linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy-x86_64.AppImage
+          mkdir -p AppDir/usr/share/doc/ramal AppDir/usr/share/licenses/ramal
+          cp README.md README.en.md ATTRIBUTION.md AppDir/usr/share/doc/ramal/
+          cp LICENSE-MIT LICENSE-APACHE assets/fonts/OFL-Inter.txt assets/fonts/OFL-JetBrainsMono.txt \
+            assets/icons/LICENSE-lucide.txt AppDir/usr/share/licenses/ramal/
+          APPIMAGE_EXTRACT_AND_RUN=1 LDAI_NO_APPSTREAM=1 \
+            LINUXDEPLOY_OUTPUT_APP_NAME=ramal LINUXDEPLOY_OUTPUT_VERSION="$version" \
+            ./linuxdeploy-x86_64.AppImage --appdir AppDir --executable target/release/ramal \
+              --desktop-file packaging/ramal.desktop --icon-file assets/app-icon/ramal-256.png \
+              --output appimage
+          appimage=$(find . -maxdepth 1 -type f -name '*.AppImage' ! -name 'linuxdeploy-x86_64.AppImage' -print -quit)
+          test -n "$appimage"
+          mv "$appimage" ramal-linux-x86_64.AppImage
+          chmod +x ramal-linux-x86_64.AppImage
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ramal-linux-appimage
+          path: ramal-linux-x86_64.AppImage
           if-no-files-found: error
           retention-days: 7
 
@@ -55,7 +107,9 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory ramal-windows | Out-Null
-          Copy-Item target/release/ramal.exe, README.md, ATTRIBUTION.md, LICENSE-MIT, LICENSE-APACHE ramal-windows
+          Copy-Item target/release/ramal.exe, README.md, README.en.md, ATTRIBUTION.md, LICENSE-MIT, LICENSE-APACHE ramal-windows
+          New-Item -ItemType Directory ramal-windows/licenses | Out-Null
+          Copy-Item assets/fonts/OFL-Inter.txt, assets/fonts/OFL-JetBrainsMono.txt, assets/icons/LICENSE-lucide.txt ramal-windows/licenses
           Compress-Archive -Path ramal-windows -DestinationPath ramal-windows-x86_64.zip
       - name: Build Windows installer
         shell: pwsh
@@ -87,8 +141,8 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [linux, windows]
-    runs-on: ubuntu-24.04
+    needs: [linux, appimage, windows]
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
     steps:
