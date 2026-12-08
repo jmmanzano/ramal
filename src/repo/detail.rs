@@ -932,6 +932,14 @@ impl RepoTab {
         let t = Tokens::get(ui.ctx());
         let idle = self.busy_op.is_none();
         let rebasing = self.work.in_progress == Some(crate::git::InProgress::Rebase);
+        let ai_config = Settings::get(ui.ctx()).commit_ai;
+        let ai_enabled = ai_config.enabled && ai_config.provider.available();
+        let ai_can_generate = ai_enabled
+            && self.ai_cancel.is_none()
+            && idle
+            && !rebasing
+            && !self.work.staged.is_empty();
+        let mut start_ai_generation = false;
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(crate::i18n::tr(if rebasing {
@@ -942,6 +950,20 @@ impl RepoTab {
                 .font(theme::semibold(10.5))
                 .color(t.text_faint),
             );
+            if ai_enabled || self.ai_cancel.is_some() {
+                let response = ui
+                    .add_enabled_ui(ai_can_generate, |ui| {
+                        crate::icons::small_button(
+                            ui,
+                            "sparkles",
+                            "Generate commit message with AI",
+                        )
+                    })
+                    .inner;
+                if response.clicked() {
+                    start_ai_generation = true;
+                }
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let amend = ui
                     .add_enabled(
@@ -961,6 +983,31 @@ impl RepoTab {
                 }
             });
         });
+        if start_ai_generation {
+            self.ai_generation = self.ai_generation.wrapping_add(1);
+            let generation = self.ai_generation;
+            let config = ai_config;
+            let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            self.ai_cancel = Some(cancel.clone());
+            self.ai_result = None;
+            self.ai_confirm_apply = false;
+            let repo = self.path.clone();
+            let spanish = crate::i18n::is_spanish();
+            super::spawn(&self.tx, ui.ctx(), move || {
+                let result = (|| {
+                    let diff = crate::commit_ai::staged_diff(&repo)?;
+                    let message = crate::commit_ai::generate(&config, &diff, spanish, &cancel)?;
+                    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                        return Err("Generation cancelled".into());
+                    }
+                    if crate::commit_ai::staged_diff(&repo)? != diff {
+                        return Err("Staged changes changed during generation; try again.".into());
+                    }
+                    Ok(message)
+                })();
+                super::Msg::CommitAi(generation, result)
+            });
+        }
         if self.amend {
             let pushed = self
                 .refs
@@ -976,6 +1023,60 @@ impl RepoTab {
                     .color(t.warning)
                     .small(),
                 );
+            }
+        }
+        if Settings::get(ui.ctx()).commit_ai.enabled || self.ai_cancel.is_some() {
+            let generating = self.ai_cancel.is_some();
+            ui.horizontal_wrapped(|ui| {
+                if generating {
+                    ui.spinner();
+                    ui.label(crate::i18n::tr("Generating commit message…"));
+                    if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                        if let Some(cancel) = self.ai_cancel.take() {
+                            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                        }
+                        self.ai_generation = self.ai_generation.wrapping_add(1);
+                        self.ai_result = None;
+                    }
+                }
+            });
+            ui.label(
+                RichText::new(crate::i18n::tr(
+                    "The staged diff is sent to the configured provider.",
+                ))
+                .small()
+                .color(t.text_dim),
+            );
+            let mut apply_ai_message = None;
+            let mut cancel_ai_message = false;
+            if let Some(result) = &self.ai_result {
+                match result {
+                    Err(error) => {
+                        ui.colored_label(t.danger, crate::i18n::tr(error));
+                    }
+                    Ok(message) => {
+                        if self.ai_confirm_apply {
+                            ui.label(crate::i18n::tr("Replace the current commit message?"));
+                            ui.horizontal(|ui| {
+                                if ui.button(crate::i18n::tr("Replace message")).clicked() {
+                                    apply_ai_message = Some(message.clone());
+                                }
+                                if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                                    cancel_ai_message = true;
+                                }
+                            });
+                        }
+                    }
+                }
+            }
+            if let Some(message) = apply_ai_message {
+                self.commit_summary = message.summary;
+                self.commit_body = message.description;
+                self.ai_result = None;
+                self.ai_confirm_apply = false;
+            } else if cancel_ai_message {
+                self.ai_result = None;
+                self.ai_confirm_apply = false;
             }
         }
         ui.add_space(2.0);

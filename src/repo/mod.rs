@@ -103,6 +103,7 @@ const PR_REFRESH_DELAY: Duration = Duration::from_secs(3);
 /// Results coming back from background git calls.
 enum Msg {
     Editor(editor::Reply),
+    CommitAi(u64, Result<crate::commit_ai::GeneratedMessage, String>),
     Loaded(Result<Box<Loaded>, String>),
     More(Result<Vec<Commit>, String>),
     Status(Result<WorkStatus, String>),
@@ -622,6 +623,10 @@ pub struct RepoTab {
 
     commit_summary: String,
     commit_body: String,
+    ai_generation: u64,
+    ai_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    ai_result: Option<Result<crate::commit_ai::GeneratedMessage, String>>,
+    ai_confirm_apply: bool,
     amend: bool,
     dialog: Option<Dialog>,
     search: Search,
@@ -803,6 +808,10 @@ impl RepoTab {
             conflict: None,
             commit_summary: String::new(),
             commit_body: String::new(),
+            ai_generation: 0,
+            ai_cancel: None,
+            ai_result: None,
+            ai_confirm_apply: false,
             amend: false,
             dialog: None,
             search: Search::default(),
@@ -2169,6 +2178,30 @@ impl RepoTab {
     fn handle(&mut self, msg: Msg, ctx: &egui::Context) {
         match msg {
             Msg::Editor(reply) => self.editor_reply(reply, ctx),
+            Msg::CommitAi(generation, result) => {
+                if generation == self.ai_generation && self.ai_cancel.is_some() {
+                    self.ai_cancel = None;
+                    match result {
+                        Ok(message)
+                            if self.commit_summary.trim().is_empty()
+                                && self.commit_body.trim().is_empty() =>
+                        {
+                            self.commit_summary = message.summary;
+                            self.commit_body = message.description;
+                            self.ai_result = None;
+                            self.ai_confirm_apply = false;
+                        }
+                        Ok(message) => {
+                            self.ai_result = Some(Ok(message));
+                            self.ai_confirm_apply = true;
+                        }
+                        Err(error) => {
+                            self.ai_result = Some(Err(error));
+                            self.ai_confirm_apply = false;
+                        }
+                    }
+                }
+            }
             Msg::Loaded(result) => {
                 self.loading = false;
                 match result {
