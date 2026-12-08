@@ -51,6 +51,36 @@ fn physical_or_logical_key(input: &egui::InputState, key: Key) -> bool {
     })
 }
 
+/// A selected commit is the branch base; the changes row and an empty selection use HEAD.
+fn shortcut_branch_base<'a>(
+    commits: &'a [Commit],
+    selected: Option<usize>,
+    head: &'a str,
+) -> Option<(&'a str, &'a str)> {
+    let hash = selected
+        .and_then(|row| commits.get(row))
+        .map(|commit| commit.hash.as_str());
+    let hash = match hash {
+        Some(hash) if hash != WIP_HASH => hash,
+        _ => head,
+    };
+    if hash.is_empty() {
+        return None;
+    }
+    Some((
+        hash,
+        if Some(hash)
+            == selected
+                .and_then(|row| commits.get(row))
+                .map(|c| c.hash.as_str())
+        {
+            short(hash)
+        } else {
+            "HEAD"
+        },
+    ))
+}
+
 /// Pick a visible file without wrapping at the ends of the list.
 fn file_navigation_index(current: Option<usize>, len: usize, up: bool, down: bool) -> usize {
     debug_assert!(len > 0);
@@ -529,15 +559,13 @@ pub struct RepoTab {
     author_colors_open: bool,
     branch_style_path: Option<PathBuf>,
     branch_style_error: Option<String>,
-    branch_style_open: bool,
+    repo_settings_open: bool,
     branch_style_local: Vec<crate::branch_styles::Rule>,
     branch_style_rules: Vec<crate::branch_styles::Rule>,
     branch_style_assignments: HashMap<String, usize>,
     branch_style_dirty: bool,
     task_template: Option<String>,
-    task_link_open: bool,
     task_link_error: Option<String>,
-    repo_git_open: bool,
     repo_git_draft: crate::settings::RepoGitSettings,
     repo_git_error: Option<String>,
     patch_open: bool,
@@ -723,14 +751,12 @@ impl RepoTab {
             branch_style_path,
             branch_style_local,
             branch_style_error,
-            branch_style_open: false,
+            repo_settings_open: false,
             branch_style_rules: Vec::new(),
             branch_style_assignments: HashMap::new(),
             branch_style_dirty: true,
             task_template,
-            task_link_open: false,
             task_link_error,
-            repo_git_open: false,
             repo_git_draft,
             repo_git_error: None,
             patch_open: false,
@@ -2776,7 +2802,7 @@ impl RepoTab {
                     self.status = Some((format!("Could not open path: {e}"), true));
                 }
             }
-            Action::FindInFiles => self.editor.open = true,
+            Action::FindInFiles => self.open_file_search(ctx),
             Action::EditFile(path, line) => self.open_text_editor(path, line, ctx),
             Action::OpenInEditor(rel) => {
                 let editor = Settings::get(ctx).editor;
@@ -2896,12 +2922,22 @@ impl RepoTab {
             },
             Action::PickLines { pick, lines } => {
                 let Some(DiffView {
-                    key: DiffKey::Work(file),
+                    key,
                     data: Some(Ok(data)),
                     ..
                 }) = &self.diff
                 else {
                     return;
+                };
+                let comparison = matches!(pick, diff::Pick::RestoreLeft | diff::Pick::RestoreRight);
+                let path = match (key, comparison) {
+                    (DiffKey::Work(file), false) => &file.path,
+                    (DiffKey::Range { path, to, .. }, true)
+                        if pick != diff::Pick::RestoreRight || to.is_some() =>
+                    {
+                        path
+                    }
+                    _ => return,
                 };
                 let Some(patch) = diff::partial_patch(&data.header, &data.lines, &lines, pick)
                 else {
@@ -2919,11 +2955,28 @@ impl RepoTab {
                     "{} {n} line{} of {}",
                     pick.verb(),
                     if n == 1 { "" } else { "s" },
-                    file.path
+                    path
                 );
                 let mut args = pick.args().to_vec();
                 args.push(&patch);
-                if pick == diff::Pick::Discard {
+                if comparison {
+                    let opposite: Vec<&str> = if pick == diff::Pick::RestoreLeft {
+                        vec!["apply", &patch]
+                    } else {
+                        vec!["apply", "--reverse", &patch]
+                    };
+                    let undo = Undo::Custom {
+                        undo: ops(&[&opposite]),
+                        redo: ops(&[&args]),
+                    };
+                    self.dialog = Some(Dialog::confirm(
+                        "Apply comparison changes",
+                        crate::i18n::message("Apply the selected changes from the {side} to “{path}” in the working tree? Git will reject the patch if its context does not match.", &[("path", path), ("side", crate::i18n::tr(if pick == diff::Pick::RestoreLeft { "left side" } else { "right side" }))]),
+                        "Apply changes",
+                        ops(&[&args]),
+                        None,
+                    ).undo(undo).refresh(Refresh::Status));
+                } else if pick == diff::Pick::Discard {
                     // Applying the same patch forward brings the lines back.
                     let undo = Undo::Custom {
                         undo: ops(&[&["apply", &patch]]),
@@ -3024,6 +3077,7 @@ impl RepoTab {
     pub(crate) fn prepare_pane_keys(&self, ctx: &egui::Context) {
         if self.keys_blocked
             || self.editor.open
+            || self.repo_settings_open
             || self.dialog.is_some()
             || ctx.egui_wants_keyboard_input()
             || egui::Popup::is_any_open(ctx)
@@ -3084,23 +3138,42 @@ impl RepoTab {
         if !detached
             && !self.keys_blocked
             && self.dialog.is_none()
+            && !egui::Popup::is_any_open(&ctx)
             && ctx.input_mut(|input| {
                 input.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, Key::F)
             })
         {
-            self.editor.open = true;
+            self.open_file_search(&ctx);
         }
-        if self.editor.open && !detached {
-            self.editor_ui(ui);
-            return;
+        if !detached
+            && self.repo_settings_open
+            && !self.keys_blocked
+            && self.dialog.is_none()
+            && !egui::Popup::is_any_open(&ctx)
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Escape))
+        {
+            self.repo_settings_open = false;
         }
         let t = Tokens::get(&ctx);
         let mut acts: Vec<Action> = std::mem::take(&mut self.queued);
 
         let free_keys = self.dialog.is_none()
             && !self.keys_blocked
+            && !self.editor.open
+            && !self.repo_settings_open
             && !ctx.egui_wants_keyboard_input()
             && !egui::Popup::is_any_open(&ctx);
+        if free_keys
+            && !detached
+            && self.busy_op.is_none()
+            && ctx.input_mut(|input| {
+                input.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, Key::N)
+            })
+            && let Some((hash, label)) =
+                shortcut_branch_base(&self.commits, self.selected, &self.refs.head)
+        {
+            acts.push(Action::Dialog(Dialog::create_branch(hash, label)));
+        }
         if free_keys {
             let (esc, undo, redo, find) = ctx.input(|i| {
                 (
@@ -3108,7 +3181,10 @@ impl RepoTab {
                     i.modifiers.command && !i.modifiers.shift && i.key_pressed(Key::Z),
                     i.modifiers.command
                         && (i.key_pressed(Key::Y) || (i.modifiers.shift && i.key_pressed(Key::Z))),
-                    i.modifiers.command && i.key_pressed(Key::F),
+                    i.modifiers.command
+                        && !i.modifiers.shift
+                        && !i.modifiers.alt
+                        && i.key_pressed(Key::F),
                 )
             });
             if esc {
@@ -3136,7 +3212,17 @@ impl RepoTab {
                 self.search.open = true;
                 self.search.focus = true;
             }
-        } else if self.search.open && ctx.input(|i| i.modifiers.command && i.key_pressed(Key::F)) {
+        } else if !self.editor.open
+            && !self.repo_settings_open
+            && self.search.open
+            && !egui::Popup::is_any_open(&ctx)
+            && ctx.input(|i| {
+                i.modifiers.command
+                    && !i.modifiers.shift
+                    && !i.modifiers.alt
+                    && i.key_pressed(Key::F)
+            })
+        {
             self.search.focus = true;
         }
 
@@ -3304,7 +3390,11 @@ impl RepoTab {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(t.dock))
             .show(ui, |ui| {
-                if self.conflict.is_some() {
+                if !detached && self.editor.open {
+                    self.editor_ui(ui);
+                } else if !detached && self.repo_settings_open {
+                    self.repository_settings_panel(ui);
+                } else if self.conflict.is_some() {
                     self.conflict_view(ui, &mut acts);
                 } else if self.rebase.is_some() {
                     self.rebase_view(ui, &mut acts);
@@ -3320,9 +3410,6 @@ impl RepoTab {
         self.work_scroll_to = None;
         self.detail_scroll_to = None;
         if !detached {
-            self.branch_styles_window(&ctx);
-            self.task_link_window(&ctx);
-            self.repo_git_window(&ctx);
             self.patch_window(&ctx, &mut acts);
             self.dialogs(&ctx, &mut acts);
         }
@@ -3604,19 +3691,16 @@ impl RepoTab {
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(crate::i18n::tr("Git / SSH")).clicked() {
-                    self.repo_git_open = !self.repo_git_open;
+                let settings = icons::tool_button(ui, "settings", "", true)
+                    .on_hover_text(crate::i18n::tr("Repository settings"));
+                if self.repo_settings_open {
+                    widgets::active_underline(ui, settings.rect, t.accent);
                 }
-                if ui.button(crate::i18n::tr("Task links")).clicked() {
-                    self.task_link_open = !self.task_link_open;
-                }
-                let styles = icons::tool_button(ui, "palette", "", true)
-                    .on_hover_text(crate::i18n::tr("Repository branch styles"));
-                if self.branch_style_open {
-                    widgets::active_underline(ui, styles.rect, t.accent);
-                }
-                if styles.clicked() {
-                    self.branch_style_open = !self.branch_style_open;
+                if settings.clicked() {
+                    if !self.editor.open || !self.guard_editor_close() {
+                        self.editor.open = false;
+                        self.repo_settings_open = !self.repo_settings_open;
+                    }
                 }
                 if let Some((msg, is_err)) = &self.status {
                     let color = if *is_err { t.danger } else { t.text_dim };
@@ -4070,6 +4154,34 @@ impl RepaintTargets {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn branch_shortcut_uses_the_selected_commit_or_head_for_changes() {
+        use super::{Commit, WIP_HASH, shortcut_branch_base};
+        let commits = vec![
+            Commit {
+                hash: WIP_HASH.into(),
+                ..Default::default()
+            },
+            Commit {
+                hash: "0123456789abcdef".into(),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            shortcut_branch_base(&commits, Some(1), "head"),
+            Some(("0123456789abcdef", "01234567"))
+        );
+        assert_eq!(
+            shortcut_branch_base(&commits, Some(0), "head"),
+            Some(("head", "HEAD"))
+        );
+        assert_eq!(
+            shortcut_branch_base(&commits, None, "head"),
+            Some(("head", "HEAD"))
+        );
+        assert_eq!(shortcut_branch_base(&commits, None, ""), None);
+    }
+
     #[test]
     fn file_navigation_moves_and_stops_at_visible_list_edges() {
         use super::file_navigation_index;

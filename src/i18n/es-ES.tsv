@@ -305,11 +305,11 @@ Right-click a commit of the checked-out branch to edit its message, move it up o
 Stashes show in the graph as dashed boxes above the commit they were made on; click one to see it, right-click it to apply, pop or drop it.	Los stashes aparecen en el gráfico como recuadros discontinuos sobre su commit; haz clic para verlos o clic derecho para aplicar, hacer pop o eliminarlos.
 Ctrl+click a second commit to list the files that differ between the two (the changes row is the working tree).	Haz Ctrl+clic en un segundo commit para listar los archivos que difieren entre ambos (la fila de cambios representa el árbol de trabajo).
 On a branch's menu, “Changes x adds to main” shows what it changed since they diverged, like a pull request; “Compare main with x” shows every difference.	En el menú de una rama puedes ver sus cambios desde que divergió, como en una Pull Request, o comparar todas las diferencias.
-Stage, unstage or discard whole files from the right pane; double-click a file to stage or unstage it.	Prepara, saca de preparación o descarta archivos completos desde el panel derecho; haz doble clic en un archivo para prepararlo o sacarlo de preparación.
+Stage, unstage or discard whole files from the right pane. Select several files to stage or unstage them together, or confirm Discard all to discard unstaged changes and untracked files. Double-click a file to stage or unstage it.	Prepara, saca de preparación o descarta archivos desde el panel derecho. Selecciona varios para prepararlos o sacarlos de preparación juntos, o confirma Descartar todos para descartar los cambios sin preparar y los archivos sin seguimiento. Haz doble clic en un archivo para prepararlo o sacarlo de preparación.
 In a file's diff, stage, unstage or discard one hunk, or click the lines you want and act on only those.	En el diff de un archivo puedes preparar, sacar de preparación o descartar un bloque, o seleccionar las líneas sobre las que actuar.
 A diff shows only the changes or the whole file, unified or side by side, and remembers both. Drag over its lines to select text and Ctrl+C to copy it; the strip by the scrollbar marks where the changes are, and the arrows (Alt+Up / Alt+Down) jump between them.	El diff muestra los cambios o el archivo completo, unificado o en paralelo, y recuerda ambas opciones. Arrastra para seleccionar texto y usa Ctrl+C para copiarlo; la barra de desplazamiento marca los cambios y las flechas (Alt+Arriba / Alt+Abajo) permiten saltar entre ellos.
 Use the open-in-new-window button in a diff to see the file history on the left and the commit's files on the right. Click a commit to see its changes to the file. Close the window or use the same button to return it to the main window.	Usa el botón para abrir el diff en una ventana nueva y ver el historial del archivo a la izquierda y los archivos del commit a la derecha. Haz clic en un commit para ver sus cambios en el archivo. Cierra la ventana o usa el mismo botón para devolverlo a la ventana principal.
-A commit's files as a list of paths or a tree of folders: the switch above them.	El selector sobre los archivos de un commit permite verlos como lista de rutas o árbol de carpetas.
+View changed files as a list of paths or a tree of folders using the switch above them.	Usa el selector sobre los archivos modificados para verlos como lista de rutas o árbol de carpetas.
 Double-click a line of a diff (or right-click it) to open the file in your editor at that line; the <> button opens it at the first change. The editor is set in Settings.	Haz doble clic o clic derecho en una línea del diff para abrir el archivo en el editor en esa línea; el botón <> lo abre en el primer cambio. El editor se elige en Configuración.
 Write the summary and description and commit; amend the last commit; pick the identity you commit as.	Escribe el resumen y la descripción para hacer commit; modifica el último commit o elige la identidad que lo firma.
 Double-click a commit's message in the right pane to edit it (any commit of the checked-out branch with no merges after it).	Haz doble clic en el mensaje de un commit del panel derecho para editarlo (si pertenece a la rama extraída y no tiene merges posteriores).
@@ -596,10 +596,10 @@ WSL distribution for Git	Distribución WSL para Git
 Empty = local Git	Vacío = Git local
 Restart Ramal to apply Git changes.	Reinicia Ramal para aplicar los cambios de Git.
 Git, SSH and tasks	Git, SSH y tareas
-WSL folders use their distribution's Git automatically; other folders use local Git. Use Git / SSH in a repository to override its environment, executable or SSH config, then restart ramal.	Las carpetas de WSL usan automáticamente el Git de su distribución; las demás usan Git local. Usa Git / SSH en un repositorio para cambiar su entorno, ejecutable o configuración SSH y reinicia ramal.
+WSL folders use their distribution's Git automatically; other folders use local Git. Use Git / SSH in the repository settings to override its environment, executable or SSH config, then restart ramal.	Las carpetas de WSL usan automáticamente el Git de su distribución; las demás usan Git local. Usa Git / SSH en la configuración del repositorio para cambiar su entorno, ejecutable o configuración SSH y reinicia ramal.
 In Settings, manage public SSH keys and edit SSH config for the local system or a WSL distribution. Key generation asks for a passphrase in the terminal.	En Ajustes, gestiona las claves públicas y edita la configuración SSH del sistema local o de una distribución WSL. La generación de claves solicita una frase de protección en el terminal.
 WSL Git uses its distribution's SSH configuration. Protected keys must be unlocked in an SSH agent available to WSL processes.	Git de WSL usa la configuración SSH de su distribución. Las claves protegidas deben desbloquearse en un agente SSH disponible para los procesos de WSL.
-Add task URL templates in Settings, select one in the repository's Task links, then right-click a branch to open its task in the configured browser or another browser.	Añade plantillas de URL de tareas en Ajustes, elige una en Enlaces a tareas del repositorio y haz clic derecho en una rama para abrir su tarea en el navegador configurado u otro navegador.
+Add task URL templates in Settings, select one in Task links in the repository settings, then right-click a branch to open its task in the configured browser or another browser.	Añade plantillas de URL de tareas en Ajustes, elige una en Enlaces a tareas de la configuración del repositorio y haz clic derecho en una rama para abrir su tarea en el navegador configurado u otro navegador.
 Local Git is unavailable; WSL repositories may still be opened.	Git local no está disponible; todavía puedes abrir repositorios de WSL.
 Used for local repositories by default; WSL folders use their distribution's Git.	Se usa para los repositorios locales; las carpetas de WSL usan el Git de su distribución.
 Repository Git and SSH	Git y SSH del repositorio
@@ -652,9 +652,43 @@ Discard unsaved file changes?	¿Descartar los cambios sin guardar del archivo?
 Save or discard file changes before closing.	Guarda o descarta los cambios del archivo antes de cerrar.
 Working…	En curso…
 Choose Edit in Ramal from a working-tree file's menu to edit UTF-8 text. Use Find next, Replace next or Replace all in file, then save with Ctrl+S (Cmd+S on macOS).	Elige Editar en Ramal en el menú de un archivo del árbol de trabajo para editar texto UTF-8. Usa Buscar siguiente, Reemplazar siguiente o Reemplazar todo en el archivo y guarda con Ctrl+S (Cmd+S en macOS).
-Find in files (Ctrl+Shift+F) searches tracked and non-ignored untracked files for literal text. Filter by part of a path or leave the text blank to find files by path. Open a result to edit, or confirm Replace in files to write the replacements to disk.	Buscar en archivos (Ctrl+Mayús+F) busca texto literal en archivos rastreados y en archivos nuevos no ignorados. Filtra por parte de la ruta o deja vacío el texto para buscar por ruta. Abre un resultado para editarlo o confirma Reemplazar en archivos para escribir los cambios en disco.
+Find in files (Ctrl+Shift+F) opens in the central pane and searches tracked and non-ignored untracked files for literal text. Ctrl+F, Ctrl+H and Ctrl+L focus the search, replacement and path filter; Ctrl+Enter searches and Esc closes it (use Cmd on macOS). Open a result to edit, or confirm Replace in files to write the replacements to disk.	Buscar en archivos (Ctrl+Mayús+F) se abre en el panel central y busca texto literal en archivos rastreados y en archivos nuevos no ignorados. Ctrl+F, Ctrl+H y Ctrl+L enfocan la búsqueda, el reemplazo y el filtro de rutas; Ctrl+Intro busca y Esc cierra (usa Cmd en macOS). Abre un resultado para editarlo o confirma Reemplazar en archivos para escribir los cambios en disco.
 Unsaved file changes	Cambios del archivo sin guardar
 The editor uses the selected code theme. Ctrl+F focuses search, Ctrl+H focuses replacement, F3 finds the next match and Shift+F3 the previous one (use Cmd on macOS).	El editor usa el tema de código seleccionado. Ctrl+F activa la búsqueda, Ctrl+H el reemplazo, F3 busca la siguiente coincidencia y Mayús+F3 la anterior (usa Cmd en macOS).
 In the branch timeline, an extra ring marks commits with Git tags. Hover to see the tags and use the context menu to check one out. Branch names stay visible while scrolling along their lanes.	En la vista de ramas, un círculo adicional señala los commits con etiquetas Git. Pasa el puntero para verlas y usa el menú contextual para hacer checkout. Los nombres de las ramas siguen visibles al desplazarse por sus carriles.
 Local commit ahead of remote	Commit local por delante de la rama remota
 In the branch timeline, a continuous background marks the local stretch after its remote when the remote tip is on the loaded first-parent history. Remote branches with the same name and tip share that lane. Without an upstream, a single matching remote branch can be grouped visually.	En la vista de ramas, un fondo continuo señala el tramo local posterior a su rama remota cuando la punta remota está en el historial cargado de primer padre. Las ramas remotas del mismo nombre que apuntan a esa misma punta comparten el carril. Sin seguimiento configurado, se puede agrupar visualmente una única rama remota del mismo nombre.
+Repository settings	Configuración del repositorio
+Stage selected	Preparar seleccionados
+Unstage selected	Sacar seleccionados de preparación
+Discard all…	Descartar todos…
+Discard all changes	Descartar todos los cambios
+Discard all	Descartar todos
+Discard all unstaged changes and delete untracked files? This cannot be undone.	¿Descartar todos los cambios sin preparar y eliminar los archivos sin seguimiento? Esta acción no se puede deshacer.
+Select file	Seleccionar archivo
+Edit working file in Ramal	Editar el archivo de trabajo en Ramal
+Click a file to view its changes in this commit.	Haz clic en un archivo para ver sus cambios en este commit.
+Restore file from comparison…	Restaurar archivo desde la comparación…
+Restore file from left	Restaurar archivo desde la izquierda
+Restore file from right	Restaurar archivo desde la derecha
+Restore file	Restaurar archivo
+Restore “{path}” from the selected revision? Existing changes may be lost, and the file may be deleted if absent from that revision.	¿Restaurar «{path}» desde la revisión seleccionada? Se pueden perder los cambios existentes y el archivo puede eliminarse si no existe en esa revisión.
+Apply selected lines from the right to the working tree	Aplicar al árbol de trabajo las líneas seleccionadas de la derecha
+Apply selected lines from the left to the working tree	Aplicar al árbol de trabajo las líneas seleccionadas de la izquierda
+Restore left	Restaurar izquierda
+Restore right	Restaurar derecha
+Apply this hunk from the left to the working tree	Aplicar este bloque de la izquierda al árbol de trabajo
+Apply this hunk from the right to the working tree	Aplicar este bloque de la derecha al árbol de trabajo
+Apply comparison changes	Aplicar cambios de la comparación
+Apply the selected changes from the {side} to “{path}” in the working tree? Git will reject the patch if its context does not match.	¿Aplicar los cambios seleccionados del {side} a «{path}» en el árbol de trabajo? Git rechazará el parche si el contexto no coincide.
+Apply changes	Aplicar cambios
+left side	lado izquierdo
+right side	lado derecho
+In a comparison, restore a file or apply selected lines or a hunk from either side to the working tree. Git rejects patches whose context does not match; the index stays unchanged.	En una comparación, restaura un archivo o aplica líneas seleccionadas o un bloque de cualquiera de los lados al árbol de trabajo. Git rechaza los parches cuyo contexto no coincida; el índice permanece intacto.
+In All files, click a file to see its changes in the selected commit. Use its context menu to edit the current working-tree version; saving leaves the change unstaged.	En Todos los archivos, haz clic en un archivo para ver sus cambios en el commit seleccionado. Usa el menú contextual para editar la versión actual del árbol de trabajo; al guardar, el cambio queda sin preparar.
+Create a branch at the selected commit, or HEAD	Crear una rama en el commit seleccionado o en HEAD
+Context menu shortcuts act on the item whose menu is open.	Los atajos de los menús contextuales actúan sobre el elemento cuyo menú está abierto.
+Focus search (Ctrl+F / Cmd+F)	Ir a la búsqueda (Ctrl+F / Cmd+F)
+Focus replacement (Ctrl+H / Cmd+H)	Ir al reemplazo (Ctrl+H / Cmd+H)
+Focus file filter (Ctrl+L / Cmd+L)	Ir al filtro de archivos (Ctrl+L / Cmd+L)
+Search files (Ctrl+Enter / Cmd+Enter)	Buscar archivos (Ctrl+Intro / Cmd+Intro)

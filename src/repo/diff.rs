@@ -75,12 +75,15 @@ pub enum Pick {
     Unstage,
     /// Unstaged lines out of the working tree.
     Discard,
+    /// Apply a comparison's left or right side to the working tree.
+    RestoreLeft,
+    RestoreRight,
 }
 
 impl Pick {
     /// The patch is applied with `--reverse`.
     fn reverse(self) -> bool {
-        self != Pick::Stage
+        matches!(self, Pick::Unstage | Pick::Discard | Pick::RestoreLeft)
     }
 
     /// `git apply` arguments before the patch file.
@@ -89,6 +92,8 @@ impl Pick {
             Pick::Stage => &["apply", "--cached"],
             Pick::Unstage => &["apply", "--cached", "--reverse"],
             Pick::Discard => &["apply", "--reverse"],
+            Pick::RestoreLeft => &["apply", "--reverse"],
+            Pick::RestoreRight => &["apply"],
         }
     }
 
@@ -97,6 +102,8 @@ impl Pick {
             Pick::Stage => "Stage",
             Pick::Unstage => "Unstage",
             Pick::Discard => "Discard",
+            Pick::RestoreLeft => "Restore left",
+            Pick::RestoreRight => "Restore right",
         }
     }
 }
@@ -123,7 +130,8 @@ pub fn load(repo: &Path, key: &DiffKey, opts: DiffOptions) -> Result<DiffData, S
     let header = patch_header(&text);
     // A patch made from a `-w` diff wouldn't apply; new, deleted, renamed and binary files, and
     // truncated diffs, only go whole.
-    let partial = matches!(key, DiffKey::Work(f) if matches!(f.area, Area::Staged | Area::Unstaged))
+    let partial = (matches!(key, DiffKey::Work(f) if matches!(f.area, Area::Staged | Area::Unstaged))
+        || matches!(key, DiffKey::Range { .. }))
         && !opts.ignore_ws
         && !header.is_empty()
         && ![
@@ -155,6 +163,17 @@ pub fn load(repo: &Path, key: &DiffKey, opts: DiffOptions) -> Result<DiffData, S
         header,
         partial,
     })
+}
+
+fn restore_file_dialog(path: &str, rev: &str) -> super::Dialog {
+    let source = format!("--source={rev}");
+    super::Dialog::confirm(
+        "Restore file",
+        crate::i18n::message("Restore “{path}” from the selected revision? Existing changes may be lost, and the file may be deleted if absent from that revision.", &[("path", path)]),
+        "Restore file",
+        ops(&[&["--literal-pathspecs", "restore", &source, "--worktree", "--", path]]),
+        None,
+    ).refresh(Refresh::Status)
 }
 
 /// Colour both sides after the diff is already visible.
@@ -722,6 +741,55 @@ impl RepoTab {
                     if icons::small_button(ui, "external-link", window_tip).clicked() {
                         acts.push(Action::ToggleDiffWindow);
                     }
+                    if let DiffKey::Range { from, to, .. } = &view.key {
+                        let button =
+                            icons::small_button(ui, "undo-2", "Restore file from comparison…");
+                        egui::Popup::menu(&button)
+                            .style(crate::theme::menu_style)
+                            .show(|ui| {
+                                for (label, rev) in [
+                                    ("Restore file from left", Some(from.as_str())),
+                                    ("Restore file from right", to.as_deref()),
+                                ] {
+                                    if ui
+                                        .add_enabled(
+                                            idle && rev.is_some(),
+                                            egui::Button::new(crate::i18n::tr(label)),
+                                        )
+                                        .clicked()
+                                        && let Some(rev) = rev
+                                    {
+                                        acts.push(Action::Dialog(restore_file_dialog(&path, rev)));
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        if partial && chosen > 0 {
+                            for (pick, icon, tip, enabled) in [
+                                (
+                                    Pick::RestoreRight,
+                                    "chevron-right",
+                                    "Apply selected lines from the right to the working tree",
+                                    to.is_some(),
+                                ),
+                                (
+                                    Pick::RestoreLeft,
+                                    "chevron-left",
+                                    "Apply selected lines from the left to the working tree",
+                                    true,
+                                ),
+                            ] {
+                                ui.add_enabled_ui(enabled, |ui| {
+                                    if icons::small_button(ui, icon, tip).clicked() {
+                                        acts.push(Action::PickLines {
+                                            pick,
+                                            lines: view.chosen.clone(),
+                                        });
+                                    }
+                                });
+                            }
+                        }
+                    }
                     if let DiffKey::Work(file) = &view.key {
                         let (label, args): (&str, Vec<&str>) = match file.area {
                             Area::Staged => {
@@ -914,6 +982,10 @@ impl RepoTab {
         let hunk_picks: &[Pick] = match &view.key {
             DiffKey::Work(f) if partial && f.area == Area::Staged => &[Pick::Unstage],
             DiffKey::Work(_) if partial => &[Pick::Stage, Pick::Discard],
+            DiffKey::Range { to: Some(_), .. } if partial => {
+                &[Pick::RestoreLeft, Pick::RestoreRight]
+            }
+            DiffKey::Range { to: None, .. } if partial => &[Pick::RestoreLeft],
             _ => &[],
         };
         let shift = ui.input(|i| i.modifiers.shift);
@@ -1254,7 +1326,10 @@ impl super::DiffView {
 /// A small text button in a hunk header, its right edge at `right`; returns it and its left edge.
 fn hunk_button(ui: &mut Ui, right: f32, y: f32, pick: Pick, hunk: usize) -> (egui::Response, f32) {
     let t = Tokens::get(ui.ctx());
-    let label = format!("{} hunk", pick.verb());
+    let label = match pick {
+        Pick::RestoreLeft | Pick::RestoreRight => crate::i18n::tr(pick.verb()).to_owned(),
+        _ => format!("{} hunk", pick.verb()),
+    };
     let color = if pick == Pick::Discard {
         t.text_dim
     } else {
@@ -1293,8 +1368,10 @@ fn hunk_button(ui: &mut Ui, right: f32, y: f32, pick: Pick, hunk: usize) -> (egu
             "Unstage this hunk. Click lines to unstage only some of them (Shift+click for a range)."
         }
         Pick::Discard => "Throw away this hunk's changes (Ctrl+Z brings them back).",
+        Pick::RestoreLeft => "Apply this hunk from the left to the working tree",
+        Pick::RestoreRight => "Apply this hunk from the right to the working tree",
     };
-    (resp.on_hover_text(tip), r.left())
+    (resp.on_hover_text(crate::i18n::tr(tip)), r.left())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1884,6 +1961,75 @@ mod tests {
     #[test]
     fn partial_patches_of_the_whole_file_apply_with_git() {
         partial_patches_apply(true);
+    }
+
+    #[test]
+    fn comparison_restores_selected_changes_and_rejects_mismatched_context()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir =
+            std::env::temp_dir().join(format!("ramal-compare-restore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let git = |args: &[&str]| git::run(Some(&dir), args);
+        git(&["init", "-q"])?;
+        git(&["config", "user.name", "Test"])?;
+        git(&["config", "user.email", "test@example.org"])?;
+        git(&["config", "core.autocrlf", "false"])?;
+        let path = dir.join("a[1].txt");
+        let left = "first\nold\nlast\n";
+        let right = "first\nnew\nlast\n";
+        std::fs::write(&path, left)?;
+        git(&["add", "."])?;
+        git(&["commit", "-qm", "left"])?;
+        let from = git(&["rev-parse", "HEAD"])?.trim().to_owned();
+        std::fs::write(&path, right)?;
+        git(&["commit", "-qam", "right"])?;
+        let to = git(&["rev-parse", "HEAD"])?.trim().to_owned();
+        let data = load(
+            &dir,
+            &DiffKey::Range {
+                from: from.clone(),
+                to: Some(to),
+                path: "a[1].txt".into(),
+            },
+            DiffOptions::default(),
+        )?;
+        assert!(data.partial);
+        let lines = data
+            .lines
+            .iter()
+            .enumerate()
+            .filter_map(|(i, line)| matches!(line.kind, Kind::Add | Kind::Del).then_some(i))
+            .collect();
+        for (pick, expected) in [(Pick::RestoreLeft, left), (Pick::RestoreRight, right)] {
+            let patch =
+                partial_patch(&data.header, &data.lines, &lines, pick).ok_or("missing patch")?;
+            let patch_path = git::save_patch(&patch)?;
+            let patch_name = patch_path.to_string_lossy();
+            let mut args = pick.args().to_vec();
+            args.push(&patch_name);
+            git(&args)?;
+            assert_eq!(std::fs::read_to_string(&path)?, expected);
+            std::fs::remove_file(patch_path)?;
+        }
+        std::fs::write(&path, "unrelated contents\n")?;
+        let patch = partial_patch(&data.header, &data.lines, &lines, Pick::RestoreLeft)
+            .ok_or("missing patch")?;
+        let patch_path = git::save_patch(&patch)?;
+        assert!(git(&["apply", "--reverse", &patch_path.to_string_lossy()]).is_err());
+        assert_eq!(std::fs::read_to_string(&path)?, "unrelated contents\n");
+        std::fs::remove_file(patch_path)?;
+        let super::super::Dialog::Confirm { ops, .. } = restore_file_dialog("a[1].txt", &from)
+        else {
+            return Err("unexpected dialog".into());
+        };
+        for step in ops {
+            git(&step.iter().map(String::as_str).collect::<Vec<_>>())?;
+        }
+        assert_eq!(std::fs::read_to_string(&path)?, left);
+        assert_eq!(git(&["show", ":a[1].txt"])?, right);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
     }
 
     /// Stages, unstages and discards a few lines in a real repository.

@@ -1219,12 +1219,24 @@ impl eframe::App for App {
             || ctx.egui_wants_keyboard_input();
         let (new_tab, reopen, close, refresh, focused, palette, manual) = ctx.input(|i| {
             (
-                i.modifiers.command && !i.modifiers.shift && i.key_pressed(Key::T),
-                i.modifiers.command && i.modifiers.shift && i.key_pressed(Key::T),
-                i.modifiers.command && i.key_pressed(Key::W),
+                i.modifiers.command
+                    && !i.modifiers.shift
+                    && !i.modifiers.alt
+                    && i.key_pressed(Key::T),
+                i.modifiers.command
+                    && i.modifiers.shift
+                    && !i.modifiers.alt
+                    && i.key_pressed(Key::T),
+                i.modifiers.command
+                    && !i.modifiers.shift
+                    && !i.modifiers.alt
+                    && i.key_pressed(Key::W),
                 i.key_pressed(Key::F5),
                 i.focused,
-                i.modifiers.command && i.key_pressed(Key::P),
+                i.modifiers.command
+                    && !i.modifiers.shift
+                    && !i.modifiers.alt
+                    && i.key_pressed(Key::P),
                 i.key_pressed(Key::F1),
             )
         });

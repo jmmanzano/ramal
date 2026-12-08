@@ -212,7 +212,44 @@ pub fn file_row_in(
     selected: bool,
     extra: RowExtra<'_>,
 ) -> FileRowResponse {
-    let shift = indent.unwrap_or(0.0);
+    file_row_impl(ui, code, path, old_path, indent, selected, extra, 0.0)
+}
+
+/// A working-tree row with less space before its status and file name.
+#[allow(clippy::too_many_arguments)]
+pub fn compact_file_row(
+    ui: &mut Ui,
+    code: char,
+    path: &str,
+    old_path: Option<&str>,
+    tree: bool,
+    selected: bool,
+    extra: RowExtra<'_>,
+) -> FileRowResponse {
+    file_row_impl(
+        ui,
+        code,
+        path,
+        old_path,
+        tree.then_some(0.0),
+        selected,
+        extra,
+        -10.0,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn file_row_impl(
+    ui: &mut Ui,
+    code: char,
+    path: &str,
+    old_path: Option<&str>,
+    indent: Option<f32>,
+    selected: bool,
+    extra: RowExtra<'_>,
+    leading: f32,
+) -> FileRowResponse {
+    let shift = indent.unwrap_or(0.0) + leading;
     let t = Tokens::get(ui.ctx());
     let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
     let hovered = ui.rect_contains_pointer(rect);
