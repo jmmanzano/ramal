@@ -101,7 +101,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [linux, appimage, windows]
+    needs: [linux, windows]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
