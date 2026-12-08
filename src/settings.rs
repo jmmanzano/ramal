@@ -95,6 +95,7 @@ pub struct Settings {
     /// Git executable on the local system; empty uses PATH.
     pub git_program: String,
     pub repository_git: Vec<RepoGitSettings>,
+    pub commit_ai: crate::commit_ai::Config,
     /// The theme code is coloured with in diffs and blame.
     pub theme: CodeTheme,
     /// VS Code colour themes imported into the settings.
@@ -134,6 +135,7 @@ impl Default for Settings {
             wsl_integration: false,
             git_program: String::new(),
             repository_git: Vec::new(),
+            commit_ai: crate::commit_ai::Config::default(),
             theme: CodeTheme::default(),
             imported_themes: Vec::new(),
             profiles: Vec::new(),
@@ -313,6 +315,139 @@ impl Settings {
                 ui.end_row();
             });
 
+        section(ui, "AI COMMIT MESSAGES");
+        ui.checkbox(
+            &mut self.commit_ai.enabled,
+            crate::i18n::tr("Enable AI commit messages"),
+        );
+        ui.label(crate::i18n::tr(
+            "The staged diff is sent to the configured provider.",
+        ));
+        if self.commit_ai.enabled {
+            use crate::commit_ai::{Format, Language, Provider};
+            egui::Grid::new("settings-commit-ai")
+                .num_columns(2)
+                .spacing([16.0, 8.0])
+                .show(ui, |ui| {
+                    ui.label(crate::i18n::tr("Provider"));
+                    egui::ComboBox::from_id_salt("ai-provider")
+                        .selected_text(format!("{:?}", self.commit_ai.provider))
+                        .show_ui(ui, |ui| {
+                            for (value, label) in [
+                                (Provider::Ollama, "Ollama"),
+                                (Provider::Codex, "Codex CLI"),
+                                (Provider::Copilot, "GitHub Copilot CLI"),
+                                (Provider::Claude, "Claude Code CLI"),
+                            ] {
+                                ui.selectable_value(&mut self.commit_ai.provider, value, label);
+                            }
+                        });
+                    ui.end_row();
+                    if self.commit_ai.provider != Provider::Ollama {
+                        let executable = match self.commit_ai.provider {
+                            Provider::Codex => "codex",
+                            Provider::Copilot => "copilot",
+                            Provider::Claude => "claude",
+                            Provider::Ollama => "ollama",
+                        };
+                        ui.label(crate::i18n::tr("Installation"));
+                        ui.label(crate::i18n::tr(
+                            if crate::commit_ai::installed(executable) {
+                                "Installed"
+                            } else {
+                                "Not installed"
+                            },
+                        ));
+                        ui.end_row();
+                        ui.label(crate::i18n::tr("Authentication"));
+                        ui.label(crate::i18n::tr("Unknown"));
+                        ui.end_row();
+                        if self.commit_ai.provider == Provider::Claude {
+                            ui.label("");
+                            ui.label(crate::i18n::tr(
+                                "Claude Code is not supported as a commit message provider.",
+                            ));
+                            ui.end_row();
+                        }
+                        ui.label(crate::i18n::tr("Model"));
+                        if self.commit_ai.provider == Provider::Codex {
+                            self.codex_models(ui);
+                        } else {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.commit_ai.cli_model)
+                                    .desired_width(200.0),
+                            );
+                        }
+                        ui.end_row();
+                    }
+                    ui.label(crate::i18n::tr("Message language"));
+                    egui::ComboBox::from_id_salt("ai-language")
+                        .selected_text(crate::i18n::tr(match self.commit_ai.language {
+                            Language::Automatic => "Automatic",
+                            Language::Spanish => "Spanish",
+                            Language::English => "English",
+                        }))
+                        .show_ui(ui, |ui| {
+                            for (value, label) in [
+                                (Language::Automatic, "Automatic"),
+                                (Language::Spanish, "Spanish"),
+                                (Language::English, "English"),
+                            ] {
+                                ui.selectable_value(
+                                    &mut self.commit_ai.language,
+                                    value,
+                                    crate::i18n::tr(label),
+                                );
+                            }
+                        });
+                    ui.end_row();
+                    ui.label(crate::i18n::tr("Message format"));
+                    egui::ComboBox::from_id_salt("ai-format")
+                        .selected_text(crate::i18n::tr(match self.commit_ai.format {
+                            Format::Conventional => "Conventional",
+                            Format::Traditional => "Traditional",
+                        }))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut self.commit_ai.format,
+                                Format::Conventional,
+                                crate::i18n::tr("Conventional"),
+                            );
+                            ui.selectable_value(
+                                &mut self.commit_ai.format,
+                                Format::Traditional,
+                                crate::i18n::tr("Traditional"),
+                            );
+                        });
+                    ui.end_row();
+                    if self.commit_ai.provider == Provider::Ollama {
+                        ui.label(crate::i18n::tr("Ollama server URL"));
+                        let url_changed = ui
+                            .add(
+                                egui::TextEdit::singleline(&mut self.commit_ai.ollama_url)
+                                    .desired_width(300.0),
+                            )
+                            .lost_focus();
+                        ui.end_row();
+                        ui.label(crate::i18n::tr("Ollama model"));
+                        ui.horizontal_wrapped(|ui| self.ollama_models(ui, url_changed));
+                        ui.end_row();
+                    }
+                    ui.label(crate::i18n::tr("Timeout (seconds)"));
+                    ui.add(
+                        egui::DragValue::new(&mut self.commit_ai.timeout_seconds).range(1..=600),
+                    );
+                    ui.end_row();
+                    ui.label(crate::i18n::tr("Custom instructions"));
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.commit_ai.instructions)
+                            .desired_width(300.0)
+                            .desired_rows(3),
+                    );
+                    ui.end_row();
+                });
+        }
+
         section(ui, "TERMINAL");
         egui::Grid::new("settings-term")
             .num_columns(2)
@@ -391,6 +526,131 @@ impl Settings {
 }
 
 impl Settings {
+    fn codex_models(&mut self, ui: &mut Ui) {
+        type Lookup = std::sync::Arc<
+            std::sync::Mutex<Option<Result<Vec<crate::commit_ai::ModelOption>, String>>>,
+        >;
+        let id = egui::Id::new("codex-model-lookup");
+        let previous = ui.ctx().data(|data| data.get_temp::<Lookup>(id));
+        let refresh = ui.button(crate::i18n::tr("Refresh models")).clicked();
+        let state = if refresh || previous.is_none() {
+            let result = std::sync::Arc::new(std::sync::Mutex::new(None));
+            let shared = result.clone();
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let response = crate::commit_ai::codex_models();
+                if let Ok(mut slot) = shared.lock() {
+                    *slot = Some(response);
+                }
+                ctx.request_repaint();
+            });
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(id, result.clone()));
+            result
+        } else if let Some(state) = previous {
+            state
+        } else {
+            return;
+        };
+        match state.lock().ok().and_then(|slot| slot.clone()) {
+            None => {
+                ui.spinner();
+            }
+            Some(Ok(models)) => {
+                if self.commit_ai.cli_model.is_empty()
+                    && let Some(default) = models.iter().find(|model| model.is_default)
+                {
+                    self.commit_ai.cli_model.clone_from(&default.id);
+                }
+                let selected = models
+                    .iter()
+                    .find(|model| model.id == self.commit_ai.cli_model)
+                    .map(|model| model.name.clone())
+                    .unwrap_or_else(|| {
+                        if self.commit_ai.cli_model.is_empty() {
+                            crate::i18n::tr("Choose model").to_owned()
+                        } else {
+                            self.commit_ai.cli_model.clone()
+                        }
+                    });
+                egui::ComboBox::from_id_salt("codex-models")
+                    .selected_text(selected)
+                    .show_ui(ui, |ui| {
+                        for model in models {
+                            ui.selectable_value(
+                                &mut self.commit_ai.cli_model,
+                                model.id,
+                                model.name,
+                            );
+                        }
+                    });
+            }
+            Some(Err(error)) => {
+                ui.colored_label(Tokens::get(ui.ctx()).danger, crate::i18n::tr(&error));
+            }
+        }
+    }
+
+    fn ollama_models(&mut self, ui: &mut Ui, url_changed: bool) {
+        type Lookup = (
+            String,
+            std::sync::Arc<std::sync::Mutex<Option<Result<Vec<String>, String>>>>,
+        );
+        let id = egui::Id::new("ollama-model-lookup");
+        let previous = ui.ctx().data(|data| data.get_temp::<Lookup>(id));
+        let refresh = ui.button(crate::i18n::tr("Refresh models")).clicked();
+        let current_url = self.commit_ai.ollama_url.trim().to_owned();
+        let state = if refresh
+            || previous.is_none()
+            || (url_changed
+                && previous
+                    .as_ref()
+                    .is_some_and(|(url, _)| url != &current_url))
+        {
+            let result = std::sync::Arc::new(std::sync::Mutex::new(None));
+            let shared = result.clone();
+            let url = current_url.clone();
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let response = crate::commit_ai::models(&url);
+                if let Ok(mut slot) = shared.lock() {
+                    *slot = Some(response);
+                }
+                ctx.request_repaint();
+            });
+            let state = (current_url, result);
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(id, state.clone()));
+            state
+        } else if let Some(state) = previous {
+            state
+        } else {
+            return;
+        };
+        ui.add(egui::TextEdit::singleline(&mut self.commit_ai.ollama_model).desired_width(160.0));
+        match state.1.lock().ok().and_then(|slot| slot.clone()) {
+            None => {
+                ui.spinner();
+            }
+            Some(Ok(models)) => {
+                egui::ComboBox::from_id_salt("ollama-models")
+                    .selected_text(crate::i18n::tr("Choose model"))
+                    .show_ui(ui, |ui| {
+                        for model in models {
+                            ui.selectable_value(
+                                &mut self.commit_ai.ollama_model,
+                                model.clone(),
+                                model,
+                            );
+                        }
+                    });
+            }
+            Some(Err(error)) => {
+                ui.colored_label(Tokens::get(ui.ctx()).danger, crate::i18n::tr(&error));
+            }
+        }
+    }
+
     /// The zoom slider and its Apply button: the zoom changes once applied, not while the
     /// slider moves (the slider would move under the pointer as the window rescales).
     fn zoom(&mut self, ui: &mut Ui) {

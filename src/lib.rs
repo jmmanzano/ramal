@@ -7,6 +7,7 @@ mod avatars;
 mod branch_history;
 mod branch_styles;
 mod code_theme;
+mod commit_ai;
 mod desktop_entry;
 mod desktop_integration;
 mod forge;
