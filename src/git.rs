@@ -1333,6 +1333,22 @@ pub fn work_diff(repo: &Path, file: &StatusFile, opts: DiffOptions) -> Result<St
     }
 }
 
+/// Tracked and non-ignored untracked paths, as NUL-delimited raw Git output.
+pub fn worktree_files(repo: &Path) -> Result<Vec<u8>, String> {
+    run_bytes(
+        Some(repo),
+        &[
+            "ls-files",
+            "-z",
+            "--deduplicate",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "--",
+        ],
+    )
+}
+
 /// The contents of `path` at `rev` (`HEAD`, a hash, or `""` for the index), or from disk when
 /// `rev` is `None`.
 pub fn file_at(repo: &Path, rev: Option<&str>, path: &str) -> Result<Vec<u8>, String> {

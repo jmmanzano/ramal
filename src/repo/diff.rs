@@ -1174,6 +1174,18 @@ impl RepoTab {
                 }
                 ui.separator();
                 let line = ui.data(|d| d.get_temp::<Option<u32>>(menu_line)).flatten();
+                if self
+                    .diff
+                    .as_ref()
+                    .is_some_and(|view| matches!(view.key, DiffKey::Work(_)))
+                    && ui.button(crate::i18n::tr("Edit in Ramal")).clicked()
+                {
+                    acts.push(Action::EditFile(
+                        path.clone(),
+                        line.map(|line| line as usize),
+                    ));
+                    ui.close();
+                }
                 let label = match line {
                     Some(n) => crate::i18n::message(
                         "Open in editor at line {line}",

@@ -624,3 +624,34 @@ Enable branch timeline	Activar vista de ramas
 Could not save or load history view	No se pudo guardar o cargar la vista del historial
 Choose a remote for the first push	Elige un remoto para el primer push
 Push tag to remote	Enviar etiqueta al remoto
+Find in files	Buscar en archivos
+Find in files (Ctrl+Shift+F)	Buscar en archivos (Ctrl+Mayús+F)
+Edit in Ramal	Editar en Ramal
+Back to search	Volver a la búsqueda
+Find text	Buscar texto
+Replace with	Reemplazar por
+File path filter	Filtro por ruta
+Search files	Buscar archivos
+Find next	Buscar siguiente
+Replace next	Reemplazar siguiente
+Replace all in file	Reemplazar todo en el archivo
+Replace in files	Reemplazar en archivos
+Apply replacements to {count} files?	¿Aplicar los reemplazos en {count} archivos?
+Files updated: {count}	Archivos actualizados: {count}
+No matches	Sin coincidencias
+No changes to replace	El reemplazo no produce cambios
+Showing the first 500 results. Narrow the search to replace across files.	Se muestran los primeros 500 resultados. Acota la búsqueda para reemplazar en varios archivos.
+Invalid working-tree file path	Ruta no válida del árbol de trabajo
+Symbolic links cannot be edited	No se pueden editar enlaces simbólicos
+Only text files up to 2 MiB are supported	Solo se admiten archivos de texto de hasta 2 MiB
+The file is not UTF-8	El archivo no está codificado en UTF-8
+The file is read-only	El archivo es de solo lectura
+The file changed on disk. Reopen it before saving.	El archivo cambió en disco. Vuelve a abrirlo antes de guardar.
+The file changed on disk. Search again before replacing.	El archivo cambió en disco. Repite la búsqueda antes de reemplazar.
+Discard unsaved file changes?	¿Descartar los cambios sin guardar del archivo?
+Save or discard file changes before closing.	Guarda o descarta los cambios del archivo antes de cerrar.
+Working…	En curso…
+Choose Edit in Ramal from a working-tree file's menu to edit UTF-8 text. Use Find next, Replace next or Replace all in file, then save with Ctrl+S (Cmd+S on macOS).	Elige Editar en Ramal en el menú de un archivo del árbol de trabajo para editar texto UTF-8. Usa Buscar siguiente, Reemplazar siguiente o Reemplazar todo en el archivo y guarda con Ctrl+S (Cmd+S en macOS).
+Find in files (Ctrl+Shift+F) searches tracked and non-ignored untracked files for literal text. Filter by part of a path or leave the text blank to find files by path. Open a result to edit, or confirm Replace in files to write the replacements to disk.	Buscar en archivos (Ctrl+Mayús+F) busca texto literal en archivos rastreados y en archivos nuevos no ignorados. Filtra por parte de la ruta o deja vacío el texto para buscar por ruta. Abre un resultado para editarlo o confirma Reemplazar en archivos para escribir los cambios en disco.
+Unsaved file changes	Cambios del archivo sin guardar
+The editor uses the selected code theme. Ctrl+F focuses search, Ctrl+H focuses replacement, F3 finds the next match and Shift+F3 the previous one (use Cmd on macOS).	El editor usa el tema de código seleccionado. Ctrl+F activa la búsqueda, Ctrl+H el reemplazo, F3 busca la siguiente coincidencia y Mayús+F3 la anterior (usa Cmd en macOS).
