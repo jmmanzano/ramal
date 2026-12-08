@@ -28,10 +28,10 @@ const FEATURES: &[(&str, &[&str])] = &[
     (
         "Git, SSH and tasks",
         &[
-            "WSL folders use their distribution's Git automatically; other folders use local Git. Use Git / SSH in a repository to override its environment, executable or SSH config, then restart ramal.",
+            "WSL folders use their distribution's Git automatically; other folders use local Git. Use Git / SSH in the repository settings to override its environment, executable or SSH config, then restart ramal.",
             "In Settings, manage public SSH keys and edit SSH config for the local system or a WSL distribution. Key generation asks for a passphrase in the terminal.",
             "WSL Git uses its distribution's SSH configuration. Protected keys must be unlocked in an SSH agent available to WSL processes.",
-            "Add task URL templates in Settings, select one in the repository's Task links, then right-click a branch to open its task in the configured browser or another browser.",
+            "Add task URL templates in Settings, select one in Task links in the repository settings, then right-click a branch to open its task in the configured browser or another browser.",
         ],
     ),
     (
@@ -62,11 +62,11 @@ const FEATURES: &[(&str, &[&str])] = &[
     (
         "Changes and commits",
         &[
-            "Stage, unstage or discard whole files from the right pane; double-click a file to stage or unstage it.",
+            "Stage, unstage or discard whole files from the right pane. Select several files to stage or unstage them together, or confirm Discard all to discard unstaged changes and untracked files. Double-click a file to stage or unstage it.",
             "In a file's diff, stage, unstage or discard one hunk, or click the lines you want and act on only those.",
             "A diff shows only the changes or the whole file, unified or side by side, and remembers both. Drag over its lines to select text and Ctrl+C to copy it; the strip by the scrollbar marks where the changes are, and the arrows (Alt+Up / Alt+Down) jump between them.",
             "Use the open-in-new-window button in a diff to see the file history on the left and the commit's files on the right. Click a commit to see its changes to the file. Close the window or use the same button to return it to the main window.",
-            "A commit's files as a list of paths or a tree of folders: the switch above them.",
+            "View changed files as a list of paths or a tree of folders using the switch above them.",
             "The editor uses the selected code theme. Ctrl+F focuses search, Ctrl+H focuses replacement, F3 finds the next match and Shift+F3 the previous one (use Cmd on macOS).",
             "Choose Edit in Ramal from a working-tree file's menu to edit UTF-8 text. Use Find next, Replace next or Replace all in file, then save with Ctrl+S (Cmd+S on macOS).",
             "Find in files (Ctrl+Shift+F) searches tracked and non-ignored untracked files for literal text. Filter by part of a path or leave the text blank to find files by path. Open a result to edit, or confirm Replace in files to write the replacements to disk.",

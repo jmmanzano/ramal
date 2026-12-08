@@ -592,6 +592,20 @@ impl RepoTab {
         let t = Tokens::get(ui.ctx());
         let idle = self.busy_op.is_none();
         widgets::panel_header(ui, "Changes", |ui| {
+            let mut settings = Settings::get(ui.ctx());
+            for (tree, icon, tip) in [
+                (false, "list", "Files as a list of paths"),
+                (true, "folder-tree", "Files in a tree of their folders"),
+            ] {
+                let response = icons::small_button(ui, icon, tip);
+                if settings.files_as_tree == tree {
+                    widgets::active_underline(ui, response.rect, t.accent);
+                }
+                if response.clicked() && settings.files_as_tree != tree {
+                    settings.files_as_tree = tree;
+                    settings.set(ui.ctx());
+                }
+            }
             if self.work_keys && !self.keys_blocked && !ui.ctx().egui_wants_keyboard_input() {
                 ui.label(
                     RichText::new(crate::i18n::tr("Files · ↑/↓ · Tab: diff"))
@@ -655,7 +669,7 @@ impl RepoTab {
 
                 let head = self.refs.head.clone();
                 if !self.work.conflicted.is_empty() {
-                    list_header(ui, "CONFLICTED", self.work.conflicted.len(), None);
+                    list_header(ui, "CONFLICTED", self.work.conflicted.len(), None, &[]);
                     for f in &self.work.conflicted {
                         // No double-click here: marking a file resolved should be meant.
                         match self.work_row(
@@ -663,6 +677,7 @@ impl RepoTab {
                             acts,
                             f,
                             &[("check", "Mark resolved (stage)")],
+                            false,
                             false,
                         ) {
                             RowClick::Open => acts.push(Action::OpenDiff(DiffKey::Work(f.clone()))),
@@ -676,41 +691,71 @@ impl RepoTab {
                 }
 
                 let unstaged = &self.work.unstaged;
-                if list_header(
+                let staged = &self.work.staged;
+                let selection_id = ui.id().with(("work-selection", &self.path));
+                let mut selection = ui
+                    .data(|d| d.get_temp::<WorkSelection>(selection_id))
+                    .unwrap_or_default();
+                selection
+                    .unstaged
+                    .retain(|path| unstaged.iter().any(|f| &f.path == path));
+                selection
+                    .staged
+                    .retain(|path| staged.iter().any(|f| &f.path == path));
+                let tree = Settings::get(ui.ctx()).files_as_tree;
+                let (stage_all, unstaged_action) = list_header(
                     ui,
                     "UNSTAGED",
                     unstaged.len(),
                     (!unstaged.is_empty() && idle).then_some("Stage all"),
-                ) {
+                    &[
+                        (
+                            "plus",
+                            "Stage selected",
+                            idle && !selection.unstaged.is_empty(),
+                        ),
+                        ("trash-2", "Discard all…", idle && !unstaged.is_empty()),
+                    ],
+                );
+                if stage_all {
                     acts.push(stage_action("Stage all", vec![vec!["add", "-A"]]));
                 }
-                for f in unstaged {
-                    match self.work_row(
-                        ui,
-                        acts,
-                        f,
-                        &[("undo-2", "Discard changes…"), ("plus", "Stage")],
-                        true,
-                    ) {
-                        RowClick::Open => acts.push(Action::OpenDiff(DiffKey::Work(f.clone()))),
-                        RowClick::Button(0) => acts.push(Action::Dialog(discard_dialog(f))),
-                        RowClick::Button(_) => {
-                            acts.push(stage_action("Stage", vec![vec!["add", "--", &f.path]]))
-                        }
-                        RowClick::None => {}
+                match unstaged_action {
+                    Some(0) => {
+                        let steps = unstaged
+                            .iter()
+                            .filter(|f| selection.unstaged.contains(&f.path))
+                            .map(|f| vec!["add", "--", f.path.as_str()])
+                            .collect();
+                        acts.push(literal_stage_action("Stage selected", steps));
                     }
+                    Some(1) => acts.push(Action::Dialog(discard_all_dialog(unstaged))),
+                    _ => {}
                 }
+                self.work_files(
+                    ui,
+                    acts,
+                    unstaged,
+                    &mut selection.unstaged,
+                    false,
+                    tree,
+                    &head,
+                );
                 if unstaged.is_empty() {
                     empty_hint(ui, "Nothing to stage");
                 }
-
-                let staged = &self.work.staged;
-                if list_header(
+                let (unstage_all, staged_action) = list_header(
                     ui,
                     "STAGED",
                     staged.len(),
                     (!staged.is_empty() && idle).then_some("Unstage all"),
-                ) {
+                    &[(
+                        "minus",
+                        "Unstage selected",
+                        idle && !selection.staged.is_empty(),
+                    )],
+                );
+                if unstage_all {
                     let all: Vec<&str> = if head.is_empty() {
                         vec!["rm", "--cached", "-r", "-q", "--", "."]
                     } else {
@@ -718,19 +763,110 @@ impl RepoTab {
                     };
                     acts.push(stage_action("Unstage all", vec![all]));
                 }
-                for f in staged {
-                    match self.work_row(ui, acts, f, &[("minus", "Unstage")], true) {
-                        RowClick::Open => acts.push(Action::OpenDiff(DiffKey::Work(f.clone()))),
-                        RowClick::Button(_) => {
-                            acts.push(stage_action("Unstage", vec![unstage_args(&head, &f.path)]))
-                        }
-                        RowClick::None => {}
-                    }
+                if staged_action == Some(0) {
+                    let steps = staged
+                        .iter()
+                        .filter(|f| selection.staged.contains(&f.path))
+                        .map(|f| unstage_args(&head, &f.path))
+                        .collect();
+                    acts.push(literal_stage_action("Unstage selected", steps));
                 }
+                self.work_files(ui, acts, staged, &mut selection.staged, true, tree, &head);
+                ui.data_mut(|d| d.insert_temp(selection_id, selection));
                 if staged.is_empty() {
                     empty_hint(ui, "Stage files to choose what goes in the commit");
                 }
             });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn work_files(
+        &self,
+        ui: &mut Ui,
+        acts: &mut Vec<Action>,
+        files: &[StatusFile],
+        selected: &mut std::collections::BTreeSet<String>,
+        staged: bool,
+        tree: bool,
+        head: &str,
+    ) {
+        if tree {
+            let root = WorkTree::build(files);
+            self.work_tree(ui, acts, &root, selected, staged, head, "");
+        } else {
+            for f in files {
+                self.selectable_work_row(ui, acts, f, selected, staged, head, false);
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn work_tree(
+        &self,
+        ui: &mut Ui,
+        acts: &mut Vec<Action>,
+        tree: &WorkTree<'_>,
+        selected: &mut std::collections::BTreeSet<String>,
+        staged: bool,
+        head: &str,
+        parent: &str,
+    ) {
+        for (name, folder) in &tree.folders {
+            let path = format!("{parent}/{name}");
+            egui::CollapsingHeader::new(name)
+                .id_salt(("work-folder", staged, &path))
+                .default_open(true)
+                .show(ui, |ui| {
+                    self.work_tree(ui, acts, folder, selected, staged, head, &path);
+                });
+        }
+        for f in &tree.files {
+            self.selectable_work_row(ui, acts, f, selected, staged, head, true);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn selectable_work_row(
+        &self,
+        ui: &mut Ui,
+        acts: &mut Vec<Action>,
+        f: &StatusFile,
+        selected: &mut std::collections::BTreeSet<String>,
+        staged: bool,
+        head: &str,
+        tree: bool,
+    ) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let mut checked = selected.contains(&f.path);
+            if ui
+                .checkbox(&mut checked, "")
+                .on_hover_text(crate::i18n::tr("Select file"))
+                .changed()
+            {
+                if checked {
+                    selected.insert(f.path.clone());
+                } else {
+                    selected.remove(&f.path);
+                }
+            }
+            let buttons: &[(&str, &str)] = if staged {
+                &[("minus", "Unstage")]
+            } else {
+                &[("undo-2", "Discard changes…"), ("plus", "Stage")]
+            };
+            match self.work_row(ui, acts, f, buttons, true, tree) {
+                RowClick::Open => acts.push(Action::OpenDiff(DiffKey::Work(f.clone()))),
+                RowClick::Button(0) if !staged => acts.push(Action::Dialog(discard_dialog(f))),
+                RowClick::Button(_) if staged => {
+                    acts.push(stage_action("Unstage", vec![unstage_args(head, &f.path)]))
+                }
+                RowClick::Button(_) => {
+                    acts.push(stage_action("Stage", vec![vec!["add", "--", &f.path]]))
+                }
+                RowClick::None => {}
+            }
+        });
     }
 
     /// One working-tree file with hover buttons (hidden while an operation runs). With
@@ -742,18 +878,32 @@ impl RepoTab {
         f: &StatusFile,
         buttons: &[(&str, &str)],
         double_stages: bool,
+        tree: bool,
     ) -> RowClick {
         let key = DiffKey::Work(f.clone());
         let selected = self.open_key() == Some(&key);
         let buttons = if self.busy_op.is_none() { buttons } else { &[] };
-        let r = widgets::file_row(
-            ui,
-            f.code,
-            &f.path,
-            f.old_path.as_deref(),
-            selected,
-            RowExtra::Buttons(buttons),
-        );
+        let r = if double_stages {
+            widgets::compact_file_row(
+                ui,
+                f.code,
+                &f.path,
+                f.old_path.as_deref(),
+                tree,
+                selected,
+                RowExtra::Buttons(buttons),
+            )
+        } else {
+            widgets::file_row_in(
+                ui,
+                f.code,
+                &f.path,
+                f.old_path.as_deref(),
+                tree.then_some(0.0),
+                selected,
+                RowExtra::Buttons(buttons),
+            )
+        };
         if self.work_scroll_to.as_ref() == Some(f) {
             r.row.scroll_to_me(Some(egui::Align::Center));
         }
@@ -910,6 +1060,79 @@ impl RepoTab {
             });
         });
     }
+}
+
+#[derive(Clone, Default)]
+struct WorkSelection {
+    unstaged: std::collections::BTreeSet<String>,
+    staged: std::collections::BTreeSet<String>,
+}
+
+#[derive(Default)]
+struct WorkTree<'a> {
+    folders: std::collections::BTreeMap<String, WorkTree<'a>>,
+    files: Vec<&'a StatusFile>,
+}
+
+impl<'a> WorkTree<'a> {
+    fn build(files: &'a [StatusFile]) -> Self {
+        let mut root = Self::default();
+        for file in files {
+            let mut node = &mut root;
+            let mut parts = file.path.split('/').peekable();
+            while let Some(part) = parts.next() {
+                if parts.peek().is_none() {
+                    break;
+                }
+                node = node.folders.entry(part.to_owned()).or_default();
+            }
+            node.files.push(file);
+        }
+        root
+    }
+}
+
+fn literal_stage_action(label: &str, steps: Vec<Vec<&str>>) -> Action {
+    let steps = steps
+        .into_iter()
+        .map(|mut step| {
+            step.insert(0, "--literal-pathspecs");
+            step
+        })
+        .collect();
+    stage_action(label, steps)
+}
+
+fn discard_all_dialog(files: &[StatusFile]) -> Dialog {
+    let steps = files
+        .iter()
+        .map(|f| {
+            if f.area == Area::Untracked {
+                vec![
+                    "--literal-pathspecs",
+                    "clean",
+                    "-f",
+                    "-q",
+                    "--",
+                    f.path.as_str(),
+                ]
+            } else {
+                vec!["--literal-pathspecs", "restore", "--", f.path.as_str()]
+            }
+        })
+        .map(|step| step.into_iter().map(str::to_owned).collect())
+        .collect();
+    Dialog::confirm(
+        "Discard all changes",
+        crate::i18n::tr(
+            "Discard all unstaged changes and delete untracked files? This cannot be undone.",
+        )
+        .to_owned(),
+        "Discard all",
+        steps,
+        None,
+    )
+    .refresh(Refresh::Status)
 }
 
 enum RowClick {
@@ -1086,47 +1309,91 @@ fn files_header(ui: &mut Ui, files: &[ChangedFile], note: Option<&str>) {
     }
 }
 
-/// A list title with a count and an optional text button on the right. Returns the click.
-fn list_header(ui: &mut Ui, title: &str, count: usize, button: Option<&str>) -> bool {
+/// A list title with a count, an optional all-files action and compact icon actions.
+fn list_header(
+    ui: &mut Ui,
+    title: &str,
+    count: usize,
+    button: Option<&str>,
+    actions: &[(&str, &str, bool)],
+) -> (bool, Option<usize>) {
     let t = Tokens::get(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
     let p = ui.painter();
     p.rect_filled(rect, 0.0, t.tab_strip);
     let y = rect.center().y;
-    let r = p.text(
+    let mut right = rect.right() - 12.0;
+    let mut all_clicked = false;
+    if let Some(label) = button {
+        let galley = p.layout_no_wrap(
+            crate::i18n::tr(label).to_owned(),
+            theme::medium(11.5),
+            t.accent,
+        );
+        let b = Rect::from_min_size(
+            pos2(right - galley.size().x - 12.0, y - 11.0),
+            vec2(galley.size().x + 12.0, 22.0),
+        );
+        let resp = ui.interact(b, ui.id().with(("list_btn", title)), Sense::click());
+        if resp.hovered() {
+            p.rect_filled(b, t.radius_sm, t.hover);
+        }
+        p.galley(
+            pos2(b.left() + 6.0, y - galley.size().y / 2.0),
+            galley,
+            t.accent,
+        );
+        all_clicked = resp.clicked();
+        right = b.left() - 2.0;
+    }
+    let mut clicked = None;
+    for (i, (icon, tooltip, enabled)) in actions.iter().enumerate().rev() {
+        let b = Rect::from_min_size(pos2(right - 22.0, y - 11.0), vec2(22.0, 22.0));
+        let resp = ui
+            .interact(
+                b,
+                ui.id().with(("list_action", title, i)),
+                if *enabled {
+                    Sense::click()
+                } else {
+                    Sense::hover()
+                },
+            )
+            .on_hover_text(crate::i18n::tr(tooltip));
+        if *enabled && resp.hovered() {
+            p.rect_filled(b, t.radius_sm, t.hover);
+        }
+        icons::paint(
+            ui,
+            b,
+            icon,
+            14.0,
+            if *enabled { t.accent } else { t.text_faint },
+        );
+        if *enabled && resp.clicked() {
+            clicked = Some(i);
+        }
+        right = b.left() - 2.0;
+    }
+    let text_painter = p.with_clip_rect(Rect::from_min_max(
+        rect.min,
+        pos2(right.max(rect.left()), rect.bottom()),
+    ));
+    let label = text_painter.text(
         pos2(rect.left() + 12.0, y),
         Align2::LEFT_CENTER,
         crate::i18n::tr(title),
         theme::semibold(11.0),
         t.text_dim,
     );
-    p.text(
-        pos2(r.right() + 8.0, y),
+    text_painter.text(
+        pos2(label.right() + 8.0, y),
         Align2::LEFT_CENTER,
         count.to_string(),
         theme::medium(11.0),
         t.text_faint,
     );
-    let Some(label) = button else { return false };
-    let galley = p.layout_no_wrap(
-        crate::i18n::tr(label).to_owned(),
-        theme::medium(11.5),
-        t.accent,
-    );
-    let b = egui::Rect::from_center_size(
-        pos2(rect.right() - 12.0 - galley.size().x / 2.0 - 6.0, y),
-        vec2(galley.size().x + 12.0, 22.0),
-    );
-    let resp = ui.interact(b, ui.id().with(("list_btn", title)), Sense::click());
-    if resp.hovered() {
-        ui.painter().rect_filled(b, t.radius_sm, t.hover);
-    }
-    ui.painter().galley(
-        pos2(b.left() + 6.0, y - galley.size().y / 2.0),
-        galley,
-        t.accent,
-    );
-    resp.clicked()
+    (all_clicked, clicked)
 }
 
 fn empty_hint(ui: &mut Ui, text: &str) {
@@ -1215,5 +1482,80 @@ mod filename_search_tests {
         assert!(!filename_matches("src/Folder/Report.RS", "folder"));
         assert!(!filename_matches("src/Folder/Report.RS", "src/"));
         assert!(filename_matches("src/Folder/Report.RS", ""));
+    }
+}
+
+#[cfg(test)]
+mod work_selection_tests {
+    use super::*;
+
+    #[test]
+    fn selected_and_discard_operations_use_literal_paths() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let repo =
+            std::env::temp_dir().join(format!("ramal-selection-{}-{unique}", std::process::id()));
+        std::fs::create_dir_all(&repo)?;
+        let run = |args: &[&str]| crate::git::run(Some(&repo), args);
+        run(&["init", "-q"])?;
+        run(&["config", "user.name", "Test"])?;
+        run(&["config", "user.email", "test@example.org"])?;
+        std::fs::write(repo.join("a[1].txt"), "initial")?;
+        std::fs::write(repo.join("a1.txt"), "initial")?;
+        run(&["add", "--all"])?;
+        run(&["commit", "-qm", "initial"])?;
+        std::fs::write(repo.join("a[1].txt"), "changed")?;
+        std::fs::write(repo.join("a1.txt"), "changed")?;
+        let Action::Ops { ops, .. } =
+            literal_stage_action("Stage selected", vec![vec!["add", "--", "a[1].txt"]])
+        else {
+            return Err("unexpected action".into());
+        };
+        for step in ops {
+            run(&step.iter().map(String::as_str).collect::<Vec<_>>())?;
+        }
+        assert_eq!(
+            run(&["diff", "--cached", "--name-only"])?.trim(),
+            "a[1].txt"
+        );
+        let Action::Ops { ops, .. } =
+            literal_stage_action("Unstage selected", vec![unstage_args("HEAD", "a[1].txt")])
+        else {
+            return Err("unexpected action".into());
+        };
+        for step in ops {
+            run(&step.iter().map(String::as_str).collect::<Vec<_>>())?;
+        }
+        assert!(run(&["diff", "--cached", "--name-only"])?.trim().is_empty());
+        std::fs::write(repo.join("new[1].txt"), "new")?;
+        std::fs::write(repo.join("new1.txt"), "untouched")?;
+        let files = vec![
+            StatusFile {
+                path: "a[1].txt".into(),
+                old_path: None,
+                code: 'M',
+                area: Area::Unstaged,
+            },
+            StatusFile {
+                path: "new[1].txt".into(),
+                old_path: None,
+                code: '?',
+                area: Area::Untracked,
+            },
+        ];
+        let Dialog::Confirm { ops, .. } = discard_all_dialog(&files) else {
+            return Err("unexpected dialog".into());
+        };
+        for step in ops {
+            run(&step.iter().map(String::as_str).collect::<Vec<_>>())?;
+        }
+        assert_eq!(std::fs::read_to_string(repo.join("a[1].txt"))?, "initial");
+        assert_eq!(std::fs::read_to_string(repo.join("a1.txt"))?, "changed");
+        assert!(!repo.join("new[1].txt").exists());
+        assert!(repo.join("new1.txt").exists());
+        std::fs::remove_dir_all(repo)?;
+        Ok(())
     }
 }

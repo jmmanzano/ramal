@@ -350,145 +350,201 @@ impl RepoTab {
         badge_color(&self.branch_style_rules, badge, fallback)
     }
 
-    pub(super) fn branch_styles_window(&mut self, ctx: &egui::Context) {
-        let t = Tokens::get(ctx);
-        if self.branch_style_open {
-            let mut open = true;
-            egui::Window::new(crate::i18n::tr("Repository branch styles"))
-                .id(egui::Id::new(("branch-styles", &self.path)))
-                .default_width(720.0)
-                .default_pos(ctx.content_rect().center() - vec2(360.0, 150.0))
-                .open(&mut open)
-                .show(ctx, |ui| {
-                    ui.label(crate::i18n::tr(
-                        "Repository rules take priority over global rules.",
-                    ));
-                    let before = self.branch_style_local.clone();
-                    ui.label(crate::i18n::tr("Changes apply immediately; save them to keep them after closing the repository."));
-                    crate::branch_styles::editor(ui, &mut self.branch_style_local);
-                    if before != self.branch_style_local {
-                        self.branch_style_dirty = true;
-                    }
-                    if ui
-                        .button(crate::i18n::tr("Save repository styles"))
-                        .clicked()
-                    {
-                        self.branch_style_error = match &self.branch_style_path {
-                            Some(path) => {
-                                crate::branch_styles::save(path, &self.branch_style_local).err()
-                            }
-                            None => {
-                                Some(crate::i18n::tr("Could not find the Git directory").to_owned())
-                            }
-                        };
-                    }
-                    if let Some(error) = &self.branch_style_error {
-                        ui.colored_label(t.danger, error);
-                    }
-                });
-            self.branch_style_open = open;
-        }
-    }
-
-    pub(super) fn task_link_window(&mut self, ctx: &egui::Context) {
-        if !self.task_link_open {
+    pub(super) fn repository_settings_window(&mut self, ctx: &egui::Context) {
+        if !self.repo_settings_open {
             return;
         }
-        let templates = Settings::get(ctx).task_templates;
         let mut open = true;
-        egui::Window::new(crate::i18n::tr("Repository task links"))
-            .id(egui::Id::new(("task-links", &self.path)))
+        egui::Window::new(crate::i18n::tr("Repository settings"))
+            .id(egui::Id::new(("repo-settings", &self.path)))
+            .default_width(720.0)
             .open(&mut open)
             .show(ctx, |ui| {
-                ui.label(crate::i18n::tr("Choose a global task template for this repository. Create templates in Settings."));
-                let selected = self.task_template.as_ref().and_then(|id| templates.iter().find(|t| &t.id == id));
-                let label = match (selected, &self.task_template) {
-                    (Some(t), _) => t.name.as_str(),
-                    (None, Some(_)) => crate::i18n::tr("Template no longer exists"),
-                    (None, None) => crate::i18n::tr("None"),
-                };
-                egui::ComboBox::from_id_salt("repo-task-template").selected_text(label).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.task_template, None, crate::i18n::tr("None"));
-                    for template in &templates {
-                        ui.selectable_value(&mut self.task_template, Some(template.id.clone()), &template.name);
-                    }
-                });
-                if ui.button(crate::i18n::tr("Save repository task template")).clicked() {
-                    self.task_link_error = match &self.branch_style_path {
-                        Some(p) => crate::task_links::save(&crate::task_links::repo_path(p), &self.task_template).err(),
-                        None => Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
-                    };
-                }
-                if let Some(error) = &self.task_link_error { ui.colored_label(Tokens::get(ctx).danger, error); }
+                egui::ScrollArea::vertical()
+                    .max_height(ctx.content_rect().height() * 0.75)
+                    .show(ui, |ui| {
+                        ui.collapsing(crate::i18n::tr("Repository Git and SSH"), |ui| {
+                            self.repo_git_settings(ui)
+                        });
+                        ui.collapsing(crate::i18n::tr("Repository task links"), |ui| {
+                            self.task_link_settings(ui)
+                        });
+                        ui.collapsing(crate::i18n::tr("Repository branch styles"), |ui| {
+                            self.branch_styles_settings(ui)
+                        });
+                    });
             });
-        self.task_link_open = open;
+        self.repo_settings_open = open;
     }
 
-    pub(super) fn repo_git_window(&mut self, ctx: &egui::Context) {
+    fn branch_styles_settings(&mut self, ui: &mut Ui) {
+        let t = Tokens::get(ui.ctx());
+        ui.label(crate::i18n::tr(
+            "Repository rules take priority over global rules.",
+        ));
+        let before = self.branch_style_local.clone();
+        ui.label(crate::i18n::tr(
+            "Changes apply immediately; save them to keep them after closing the repository.",
+        ));
+        crate::branch_styles::editor(ui, &mut self.branch_style_local);
+        if before != self.branch_style_local {
+            self.branch_style_dirty = true;
+        }
+        if ui
+            .button(crate::i18n::tr("Save repository styles"))
+            .clicked()
+        {
+            self.branch_style_error = match &self.branch_style_path {
+                Some(path) => crate::branch_styles::save(path, &self.branch_style_local).err(),
+                None => Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
+            };
+        }
+        if let Some(error) = &self.branch_style_error {
+            ui.colored_label(t.danger, error);
+        }
+    }
+
+    fn task_link_settings(&mut self, ui: &mut Ui) {
+        let templates = Settings::get(ui.ctx()).task_templates;
+        ui.label(crate::i18n::tr(
+            "Choose a global task template for this repository. Create templates in Settings.",
+        ));
+        let selected = self
+            .task_template
+            .as_ref()
+            .and_then(|id| templates.iter().find(|t| &t.id == id));
+        let label = match (selected, &self.task_template) {
+            (Some(t), _) => t.name.as_str(),
+            (None, Some(_)) => crate::i18n::tr("Template no longer exists"),
+            (None, None) => crate::i18n::tr("None"),
+        };
+        egui::ComboBox::from_id_salt("repo-task-template")
+            .selected_text(label)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.task_template, None, crate::i18n::tr("None"));
+                for template in &templates {
+                    ui.selectable_value(
+                        &mut self.task_template,
+                        Some(template.id.clone()),
+                        &template.name,
+                    );
+                }
+            });
+        if ui
+            .button(crate::i18n::tr("Save repository task template"))
+            .clicked()
+        {
+            self.task_link_error = match &self.branch_style_path {
+                Some(p) => {
+                    crate::task_links::save(&crate::task_links::repo_path(p), &self.task_template)
+                        .err()
+                }
+                None => Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
+            };
+        }
+        if let Some(error) = &self.task_link_error {
+            ui.colored_label(Tokens::get(ui.ctx()).danger, error);
+        }
+    }
+
+    fn repo_git_settings(&mut self, ui: &mut Ui) {
         use crate::settings::RepoGitMode;
-        if !self.repo_git_open {
-            return;
-        }
         let tr = crate::i18n::tr;
-        let mut open = true;
-        egui::Window::new(tr("Repository Git and SSH"))
-            .id(egui::Id::new(("repo-git", &self.path)))
-            .default_width(570.0)
-            .open(&mut open)
-            .show(ctx, |ui| {
-                ui.label(tr("Automatic: WSL folders use their distribution; other folders use local Git."));
-                egui::ComboBox::from_id_salt("repo-git-mode")
-                    .selected_text(tr(match self.repo_git_draft.mode {
-                        RepoGitMode::Automatic => "Automatic",
-                        RepoGitMode::Local => "Local system",
-                        RepoGitMode::Wsl => "WSL distribution",
-                    }))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.repo_git_draft.mode, RepoGitMode::Automatic, tr("Automatic"));
-                        ui.selectable_value(&mut self.repo_git_draft.mode, RepoGitMode::Local, tr("Local system"));
-                        #[cfg(windows)]
-                        ui.selectable_value(&mut self.repo_git_draft.mode, RepoGitMode::Wsl, tr("WSL distribution"));
-                    });
+        let ctx = ui.ctx().clone();
+        ui.label(tr(
+            "Automatic: WSL folders use their distribution; other folders use local Git.",
+        ));
+        egui::ComboBox::from_id_salt("repo-git-mode")
+            .selected_text(tr(match self.repo_git_draft.mode {
+                RepoGitMode::Automatic => "Automatic",
+                RepoGitMode::Local => "Local system",
+                RepoGitMode::Wsl => "WSL distribution",
+            }))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut self.repo_git_draft.mode,
+                    RepoGitMode::Automatic,
+                    tr("Automatic"),
+                );
+                ui.selectable_value(
+                    &mut self.repo_git_draft.mode,
+                    RepoGitMode::Local,
+                    tr("Local system"),
+                );
                 #[cfg(windows)]
-                if self.repo_git_draft.mode == RepoGitMode::Wsl {
-                    ui.horizontal(|ui| {
-                        ui.label(tr("WSL distribution"));
-                        ui.add(egui::TextEdit::singleline(&mut self.repo_git_draft.distribution).desired_width(200.0).hint_text("Ubuntu"));
-                        let distributions = ctx.data(|d| d.get_temp::<Vec<String>>(egui::Id::new("wsl-distributions"))).unwrap_or_default();
-                        if !distributions.is_empty() {
-                            egui::ComboBox::from_id_salt("repo-wsl-choice").selected_text(tr("Select")).show_ui(ui, |ui| {
-                                for name in distributions { ui.selectable_value(&mut self.repo_git_draft.distribution, name.clone(), name); }
-                            });
-                        }
-                    });
-                }
-                ui.horizontal(|ui| {
-                    ui.label(tr("Git executable"));
-                    ui.add(egui::TextEdit::singleline(&mut self.repo_git_draft.program).desired_width(310.0).hint_text(tr("Use environment default")));
-                });
-                ui.horizontal(|ui| {
-                    ui.label(tr("SSH config file"));
-                    ui.add(egui::TextEdit::singleline(&mut self.repo_git_draft.ssh_config).desired_width(310.0).hint_text(tr("Use SSH default")));
-                });
-                ui.label(tr("The SSH config path must exist in the chosen environment. Leave it empty to use its normal SSH configuration."));
-                ui.label(tr("Restart Ramal to apply repository Git and SSH changes."));
-                if ui.button(tr("Save repository Git and SSH")).clicked() {
-                    let invalid = self.repo_git_draft.mode == RepoGitMode::Wsl && self.repo_git_draft.distribution.trim().is_empty();
-                    if invalid {
-                        self.repo_git_error = Some(tr("Enter a WSL distribution name.").to_owned());
-                    } else if self.repo_git_draft.ssh_config.contains(['\n', '\r', '\0']) || self.repo_git_draft.program.contains(['\n', '\r', '\0']) {
-                        self.repo_git_error = Some(tr("Paths cannot contain line breaks.").to_owned());
-                    } else {
-                        let mut settings = Settings::get(ctx);
-                        settings.repository_git.retain(|entry| !git::same_repo_path(&entry.path, &self.path));
-                        settings.repository_git.push(self.repo_git_draft.clone());
-                        settings.set(ctx);
-                        self.repo_git_error = None;
-                    }
-                }
-                if let Some(error) = &self.repo_git_error { ui.colored_label(Tokens::get(ctx).danger, error); }
+                ui.selectable_value(
+                    &mut self.repo_git_draft.mode,
+                    RepoGitMode::Wsl,
+                    tr("WSL distribution"),
+                );
             });
-        self.repo_git_open = open;
+        #[cfg(windows)]
+        if self.repo_git_draft.mode == RepoGitMode::Wsl {
+            ui.horizontal(|ui| {
+                ui.label(tr("WSL distribution"));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.repo_git_draft.distribution)
+                        .desired_width(200.0)
+                        .hint_text("Ubuntu"),
+                );
+                let distributions = ctx
+                    .data(|d| d.get_temp::<Vec<String>>(egui::Id::new("wsl-distributions")))
+                    .unwrap_or_default();
+                if !distributions.is_empty() {
+                    egui::ComboBox::from_id_salt("repo-wsl-choice")
+                        .selected_text(tr("Select"))
+                        .show_ui(ui, |ui| {
+                            for name in distributions {
+                                ui.selectable_value(
+                                    &mut self.repo_git_draft.distribution,
+                                    name.clone(),
+                                    name,
+                                );
+                            }
+                        });
+                }
+            });
+        }
+        ui.horizontal(|ui| {
+            ui.label(tr("Git executable"));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.repo_git_draft.program)
+                    .desired_width(310.0)
+                    .hint_text(tr("Use environment default")),
+            );
+        });
+        ui.horizontal(|ui| {
+            ui.label(tr("SSH config file"));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.repo_git_draft.ssh_config)
+                    .desired_width(310.0)
+                    .hint_text(tr("Use SSH default")),
+            );
+        });
+        ui.label(tr("The SSH config path must exist in the chosen environment. Leave it empty to use its normal SSH configuration."));
+        ui.label(tr("Restart Ramal to apply repository Git and SSH changes."));
+        if ui.button(tr("Save repository Git and SSH")).clicked() {
+            let invalid = self.repo_git_draft.mode == RepoGitMode::Wsl
+                && self.repo_git_draft.distribution.trim().is_empty();
+            if invalid {
+                self.repo_git_error = Some(tr("Enter a WSL distribution name.").to_owned());
+            } else if self.repo_git_draft.ssh_config.contains(['\n', '\r', '\0'])
+                || self.repo_git_draft.program.contains(['\n', '\r', '\0'])
+            {
+                self.repo_git_error = Some(tr("Paths cannot contain line breaks.").to_owned());
+            } else {
+                let mut settings = Settings::get(&ctx);
+                settings
+                    .repository_git
+                    .retain(|entry| !git::same_repo_path(&entry.path, &self.path));
+                settings.repository_git.push(self.repo_git_draft.clone());
+                settings.set(&ctx);
+                self.repo_git_error = None;
+            }
+        }
+        if let Some(error) = &self.repo_git_error {
+            ui.colored_label(Tokens::get(&ctx).danger, error);
+        }
     }
 
     pub(super) fn graph_view(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {

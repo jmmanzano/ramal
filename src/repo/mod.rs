@@ -529,15 +529,13 @@ pub struct RepoTab {
     author_colors_open: bool,
     branch_style_path: Option<PathBuf>,
     branch_style_error: Option<String>,
-    branch_style_open: bool,
+    repo_settings_open: bool,
     branch_style_local: Vec<crate::branch_styles::Rule>,
     branch_style_rules: Vec<crate::branch_styles::Rule>,
     branch_style_assignments: HashMap<String, usize>,
     branch_style_dirty: bool,
     task_template: Option<String>,
-    task_link_open: bool,
     task_link_error: Option<String>,
-    repo_git_open: bool,
     repo_git_draft: crate::settings::RepoGitSettings,
     repo_git_error: Option<String>,
     patch_open: bool,
@@ -723,14 +721,12 @@ impl RepoTab {
             branch_style_path,
             branch_style_local,
             branch_style_error,
-            branch_style_open: false,
+            repo_settings_open: false,
             branch_style_rules: Vec::new(),
             branch_style_assignments: HashMap::new(),
             branch_style_dirty: true,
             task_template,
-            task_link_open: false,
             task_link_error,
-            repo_git_open: false,
             repo_git_draft,
             repo_git_error: None,
             patch_open: false,
@@ -3320,9 +3316,7 @@ impl RepoTab {
         self.work_scroll_to = None;
         self.detail_scroll_to = None;
         if !detached {
-            self.branch_styles_window(&ctx);
-            self.task_link_window(&ctx);
-            self.repo_git_window(&ctx);
+            self.repository_settings_window(&ctx);
             self.patch_window(&ctx, &mut acts);
             self.dialogs(&ctx, &mut acts);
         }
@@ -3604,19 +3598,13 @@ impl RepoTab {
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(crate::i18n::tr("Git / SSH")).clicked() {
-                    self.repo_git_open = !self.repo_git_open;
+                let settings = icons::tool_button(ui, "settings", "", true)
+                    .on_hover_text(crate::i18n::tr("Repository settings"));
+                if self.repo_settings_open {
+                    widgets::active_underline(ui, settings.rect, t.accent);
                 }
-                if ui.button(crate::i18n::tr("Task links")).clicked() {
-                    self.task_link_open = !self.task_link_open;
-                }
-                let styles = icons::tool_button(ui, "palette", "", true)
-                    .on_hover_text(crate::i18n::tr("Repository branch styles"));
-                if self.branch_style_open {
-                    widgets::active_underline(ui, styles.rect, t.accent);
-                }
-                if styles.clicked() {
-                    self.branch_style_open = !self.branch_style_open;
+                if settings.clicked() {
+                    self.repo_settings_open = !self.repo_settings_open;
                 }
                 if let Some((msg, is_err)) = &self.status {
                     let color = if *is_err { t.danger } else { t.text_dim };
