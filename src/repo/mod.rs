@@ -7,6 +7,7 @@ mod conflict;
 mod detail;
 mod dialogs;
 mod diff;
+mod editor;
 mod file_view;
 mod graph_view;
 pub(crate) mod highlight;
@@ -71,6 +72,7 @@ const PR_REFRESH_DELAY: Duration = Duration::from_secs(3);
 
 /// Results coming back from background git calls.
 enum Msg {
+    Editor(editor::Reply),
     Loaded(Result<Box<Loaded>, String>),
     More(Result<Vec<Commit>, String>),
     Status(Result<WorkStatus, String>),
@@ -406,6 +408,8 @@ pub(crate) enum Action {
     /// Open a path (relative to the repository) with the system's default app.
     OpenPath(PathBuf),
     OpenInEditor(PathBuf),
+    EditFile(String, Option<usize>),
+    FindInFiles,
     /// A file in the editor, at a line (1-based).
     OpenInEditorAt(PathBuf, u32),
     SetIdentity(String, String),
@@ -575,6 +579,7 @@ pub struct RepoTab {
     compare: Option<Compare>,
     compare_requests: u64,
     file_view: Option<file_view::FileView>,
+    editor: editor::Editor,
     rebase: Option<rebase::RebaseEditor>,
     /// The selected commit's message, being edited in the right pane.
     reword: Option<Reword>,
@@ -762,6 +767,7 @@ impl RepoTab {
             compare: None,
             compare_requests: 0,
             file_view: None,
+            editor: editor::Editor::default(),
             rebase: None,
             reword: None,
             credentials: None,
@@ -2136,6 +2142,7 @@ impl RepoTab {
 
     fn handle(&mut self, msg: Msg, ctx: &egui::Context) {
         match msg {
+            Msg::Editor(reply) => self.editor_reply(reply, ctx),
             Msg::Loaded(result) => {
                 self.loading = false;
                 match result {
@@ -2769,6 +2776,8 @@ impl RepoTab {
                     self.status = Some((format!("Could not open path: {e}"), true));
                 }
             }
+            Action::FindInFiles => self.editor.open = true,
+            Action::EditFile(path, line) => self.open_text_editor(path, line, ctx),
             Action::OpenInEditor(rel) => {
                 let editor = Settings::get(ctx).editor;
                 if let Err(e) = open_in_editor(&editor, &self.path.join(rel), None) {
@@ -3014,6 +3023,7 @@ impl RepoTab {
     /// Prevent egui from moving focus before the repository panes handle their keys.
     pub(crate) fn prepare_pane_keys(&self, ctx: &egui::Context) {
         if self.keys_blocked
+            || self.editor.open
             || self.dialog.is_some()
             || ctx.egui_wants_keyboard_input()
             || egui::Popup::is_any_open(ctx)
@@ -3039,6 +3049,7 @@ impl RepoTab {
     pub fn ui(&mut self, ui: &mut Ui) {
         self.ui_inner(ui, false);
         if self.diff_window
+            && !self.editor.open
             && self.diff.is_some()
             && let Some(id) = self.diff_viewport()
         {
@@ -3070,6 +3081,19 @@ impl RepoTab {
     fn ui_inner(&mut self, ui: &mut Ui, detached: bool) {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
+        if !detached
+            && !self.keys_blocked
+            && self.dialog.is_none()
+            && ctx.input_mut(|input| {
+                input.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, Key::F)
+            })
+        {
+            self.editor.open = true;
+        }
+        if self.editor.open && !detached {
+            self.editor_ui(ui);
+            return;
+        }
         let t = Tokens::get(&ctx);
         let mut acts: Vec<Action> = std::mem::take(&mut self.queued);
 
@@ -3490,6 +3514,12 @@ impl RepoTab {
             }
             if search.clicked() {
                 acts.push(Action::ToggleSearch);
+            }
+            if icons::tool_button(ui, "folder-tree", "", true)
+                .on_hover_text(crate::i18n::tr("Find in files (Ctrl+Shift+F)"))
+                .clicked()
+            {
+                acts.push(Action::FindInFiles);
             }
             let open = icons::tool_button(ui, "external-link", "", true)
                 .on_hover_text(crate::i18n::tr("Open the folder…"));

@@ -374,6 +374,12 @@ impl App {
         if i >= self.tabs.len() {
             return;
         }
+        if let Some(Tab::Repo(repo)) = self.tabs.get_mut(i)
+            && repo.guard_editor_close()
+        {
+            self.active = i;
+            return;
+        }
         let closed = match self.tabs.remove(i) {
             Tab::Repo(r) => {
                 // Its graph filter outlives the tab.
@@ -1193,6 +1199,16 @@ impl eframe::App for App {
 
         self.poll_clone(&ctx);
         self.poll_update();
+
+        if ctx.input(|input| input.viewport().close_requested())
+            && let Some(index) = self.tabs.iter_mut().position(|tab| match tab {
+                Tab::Repo(repo) => repo.guard_editor_close(),
+                _ => false,
+            })
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.active = index;
+        }
 
         // Shortcuts.
         // A focused text field or the terminal keeps these keys for itself.

@@ -573,6 +573,10 @@ pub fn file_menu(
             if context_menu_item(ui, crate::i18n::tr("Open file"), egui::Key::O, true) {
                 acts.push(Action::OpenPath(rel.clone()));
             }
+            if rev.is_none() && ui.button(crate::i18n::tr("Edit in Ramal")).clicked() {
+                acts.push(Action::EditFile(path.to_owned(), None));
+                ui.close();
+            }
             if context_menu_item(ui, crate::i18n::tr("Open in editor"), egui::Key::E, true) {
                 acts.push(Action::OpenInEditor(rel.clone()));
             }

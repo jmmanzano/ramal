@@ -20,7 +20,14 @@ pub enum CodeColors {
 
 static CURRENT: RwLock<Option<CodeColors>> = RwLock::new(None);
 
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn generation() -> u64 {
+    GENERATION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn set_current(colors: CodeColors) {
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if let Ok(mut current) = CURRENT.write() {
         *current = Some(colors);
     }
