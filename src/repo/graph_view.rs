@@ -5,7 +5,7 @@ use egui::{
     Align2, Color32, CornerRadius, FontId, Key, Pos2, Rect, Response, Sense, Stroke, Ui, pos2, vec2,
 };
 
-use super::branch_filter::{local_ref, remote_ref};
+use super::branch_filter::{BranchFilter, local_ref, remote_ref};
 use super::columns::{Bar, Cols, MIN_COL_W, MIN_GRAPH_W, MIN_REFS_W};
 use super::widgets;
 use super::{
@@ -34,6 +34,19 @@ const HANDLE_WIDTH: f32 = 2.0;
 /// How far a handle sits left of the column it resizes.
 const HANDLE_GAP: f32 = 5.0;
 const AVATAR_D: f32 = 20.0;
+
+/// Apply the same ref visibility as the Git graph, which always keeps HEAD visible.
+fn timeline_visible_refs(refs: &Refs, filter: &BranchFilter) -> Refs {
+    let mut visible = refs.clone();
+    visible.local.retain(|branch| {
+        refs.current.as_deref() == Some(branch.name.as_str())
+            || filter.shows(&local_ref(&branch.name))
+    });
+    for (_, branches) in &mut visible.remotes {
+        branches.retain(|branch| filter.shows(&remote_ref(&branch.name)));
+    }
+    visible
+}
 
 #[derive(Clone, Copy)]
 struct RowLayout {
@@ -829,22 +842,21 @@ impl RepoTab {
             .enumerate()
             .map(|(i, c)| (c.hash.as_str(), i))
             .collect();
-        let visual_remotes: Vec<_> = self
-            .refs
+        let visible_refs = timeline_visible_refs(&self.refs, &self.graph_filter);
+        let visual_remotes: Vec<_> = visible_refs
             .local
             .iter()
-            .map(|local| timeline_remote(local, &self.refs, &self.commits, &index))
+            .map(|local| timeline_remote(local, &visible_refs, &self.commits, &index))
             .collect();
         // A tracking ref belongs to its local branch; unrelated remote refs remain separate.
-        let mut branches: Vec<(String, String, Vec<String>)> = self
-            .refs
+        let mut branches: Vec<(String, String, Vec<String>)> = visible_refs
             .local
             .iter()
             .map(|b| (b.name.clone(), b.target.clone(), Vec::new()))
             .collect();
-        for (_, remote_refs) in &self.refs.remotes {
+        for (_, remote_refs) in &visible_refs.remotes {
             for remote in remote_refs {
-                let local = timeline_remote_lane(remote, &self.refs.local, &visual_remotes);
+                let local = timeline_remote_lane(remote, &visible_refs.local, &visual_remotes);
                 if let Some(i) = local {
                     if !branches[i].2.contains(&remote.target) {
                         branches[i].2.push(remote.target.clone());
@@ -995,8 +1007,7 @@ impl RepoTab {
         let local_ahead: Vec<Vec<usize>> = branches
             .iter()
             .map(|(name, tip, _)| {
-                let Some(local) = self
-                    .refs
+                let Some(local) = visible_refs
                     .local
                     .iter()
                     .position(|branch| &branch.name == name)
@@ -2864,6 +2875,68 @@ fn edge(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timeline_filters_local_and_remote_refs_but_keeps_current_branch() {
+        let branch = |name: &str| git::Branch {
+            name: name.into(),
+            target: "shared".into(),
+            is_head: name == "main",
+            upstream: String::new(),
+            track: String::new(),
+        };
+        let refs = Refs {
+            local: vec![branch("main"), branch("feature")],
+            remotes: vec![(
+                "origin".into(),
+                vec![branch("origin/main"), branch("origin/feature")],
+            )],
+            current: Some("main".into()),
+            ..Default::default()
+        };
+        let mut filter = BranchFilter::default();
+        filter.hidden.extend([
+            local_ref("main"),
+            local_ref("feature"),
+            remote_ref("origin/feature"),
+        ]);
+        let visible = timeline_visible_refs(&refs, &filter);
+        assert_eq!(
+            visible
+                .local
+                .iter()
+                .map(|b| b.name.as_str())
+                .collect::<Vec<_>>(),
+            ["main"]
+        );
+        assert_eq!(
+            visible.remotes[0]
+                .1
+                .iter()
+                .map(|b| b.name.as_str())
+                .collect::<Vec<_>>(),
+            ["origin/main"]
+        );
+
+        filter.solo.insert(remote_ref("origin/feature"));
+        let visible = timeline_visible_refs(&refs, &filter);
+        assert_eq!(
+            visible
+                .local
+                .iter()
+                .map(|b| b.name.as_str())
+                .collect::<Vec<_>>(),
+            ["main"]
+        );
+        assert_eq!(
+            visible.remotes[0]
+                .1
+                .iter()
+                .map(|b| b.name.as_str())
+                .collect::<Vec<_>>(),
+            ["origin/feature"]
+        );
+    }
 
     #[test]
     fn ahead_highlighting_requires_a_loaded_first_parent_path_to_upstream() {
