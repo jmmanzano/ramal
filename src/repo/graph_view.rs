@@ -1929,12 +1929,7 @@ impl RepoTab {
             )
             .clicked()
         {
-            acts.push(Action::UndoableOps {
-                label: format!("Cherry-pick {short}"),
-                ops: ops(&[&["cherry-pick", &hash]]),
-                refresh: Refresh::All,
-                undo: Undo::HeadMove { mode: "--keep" },
-            });
+            acts.push(Action::Dialog(Dialog::cherry_pick(&hash)));
         }
         if ui
             .add_enabled(idle, egui::Button::new(crate::i18n::tr("Revert commit")))

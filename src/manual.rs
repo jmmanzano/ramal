@@ -46,6 +46,7 @@ const FEATURES: &[(&str, &[&str])] = &[
             "Double-click a branch's pill further on than the branch (its remote, say) to move the branch there: your uncommitted changes are stashed and brought back on top. When the two have diverged, the toolbar offers to rebase, merge or reset instead.",
             "Hover a branch in the left pane for its eye: hide it from the graph, or right-click it and Solo to draw only that one. The headers count the branches shown; the toolbar shows them all again.",
             "Right-click a commit or a pill for branches, tags, merge, rebase, cherry-pick, revert, reset and more.",
+            "When cherry-picking a commit, keep “Include source commit reference” checked to append a link to the original commit. Clear it to omit the reference.",
             "Search messages, authors and hashes, or switch to Code to find the commits that added or removed some text.",
             "Interactive rebase: reorder, reword, squash, fix up or drop commits, then start it.",
             "Right-click a commit of the checked-out branch to edit its message, move it up or down, or drop it, without the rebase screen.",
