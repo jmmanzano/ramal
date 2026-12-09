@@ -1,6 +1,6 @@
 # Manual de usuario de Ramal
 
-Ramal es un cliente gráfico de Git. Utiliza el Git instalado en tu equipo y respeta su configuración, sus credenciales y sus hooks. Este manual describe las funciones de Ramal 1.3.1. Puedes consultar también la ayuda integrada pulsando **F1** o el icono del libro.
+Ramal es un cliente gráfico de Git. Utiliza el Git instalado en tu equipo y respeta su configuración, sus credenciales y sus hooks. Este manual describe las funciones de Ramal 1.3.2. Puedes consultar también la ayuda integrada pulsando **F1** o el icono del libro.
 
 ## Índice
 
