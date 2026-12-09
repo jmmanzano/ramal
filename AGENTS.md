@@ -31,3 +31,7 @@ Consulta el README para las funciones, limitaciones, dependencias de sistema, es
 - Para cambios de Rust, ejecuta las comprobaciones pertinentes; la CI usa `cargo test --locked` y `cargo build --release --locked` en Linux y Windows. Usa `cargo fmt --check` y `cargo check --locked` cuando proceda.
 - Añade pruebas que cubran el comportamiento y las regresiones relevantes, especialmente para análisis Git, persistencia y operaciones de historial. Usa repositorios temporales para pruebas que escriban en Git; no modifiques el repositorio de trabajo ni remotos reales como efecto secundario.
 - La versión de la aplicación procede de `Cargo.toml` y `Cargo.lock`. El flujo de `.github/workflows/build.yml` comprueba que las etiquetas publicadas coincidan con `v` + versión y genera paquetes de Linux y Windows. No publiques ni crees etiquetas salvo petición explícita.
+
+## Agentes de Codex
+
+Cuando el usuario pida trabajar con el equipo de Ramal, usa `ramal_jefe` para definir el alcance y revisar la entrega. La sesión principal coordina las delegaciones a `ramal_ux` (auditoría, guía de estilos y FigCraft), `ramal_documentacion` (documentación técnica y manual de usuario) y `ramal_desarrollo` (implementación y verificación). Activa solo los perfiles necesarios y ordena los cambios si coinciden en los mismos archivos. Para un encargo de un solo perfil, puedes delegar directamente. Las instrucciones y ejemplos de uso están en [.codex/README.md](.codex/README.md).
