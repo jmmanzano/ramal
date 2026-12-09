@@ -19,6 +19,7 @@ const FEATURES: &[(&str, &[&str])] = &[
         "Repositories and tabs",
         &[
             "Open, create or clone a repository from the start page; recent ones are listed there.",
+            "On New tab, assign labels to recent repositories. Right-click a label heading to open or close all its repositories and choose a shared icon and colour. If several labels have a style, the first in label order takes precedence; without a styled label, the individual style is shown. Closing respects editor protection and skips busy repositories.",
             "One tab per repository. Changes made elsewhere (editor, terminal) show up by themselves.",
             "Right-click a tab to give it its own icon and highlight colour.",
             "Settings › Themes: four code styles, or a VS Code theme imported from your VS Code, which colours the whole window. The palette icon switches between Dark, Medium Gray and Light.",
