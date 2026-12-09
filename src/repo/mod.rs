@@ -365,6 +365,7 @@ struct Search {
 pub(crate) enum Action {
     Select(usize),
     SelectHash(String),
+    SelectBranch(String, String),
     SelectStash(usize),
     OpenDiff(DiffKey),
     OpenHistoryDiff(DiffKey),
@@ -586,6 +587,7 @@ pub struct RepoTab {
     /// A stash shown in the detail pane instead of a graph row.
     stash_view: Option<usize>,
     scroll_to: Option<usize>,
+    timeline_branch_target: Option<(String, String)>,
     /// The commit the detail pane is about (a graph row or a stash).
     detail_hash: Option<String>,
     detail: Option<CommitDetail>,
@@ -779,6 +781,7 @@ impl RepoTab {
             selected: None,
             stash_view: None,
             scroll_to: None,
+            timeline_branch_target: None,
             detail_hash: None,
             detail: None,
             detail_error: None,
@@ -2615,6 +2618,11 @@ impl RepoTab {
             }
             Action::Select(row) => self.select(row, ctx),
             Action::SelectHash(hash) => self.goto(&hash, ctx),
+            Action::SelectBranch(name, hash) => {
+                self.timeline_branch_target =
+                    self.branch_history_view.then(|| (name, hash.clone()));
+                self.goto(&hash, ctx);
+            }
             Action::SelectStash(i) => self.select_stash(i, ctx),
             Action::OpenDiff(key) => self.open_diff(key, ctx),
             Action::OpenHistoryDiff(key) => {

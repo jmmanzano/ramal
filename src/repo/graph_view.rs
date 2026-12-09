@@ -177,7 +177,10 @@ fn timeline_parent_lane(
 fn timeline_branch_priority(name: &str) -> u8 {
     match name {
         "main" | "master" => 0,
-        _ => 1,
+        "develop" | "development" => 1,
+        "release" => 2,
+        _ if name.starts_with("release/") => 2,
+        _ => 3,
     }
 }
 
@@ -944,9 +947,29 @@ impl RepoTab {
 
         // Give the conventional mainline first choice of shared first-parent history;
         // for other branches, newer tips win, with names breaking ties.
+        let priority = |name: &str| {
+            let short = if visible_refs.local.iter().any(|branch| branch.name == name) {
+                name
+            } else {
+                visible_refs
+                    .remotes
+                    .iter()
+                    .find_map(|(remote, refs)| {
+                        refs.iter()
+                            .any(|branch| branch.name == name)
+                            .then(|| {
+                                name.strip_prefix(remote.as_str())
+                                    .and_then(|s| s.strip_prefix('/'))
+                            })
+                            .flatten()
+                    })
+                    .unwrap_or(name)
+            };
+            timeline_branch_priority(short)
+        };
         branches.sort_by(|a, b| {
-            timeline_branch_priority(&a.0)
-                .cmp(&timeline_branch_priority(&b.0))
+            priority(&a.0)
+                .cmp(&priority(&b.0))
                 .then_with(|| {
                     index
                         .get(a.1.as_str())
@@ -1074,7 +1097,26 @@ impl RepoTab {
         let lane_h = 78.0_f32;
         let lane_id = ui.id().with("timeline-selected-lane");
         let mut selected_lane = ui.data(|d| d.get_temp::<String>(lane_id));
-        let mut navigation_target: Option<(usize, usize)> = None;
+        let mut navigation_target: Option<(usize, usize)> =
+            self.timeline_branch_target.take().and_then(|(name, hash)| {
+                let row = index.get(hash.as_str()).copied()?;
+                let lane = branches.iter().position(|b| b.0 == name).or_else(|| {
+                    visible_refs
+                        .remotes
+                        .iter()
+                        .flat_map(|(_, refs)| refs)
+                        .find(|b| b.name == name)
+                        .and_then(|remote| {
+                            timeline_remote_lane(remote, &visible_refs.local, &visual_remotes)
+                        })
+                        .and_then(|local| {
+                            branches
+                                .iter()
+                                .position(|b| b.0 == visible_refs.local[local].name)
+                        })
+                })?;
+                Some((row, lane))
+            });
         if !ui.ctx().egui_wants_keyboard_input() && self.dialog.is_none() && !self.keys_blocked {
             if let Some(row) = self.selected.filter(|&row| row < self.commits.len()) {
                 let lane = selected_lane
@@ -1217,7 +1259,7 @@ impl RepoTab {
                 );
                 ui.scroll_to_rect(
                     egui::Rect::from_center_size(point, egui::vec2(24.0, 24.0)),
-                    None,
+                    Some(egui::Align::Center),
                 );
             }
             for (lane, (name, _, _)) in branches.iter().enumerate() {
@@ -2925,6 +2967,15 @@ fn edge(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn main_develop_and_release_take_priority_over_features() {
+        use super::timeline_branch_priority as rank;
+        assert!(rank("main") < rank("develop"));
+        assert!(rank("develop") < rank("release/1.3"));
+        assert!(rank("release/1.3") < rank("feature/main"));
+        assert_eq!(rank("feature/main"), rank("fix/release"));
+    }
+
     use super::*;
 
     #[test]

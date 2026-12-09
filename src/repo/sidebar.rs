@@ -111,8 +111,19 @@ impl RepoTab {
                     )));
                 }
                 if open {
+                    let mut local = local;
+                    local.sort_by(|a, b| a.name.cmp(&b.name));
+                    let mut group = String::new();
+                    let mut expanded = true;
                     for b in local {
-                        self.local_branch_row(ui, acts, b, idle);
+                        let (prefix, name) = branch_group(&b.name);
+                        if prefix != group {
+                            group = prefix.to_owned();
+                            expanded = group.is_empty() || branch_group_header(ui, "local", &group);
+                        }
+                        if expanded {
+                            self.local_branch_row(ui, acts, b, name, idle);
+                        }
                     }
                 }
 
@@ -217,7 +228,14 @@ impl RepoTab {
             });
     }
 
-    fn local_branch_row(&self, ui: &mut Ui, acts: &mut Vec<Action>, b: &Branch, idle: bool) {
+    fn local_branch_row(
+        &self,
+        ui: &mut Ui,
+        acts: &mut Vec<Action>,
+        b: &Branch,
+        name: &str,
+        idle: bool,
+    ) {
         let (ahead, behind) = b.ahead_behind();
         // Checked out in another worktree: git won't check it out here too.
         let elsewhere = self
@@ -230,7 +248,7 @@ impl RepoTab {
         let eye = (!b.is_head).then(|| self.graph_filter.shows(&full));
         let (r, eye_clicked) = branch_row(
             ui,
-            &b.name,
+            name,
             b.is_head,
             ahead,
             behind,
@@ -261,7 +279,7 @@ impl RepoTab {
         } else if r.double_clicked() && !b.is_head && idle {
             acts.push(Action::Checkout(b.name.clone()));
         } else if r.clicked() {
-            acts.push(Action::SelectHash(b.target.clone()));
+            acts.push(Action::SelectBranch(b.name.clone(), b.target.clone()));
         }
         egui::Popup::context_menu(&r)
             .style(crate::theme::menu_style)
@@ -721,15 +739,28 @@ impl RepoTab {
             if !expanded {
                 continue;
             }
+            let mut branches = branches;
+            branches.sort_by(|a, b| a.name.cmp(&b.name));
+            let mut group = String::new();
+            let mut group_expanded = true;
             for b in branches {
                 let short = b
                     .name
                     .strip_prefix(&format!("{}/", remote.name))
                     .unwrap_or(&b.name);
+                let (prefix, display_name) = branch_group(short);
+                if prefix != group {
+                    group = prefix.to_owned();
+                    group_expanded =
+                        group.is_empty() || branch_group_header(ui, &remote.name, &group);
+                }
+                if !group_expanded {
+                    continue;
+                }
                 let has_pr = self.prs.iter().any(|p| p.branch == short);
                 let full = remote_ref(&b.name);
                 let (r, eye_clicked) =
-                    branch_row_indented(ui, short, has_pr, self.graph_filter.shows(&full));
+                    branch_row_indented(ui, display_name, has_pr, self.graph_filter.shows(&full));
                 if eye_clicked {
                     acts.push(Action::BranchFilter(Change::Toggle(full.clone())));
                 }
@@ -737,7 +768,7 @@ impl RepoTab {
                 if r.double_clicked() && idle {
                     acts.push(Action::CheckoutRemote(b.name.clone()));
                 } else if r.clicked() {
-                    acts.push(Action::SelectHash(b.target.clone()));
+                    acts.push(Action::SelectBranch(b.name.clone(), b.target.clone()));
                 }
                 egui::Popup::context_menu(&r)
                     .style(crate::theme::menu_style)
@@ -1207,6 +1238,46 @@ impl RepoTab {
             });
         }
     }
+}
+
+/// Group by the first path component while retaining the rest of the branch name.
+fn branch_group(name: &str) -> (&str, &str) {
+    name.split_once('/').unwrap_or(("", name))
+}
+
+fn branch_group_header(ui: &mut Ui, scope: &str, group: &str) -> bool {
+    let t = Tokens::get(ui.ctx());
+    let id = ui.id().with(("branch-group", scope, group));
+    let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(true);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
+    if response.hovered() {
+        ui.painter().rect_filled(rect, 0.0, t.hover);
+    }
+    if response.clicked() {
+        open = !open;
+        ui.data_mut(|d| d.insert_temp(id, open));
+    }
+    let y = rect.center().y;
+    icons::paint(
+        ui,
+        Rect::from_center_size(pos2(rect.left() + 24.0, y), vec2(12.0, 12.0)),
+        if open {
+            "chevron-down"
+        } else {
+            "chevron-right"
+        },
+        11.0,
+        t.text_faint,
+    );
+    ui.painter().text(
+        pos2(rect.left() + 38.0, y),
+        Align2::LEFT_CENTER,
+        format!("{group}/"),
+        theme::medium(12.5),
+        t.text_dim,
+    );
+    open
 }
 
 /// A branch: icon (a check for the checked-out one), name, ahead/behind counts.
