@@ -372,6 +372,9 @@ impl RepoTab {
                 ui.collapsing(crate::i18n::tr("Repository branch styles"), |ui| {
                     self.branch_styles_settings(ui)
                 });
+                ui.collapsing(crate::i18n::tr("Repository author colours"), |ui| {
+                    self.author_colors_settings(ui)
+                });
             });
     }
 
@@ -407,39 +410,54 @@ impl RepoTab {
         ui.label(crate::i18n::tr(
             "Choose a global task template for this repository. Create templates in Settings.",
         ));
-        let selected = self
-            .task_template
-            .as_ref()
-            .and_then(|id| templates.iter().find(|t| &t.id == id));
-        let label = match (selected, &self.task_template) {
-            (Some(t), _) => t.name.as_str(),
-            (None, Some(_)) => crate::i18n::tr("Template no longer exists"),
-            (None, None) => crate::i18n::tr("None"),
+        let default_label = match templates.iter().find(|t| t.is_default) {
+            Some(template) => {
+                crate::i18n::message("Use default ({name})", &[("name", &template.name)])
+            }
+            None => crate::i18n::tr("Use default (none configured)").to_owned(),
         };
-        egui::ComboBox::from_id_salt("repo-task-template")
-            .selected_text(label)
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.task_template, None, crate::i18n::tr("None"));
-                for template in &templates {
+        let label = match self.task_template.as_deref() {
+            None => default_label.as_str(),
+            Some(crate::task_links::DISABLED) => crate::i18n::tr("None"),
+            Some(id) => templates
+                .iter()
+                .find(|t| t.id == id)
+                .map_or(crate::i18n::tr("Template no longer exists"), |t| {
+                    t.name.as_str()
+                }),
+        };
+        ui.add_enabled_ui(!self.task_link_load_failed, |ui| {
+            egui::ComboBox::from_id_salt("repo-task-template")
+                .selected_text(label)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.task_template, None, &default_label);
                     ui.selectable_value(
                         &mut self.task_template,
-                        Some(template.id.clone()),
-                        &template.name,
+                        Some(crate::task_links::DISABLED.to_owned()),
+                        crate::i18n::tr("None"),
                     );
-                }
-            });
-        if ui
-            .button(crate::i18n::tr("Save repository task template"))
-            .clicked()
-        {
-            self.task_link_error = match &self.branch_style_path {
-                Some(p) => {
-                    crate::task_links::save(&crate::task_links::repo_path(p), &self.task_template)
-                        .err()
-                }
-                None => Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
-            };
-        }
+                    for template in &templates {
+                        ui.selectable_value(
+                            &mut self.task_template,
+                            Some(template.id.clone()),
+                            &template.name,
+                        );
+                    }
+                });
+            if ui
+                .button(crate::i18n::tr("Save repository task template"))
+                .clicked()
+            {
+                self.task_link_error = match &self.branch_style_path {
+                    Some(p) => crate::task_links::save(
+                        &crate::task_links::repo_path(p),
+                        &self.task_template,
+                    )
+                    .err(),
+                    None => Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
+                };
+            }
+        });
         if let Some(error) = &self.task_link_error {
             ui.colored_label(Tokens::get(ui.ctx()).danger, error);
         }
@@ -829,10 +847,7 @@ impl RepoTab {
             .err();
     }
 
-    fn author_colors_editor(&mut self, ctx: &egui::Context) {
-        if !self.author_colors_open {
-            return;
-        }
+    fn author_colors_settings(&mut self, ui: &mut Ui) {
         let mut authors = std::collections::BTreeMap::new();
         for c in &self.history {
             if !c.email.trim().is_empty() || !c.author.trim().is_empty() {
@@ -844,52 +859,43 @@ impl RepoTab {
         for key in self.author_colors.colors.keys() {
             authors.entry(key.clone()).or_insert_with(|| key.clone());
         }
-        let mut open = true;
         let mut changed = false;
-        egui::Window::new(crate::i18n::tr("Repository author colours"))
-            .id(egui::Id::new(("author-colors", &self.path)))
-            .open(&mut open).show(ctx, |ui| {
-                ui.label(crate::i18n::tr("Choose colours for authors in the loaded history. Unconfigured authors use the graph colour."));
-                egui::ScrollArea::vertical().max_height(400.0).show(ui, |ui| {
-                    for (key, label) in &authors {
-                        ui.push_id(key, |ui| ui.horizontal(|ui| {
-                            let mut active = self.author_colors.colors.contains_key(key);
-                            if ui.checkbox(&mut active, label).changed() {
-                                if active { self.author_colors.colors.insert(key.clone(), [230, 160, 65]); }
-                                else { self.author_colors.colors.remove(key); }
-                                changed = true;
-                            }
-                            if let Some(rgb) = self.author_colors.colors.get_mut(key) {
-                                changed |= ui.color_edit_button_srgb(rgb).changed();
-                            }
-                        }));
-                    }
-                });
-                if let Some(error) = &self.author_colors_error { ui.colored_label(Tokens::get(ctx).danger, error); }
+        ui.add_enabled_ui(!self.author_colors_load_failed, |ui| {
+            changed |= ui.checkbox(
+                &mut self.author_colors.enabled,
+                crate::i18n::tr("Colour commits by author"),
+            ).changed();
+            ui.label(crate::i18n::tr("Choose colours for authors in the loaded history. Unconfigured authors use the graph colour."));
+            if authors.is_empty() {
+                ui.label(crate::i18n::tr("No commits yet"));
+            }
+            egui::ScrollArea::vertical().id_salt("author-colors-list").max_height(400.0).show(ui, |ui| {
+                for (key, label) in &authors {
+                    ui.push_id(key, |ui| ui.horizontal(|ui| {
+                        let mut active = self.author_colors.colors.contains_key(key);
+                        if ui.checkbox(&mut active, label).changed() {
+                            if active { self.author_colors.colors.insert(key.clone(), [230, 160, 65]); }
+                            else { self.author_colors.colors.remove(key); }
+                            changed = true;
+                        }
+                        if let Some(rgb) = self.author_colors.colors.get_mut(key) {
+                            changed |= ui.color_edit_button_srgb(rgb).changed();
+                        }
+                    }));
+                }
             });
-        self.author_colors_open = open;
+        });
         if changed {
             self.save_author_colors();
+        }
+        if let Some(error) = &self.author_colors_error {
+            ui.colored_label(Tokens::get(ui.ctx()).danger, error);
         }
     }
 
     /// Plastic-inspired timeline: branches are horizontal lanes and commits are placed by date.
     fn branch_history_view(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
         let t = Tokens::get(ui.ctx());
-        let previous_enabled = self.author_colors.enabled;
-        ui.horizontal(|ui| {
-            ui.checkbox(
-                &mut self.author_colors.enabled,
-                crate::i18n::tr("Colour commits by author"),
-            );
-            if ui.button(crate::i18n::tr("Author colours…")).clicked() {
-                self.author_colors_open = true;
-            }
-        });
-        if previous_enabled != self.author_colors.enabled {
-            self.save_author_colors();
-        }
-        self.author_colors_editor(ui.ctx());
         let index: std::collections::HashMap<_, _> = self
             .commits
             .iter()

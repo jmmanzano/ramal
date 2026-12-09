@@ -558,7 +558,6 @@ pub struct RepoTab {
     author_colors: crate::author_colors::AuthorColors,
     author_colors_error: Option<String>,
     author_colors_load_failed: bool,
-    author_colors_open: bool,
     branch_style_path: Option<PathBuf>,
     branch_style_error: Option<String>,
     repo_settings_open: bool,
@@ -568,6 +567,7 @@ pub struct RepoTab {
     branch_style_dirty: bool,
     task_template: Option<String>,
     task_link_error: Option<String>,
+    task_link_load_failed: bool,
     repo_git_draft: crate::settings::RepoGitSettings,
     repo_git_error: Option<String>,
     patch_open: bool,
@@ -721,10 +721,10 @@ impl RepoTab {
         let (task_template, task_link_error) = match branch_style_path.as_deref() {
             Some(p) => match crate::task_links::load(&crate::task_links::repo_path(p)) {
                 Ok(id) => (id, None),
-                Err(e) => (None, Some(e)),
+                Err(e) => (Some(crate::task_links::DISABLED.to_owned()), Some(e)),
             },
             None => (
-                None,
+                Some(crate::task_links::DISABLED.to_owned()),
                 Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
             ),
         };
@@ -756,7 +756,6 @@ impl RepoTab {
             author_colors_load_failed: author_colors_error.is_some(),
             author_colors,
             author_colors_error,
-            author_colors_open: false,
             branch_style_path,
             branch_style_local,
             branch_style_error,
@@ -765,6 +764,7 @@ impl RepoTab {
             branch_style_assignments: HashMap::new(),
             branch_style_dirty: true,
             task_template,
+            task_link_load_failed: task_link_error.is_some(),
             task_link_error,
             repo_git_draft,
             repo_git_error: None,

@@ -22,6 +22,7 @@ const FEATURES: &[(&str, &[&str])] = &[
             "One tab per repository. Changes made elsewhere (editor, terminal) show up by themselves.",
             "Right-click a tab to give it its own icon and highlight colour.",
             "Settings › Themes: four code styles, or a VS Code theme imported from your VS Code, which colours the whole window. The palette icon switches between Dark, Medium Gray and Light.",
+            "Settings and repository settings are organised into collapsible sections; open a section to change its options.",
             "Drag a tab along the strip to reorder the tabs.",
         ],
     ),
@@ -31,7 +32,7 @@ const FEATURES: &[(&str, &[&str])] = &[
             "WSL folders use their distribution's Git automatically; other folders use local Git. Use Git / SSH in the repository settings to override its environment, executable or SSH config, then restart ramal.",
             "In Settings, manage public SSH keys and edit SSH config for the local system or a WSL distribution. Key generation asks for a passphrase in the terminal.",
             "WSL Git uses its distribution's SSH configuration. Protected keys must be unlocked in an SSH agent available to WSL processes.",
-            "Add task URL templates in Settings, select one in Task links in the repository settings, then right-click a branch to open its task in the configured browser or another browser.",
+            "In Settings › Task links, add a URL template and mark Default for repositories to use it in repositories that inherit the default. In Repository settings › Repository task links, choose Use default, a specific template or None, then save. Right-click a branch to open its task.",
         ],
     ),
     (
@@ -39,6 +40,7 @@ const FEATURES: &[(&str, &[&str])] = &[
         &[
             "In the branch timeline, a continuous background marks the local stretch after its remote when the remote tip is on the loaded first-parent history. Remote branches with the same name and tip share that lane. Without an upstream, a single matching remote branch can be grouped visually.",
             "In the branch timeline, an extra ring marks commits with Git tags. Hover to see the tags and use the context menu to check one out. Branch names stay visible while scrolling along their lanes.",
+            "In Repository settings › Repository author colours, enable Colour commits by author and choose colours for authors in the loaded history. Authors without a configured colour use the graph colour.",
             "Every branch with its pill on its latest commit: solid for the checked-out one, a laptop when it is local, a cloud when a remote has it.",
             "Double-click a pill to check that branch out; hover +N to see every branch of the commit, and right-click any of them.",
             "A pill too narrow for its name shows it whole while the pointer is on it.",
@@ -74,7 +76,7 @@ const FEATURES: &[(&str, &[&str])] = &[
             "Choose Edit in Ramal from a working-tree file's menu to edit UTF-8 text. Use Find next, Replace next or Replace all in file, then save with Ctrl+S (Cmd+S on macOS).",
             "Find in files (Ctrl+Shift+F) opens in the central pane and searches tracked and non-ignored untracked files for literal text. Ctrl+F, Ctrl+H and Ctrl+L focus the search, replacement and path filter; Ctrl+Enter searches and Esc closes it (use Cmd on macOS). Open a result to edit, or confirm Replace in files to write the replacements to disk.",
             "Double-click a line of a diff (or right-click it) to open the file in your editor at that line; the <> button opens it at the first change. The editor is set in Settings.",
-            "Enable AI commit messages in Settings and choose Ollama, Codex CLI or GitHub Copilot CLI. Configure Ollama's server and model, or install and sign in to the chosen CLI. Ramal loads the available models from the Codex or Copilot CLI and selects its current model; you can change it in the model picker. Click the sparkle beside Commit to generate a summary and description from staged changes; Ramal fills both fields directly and asks before replacing existing text. CLI providers run in a temporary empty directory with execution restricted; the staged diff is sent to the selected provider. Copilot CLI stores its local session history in its usual data directory.",
+            "Enable AI commit messages in Settings and choose Ollama, Codex CLI or GitHub Copilot CLI. Configure Ollama's server and model, or install and sign in to the chosen CLI. Click Refresh models to query the Codex or Copilot CLI and choose a model, or enter one manually. Click the sparkle beside Commit to generate a summary and description from staged changes; Ramal fills both fields directly and asks before replacing existing text. CLI providers run in a temporary empty directory with execution restricted; the staged diff is sent to the selected provider. Copilot CLI stores its local session history in its usual data directory.",
             "Write the summary and description and commit; amend the last commit; pick the identity you commit as.",
             "Double-click a commit's message in the right pane to edit it (any commit of the checked-out branch with no merges after it).",
             "Undo and redo commits, merges, rebases, resets, checkouts, branches, tags and stashes.",
