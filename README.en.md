@@ -52,7 +52,7 @@ External diff window, with file history on the left, the selected revision compa
 **Repositories and tabs**
 
 - Home page checks whether `git` is installed, and lets you open, create (`git init`) or clone repositories and access recent ones.
-- Add one or more labels to each recent repository. Repositories with multiple labels appear in each matching group.
+- On **New tab**, add one or more labels to each recent repository. Repositories with multiple labels appear in each matching group. Right-click a label heading and choose **Open all repositories in this tag**, **Close all repositories in this tag**, or configure its icon and colour under **Tag appearance**. If a repository has multiple styled labels, the first one in its label order takes precedence; without a styled label, its individual style is shown. Closing respects editor protection and skips busy repositories.
 - Browser-style tabs, one per repository: Ctrl+T, Ctrl+W and middle-click; Ctrl+Shift+T reopens the most recently closed tab. Open tabs, recent repositories, theme and settings are remembered.
 - Changes made in the editor, terminal or other programs appear automatically through folder watching.
 

@@ -34,6 +34,7 @@ struct Saved {
     active: usize,
     recent: Vec<PathBuf>,
     repository_tags: BTreeMap<PathBuf, String>,
+    tag_looks: BTreeMap<String, TabLook>,
     theme: ThemeKind,
     clone_parent: Option<PathBuf>,
     settings: Settings,
@@ -74,6 +75,7 @@ pub struct App {
     active: usize,
     recent: Vec<PathBuf>,
     repository_tags: BTreeMap<PathBuf, String>,
+    tag_looks: BTreeMap<String, TabLook>,
     theme: ThemeKind,
     clone_parent: Option<PathBuf>,
     error: Option<String>,
@@ -179,6 +181,7 @@ impl App {
             active: 0,
             recent: saved.recent,
             repository_tags: saved.repository_tags,
+            tag_looks: saved.tag_looks,
             theme: saved.theme,
             clone_parent: saved.clone_parent,
             settings: saved.settings.clone(),
@@ -582,7 +585,13 @@ impl App {
                 // By the pointer, not `hovered()`: over the close button, that one has the hover.
                 let hovered = dragging.is_none() && ui.rect_contains_pointer(rect);
                 let look = match tab {
-                    Tab::Repo(r) => self.tab_looks.get(&r.path).unwrap_or(&default_look),
+                    Tab::Repo(r) => effective_repo_look(
+                        &r.path,
+                        &self.repository_tags,
+                        &self.tag_looks,
+                        &self.tab_looks,
+                    )
+                    .unwrap_or(&default_look),
                     Tab::Home | Tab::Settings => &default_look,
                 };
                 let accent = look.color.color(&t);
@@ -673,7 +682,8 @@ impl App {
                     egui::Popup::context_menu(&resp)
                         .style(crate::theme::menu_style)
                         .show(|ui| {
-                            if let Some(new) = tab_look::menu(ui, look) {
+                            let individual = self.tab_looks.get(&r.path).unwrap_or(&default_look);
+                            if let Some(new) = tab_look::menu(ui, individual) {
                                 restyle = Some((r.path.clone(), new));
                             }
                         });
@@ -824,6 +834,7 @@ impl App {
         let mut open = None;
         let mut forget = None;
         let mut action = None;
+        let mut group_action: Option<(bool, Vec<PathBuf>)> = None;
 
         egui::ScrollArea::vertical()
             .auto_shrink(false)
@@ -934,20 +945,30 @@ impl App {
                                 .chain(untagged.into_iter().map(|indices| (None, indices)))
                             {
                                 let title = tag.as_deref().unwrap_or(crate::i18n::tr("Untagged"));
-                                egui::CollapsingHeader::new(format!(
-                                    "{} ({})",
-                                    title,
-                                    indices.len()
-                                ))
+                                let style = tag.as_ref().and_then(|tag| self.tag_looks.get(tag)).cloned();
+                                let full_heading = format!("{} ({})", title, indices.len());
+                                let mut display_heading = full_heading.clone();
+                                let max_text_width = (ui.available_width() - 70.0).max(0.0);
+                                let font = egui::TextStyle::Button.resolve(ui.style());
+                                if ui.painter().layout_no_wrap(display_heading.clone(), font.clone(), t.text).size().x > max_text_width {
+                                    while !display_heading.is_empty() && ui.painter().layout_no_wrap(format!("{display_heading}…"), font.clone(), t.text).size().x > max_text_width {
+                                        display_heading.pop();
+                                    }
+                                    display_heading.push('…');
+                                }
+                                let mut heading = RichText::new(display_heading);
+                                if let Some(look) = &style { heading = heading.color(look.color.color(&t)); }
+                                let response = egui::CollapsingHeader::new(heading)
                                 .id_salt(("repository_group", &tag))
                                 .default_open(true)
                                 .show(ui, |ui| {
                                     for i in indices {
                                         let path = &self.recent[i];
+                                        let look = effective_repo_look(path, &self.repository_tags, &self.tag_looks, &self.tab_looks).cloned().unwrap_or_default();
                                         let tags =
                                             self.repository_tags.entry(path.clone()).or_default();
                                         ui.push_id((&tag, path), |ui| {
-                                            match recent_row(ui, path, tags, &known_tags) {
+                                            match recent_row(ui, path, tags, &known_tags, &look) {
                                                 Some(RecentClick::Open) => {
                                                     open = Some(path.clone())
                                                 }
@@ -957,6 +978,37 @@ impl App {
                                         });
                                     }
                                 });
+                                if let Some(look) = &style {
+                                    let rect = response.header_response.rect;
+                                    icons::paint(ui, Rect::from_center_size(pos2(rect.right() + 12.0, rect.center().y), vec2(16.0, 16.0)), look.icon(), 14.0, look.color.color(&t));
+                                }
+                                response.header_response.clone().on_hover_text(full_heading);
+                                if let Some(tag) = &tag {
+                                    let paths: Vec<_> = self.recent.iter().filter(|path| self.repository_tags.get(*path).is_some_and(|tags| parse_repository_tags(tags).contains(tag))).cloned().collect();
+                                    egui::Popup::context_menu(&response.header_response)
+                                        .style(crate::theme::menu_style)
+                                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                                        .show(|ui| {
+                                            if ui.button(crate::i18n::tr("Open all repositories in this tag")).clicked() {
+                                                group_action = Some((true, paths.clone()));
+                                                ui.close();
+                                            }
+                                            if ui.button(crate::i18n::tr("Close all repositories in this tag")).clicked() {
+                                                group_action = Some((false, paths.clone()));
+                                                ui.close();
+                                            }
+                                            ui.separator();
+                                            ui.label(crate::i18n::tr("Tag appearance"));
+                                            ui.label(RichText::new(crate::i18n::tr("The first styled tag in a repository's tag list takes precedence over its individual appearance.")).small());
+                                            let look = style.clone().unwrap_or_default();
+                                            if let Some(new) = tab_look::menu(ui, &look) {
+                                                self.tag_looks.insert(tag.clone(), new);
+                                            }
+                                            if style.is_some() && ui.button(crate::i18n::tr("Remove tag appearance")).clicked() {
+                                                self.tag_looks.remove(tag);
+                                            }
+                                        });
+                                }
                             }
                         });
                     }
@@ -971,6 +1023,50 @@ impl App {
         }
         if let Some(path) = open {
             self.open_repo(&path, &ctx);
+        }
+        if let Some((opening, paths)) = group_action {
+            if opening {
+                let mut errors = Vec::new();
+                for path in paths {
+                    self.open_repo(&path, &ctx);
+                    if let Some(error) = self.error.take() {
+                        errors.push(format!("{}: {error}", path.display()));
+                    }
+                }
+                if !errors.is_empty() {
+                    let error = errors.join("\n");
+                    self.error = Some(error.clone());
+                    self.toasts.push(Toast {
+                        text: error,
+                        error: true,
+                        until: std::time::Instant::now() + std::time::Duration::from_secs(12),
+                    });
+                }
+            } else {
+                let mut skipped = false;
+                for path in paths {
+                    if let Some(i) = self.tabs.iter().position(
+                        |tab| matches!(tab, Tab::Repo(repo) if same_path(&repo.path, &path)),
+                    ) {
+                        if matches!(self.tabs.get(i), Some(Tab::Repo(repo)) if repo.is_busy()) {
+                            skipped = true;
+                            continue;
+                        }
+                        let before = self.tabs.len();
+                        self.close_tab(i);
+                        if self.tabs.len() == before {
+                            break;
+                        }
+                    }
+                }
+                if skipped {
+                    self.toasts.push(Toast {
+                        text: crate::i18n::tr("Busy repositories were not closed.").to_owned(),
+                        error: true,
+                        until: std::time::Instant::now() + std::time::Duration::from_secs(6),
+                    });
+                }
+            }
         }
         if let Some(i) = forget {
             let path = self.recent.remove(i);
@@ -1380,6 +1476,7 @@ impl eframe::App for App {
             active,
             recent: self.recent.clone(),
             repository_tags: self.repository_tags.clone(),
+            tag_looks: self.tag_looks.clone(),
             theme: self.theme,
             clone_parent: self.clone_parent.clone(),
             settings: self.settings.clone(),
@@ -1459,11 +1556,25 @@ fn parse_repository_tags(tags: &str) -> Vec<String> {
     result
 }
 
+fn effective_repo_look<'a>(
+    path: &Path,
+    tags: &BTreeMap<PathBuf, String>,
+    tag_looks: &'a BTreeMap<String, TabLook>,
+    individual: &'a BTreeMap<PathBuf, TabLook>,
+) -> Option<&'a TabLook> {
+    tags.get(path)
+        .into_iter()
+        .flat_map(|tags| parse_repository_tags(tags))
+        .find_map(|tag| tag_looks.get(&tag))
+        .or_else(|| individual.get(path))
+}
+
 fn recent_row(
     ui: &mut Ui,
     path: &Path,
     tags: &mut String,
     known_tags: &[String],
+    look: &TabLook,
 ) -> Option<RecentClick> {
     let t = Tokens::get(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
@@ -1475,9 +1586,9 @@ fn recent_row(
     icons::paint(
         ui,
         Rect::from_center_size(pos2(rect.left() + 20.0, y), vec2(18.0, 18.0)),
-        "folder-git-2",
+        look.icon(),
         16.0,
-        t.icon,
+        look.color.color(&t),
     );
     let name = path
         .file_name()
@@ -2048,7 +2159,7 @@ fn notify(text: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Saved, fuzzy, parse_repository_tags, window_icon};
+    use super::{Saved, effective_repo_look, fuzzy, parse_repository_tags, window_icon};
     use crate::tab_look::{TabColor, TabLook};
 
     #[test]
@@ -2064,6 +2175,7 @@ mod tests {
         let saved: Saved = serde_json::from_str(r#"{"recent":["/tmp/repo"]}"#)?;
         assert_eq!(saved.recent.len(), 1);
         assert!(saved.repository_tags.is_empty());
+        assert!(saved.tag_looks.is_empty());
         Ok(())
     }
 
@@ -2100,6 +2212,60 @@ mod tests {
                 |b| b.tab_looks.get(std::path::Path::new("C:/code/app")) == Some(&look)
             )
         );
+    }
+
+    #[test]
+    fn tag_looks_persist_and_follow_label_order_without_destroying_individual_style()
+    -> Result<(), serde_json::Error> {
+        let path = std::path::PathBuf::from("/repo");
+        let individual = TabLook {
+            icon: Some("code".into()),
+            color: TabColor::Green,
+        };
+        let first = TabLook {
+            icon: Some("rocket".into()),
+            color: TabColor::Purple,
+        };
+        let second = TabLook {
+            icon: Some("server".into()),
+            color: TabColor::Red,
+        };
+        let mut saved = Saved::default();
+        saved
+            .repository_tags
+            .insert(path.clone(), "work, personal".into());
+        saved.tab_looks.insert(path.clone(), individual.clone());
+        saved.tag_looks.insert("work".into(), first.clone());
+        saved.tag_looks.insert("personal".into(), second.clone());
+        let json = serde_json::to_string(&saved)?;
+        let mut restored: Saved = serde_json::from_str(&json)?;
+        assert!(
+            effective_repo_look(
+                &path,
+                &restored.repository_tags,
+                &restored.tag_looks,
+                &restored.tab_looks
+            ) == Some(&first)
+        );
+        restored.tag_looks.remove("work");
+        assert!(
+            effective_repo_look(
+                &path,
+                &restored.repository_tags,
+                &restored.tag_looks,
+                &restored.tab_looks
+            ) == Some(&second)
+        );
+        restored.tag_looks.clear();
+        assert!(
+            effective_repo_look(
+                &path,
+                &restored.repository_tags,
+                &restored.tag_looks,
+                &restored.tab_looks
+            ) == Some(&individual)
+        );
+        Ok(())
     }
 
     #[test]

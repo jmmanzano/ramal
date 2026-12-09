@@ -52,7 +52,7 @@ Ventana externa de diferencias: muestra el historial del archivo a la izquierda,
 **Repositorios y pestañas**
 
 - Página de inicio para comprobar la instalación de `git`, abrir, crear (`git init`) o clonar repositorios y acceder a los recientes.
-- Añade una o varias etiquetas a cada repositorio reciente para organizarlo en grupos; un repositorio con varias etiquetas aparece en cada grupo correspondiente.
+- En **Nueva pestaña**, añade una o varias etiquetas a cada repositorio reciente para organizarlo en grupos; un repositorio con varias etiquetas aparece en cada grupo correspondiente. Haz clic derecho en la cabecera de una etiqueta y elige **Abrir todos los repositorios de esta etiqueta**, **Cerrar todos los repositorios de esta etiqueta** o configura su icono y color en **Apariencia de la etiqueta**. Si un repositorio tiene varias etiquetas con estilo, se usa la primera según el orden de sus etiquetas; sin etiquetas con estilo se muestra el estilo individual. El cierre respeta la protección del editor y omite los repositorios ocupados.
 - Pestañas como las de un navegador, una por repositorio: Ctrl+T, Ctrl+W y clic central; Ctrl+Shift+T vuelve a abrir la última cerrada. Se recuerdan las pestañas abiertas, los repositorios recientes, el tema y los ajustes.
 - Los cambios realizados desde el editor, la terminal u otros programas aparecen automáticamente gracias a la vigilancia de la carpeta.
 
