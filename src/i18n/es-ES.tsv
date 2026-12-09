@@ -769,3 +769,7 @@ Copilot returned an invalid model response.	Copilot ha devuelto una respuesta de
 Copilot could not load its models.	Copilot no pudo cargar sus modelos.
 Copilot CLI could not access authentication for model loading.	La CLI de Copilot no ha podido acceder a la autenticación para cargar los modelos.
 Copilot did not return any available models.	Copilot no ha devuelto ningún modelo disponible.
+Cherry-pick commit	Aplicar cherry-pick del commit
+Cherry-pick	Hacer cherry-pick
+Include source commit reference	Incluir referencia al commit de origen
+When cherry-picking a commit, keep “Include source commit reference” checked to append a link to the original commit. Clear it to omit the reference.	Al aplicar cherry-pick a un commit, mantén marcada «Incluir referencia al commit de origen» para añadir un enlace al commit original. Desmárcala para omitir la referencia.

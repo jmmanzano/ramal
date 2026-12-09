@@ -1148,6 +1148,7 @@ pub struct WorkStatus {
     pub unstaged: Vec<StatusFile>,
     pub conflicted: Vec<StatusFile>,
     pub in_progress: Option<InProgress>,
+    pub cherry_pick_head: Option<String>,
     /// Message git prepared for the pending merge / cherry-pick / revert commit.
     pub prepared_message: Option<String>,
 }
@@ -1259,6 +1260,11 @@ pub fn status(repo: &Path) -> Result<WorkStatus, String> {
             status.in_progress = Some(state);
             break;
         }
+    }
+    if status.in_progress == Some(InProgress::CherryPick) {
+        status.cherry_pick_head = run(Some(repo), &["rev-parse", "--verify", "CHERRY_PICK_HEAD"])
+            .ok()
+            .map(|hash| hash.trim().to_owned());
     }
     if status.in_progress.is_some()
         && let Ok(path) = run(Some(repo), &["rev-parse", "--git-path", "MERGE_MSG"])
@@ -1752,6 +1758,58 @@ pub fn now() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cherry_pick_source_is_preserved_in_clean_and_conflicted_picks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let repo =
+            std::env::temp_dir().join(format!("ramal-cherry-pick-{}-{unique}", std::process::id()));
+        std::fs::create_dir_all(&repo)?;
+        let git = |args: &[&str]| run(Some(&repo), args);
+        git(&["init", "-b", "main"])?;
+        git(&["config", "user.name", "Test"])?;
+        git(&["config", "user.email", "test@example.invalid"])?;
+        std::fs::write(repo.join("file"), "base\n")?;
+        git(&["add", "file"])?;
+        git(&["commit", "-m", "base"])?;
+        git(&["checkout", "-b", "source"])?;
+        std::fs::write(repo.join("file"), "source\n")?;
+        git(&["commit", "-am", "source"])?;
+        let source = git(&["rev-parse", "HEAD"])?.trim().to_owned();
+        git(&["checkout", "main"])?;
+        git(&["cherry-pick", "-x", &source])?;
+        assert!(
+            git(&["log", "-1", "--format=%B"])?
+                .contains(&format!("(cherry picked from commit {source})"))
+        );
+        git(&["reset", "--hard", "HEAD^"])?;
+        std::fs::write(repo.join("file"), "conflict\n")?;
+        git(&["commit", "-am", "conflict"])?;
+        assert!(git(&["cherry-pick", "-x", &source]).is_err());
+        let work = status(&repo)?;
+        assert_eq!(work.cherry_pick_head.as_deref(), Some(source.as_str()));
+        assert!(
+            work.prepared_message
+                .as_deref()
+                .is_some_and(|msg| msg.contains(&format!("(cherry picked from commit {source})")))
+        );
+        git(&["cherry-pick", "--abort"])?;
+        assert!(git(&["cherry-pick", &source]).is_err());
+        let work = status(&repo)?;
+        assert_eq!(work.cherry_pick_head.as_deref(), Some(source.as_str()));
+        assert!(
+            !work
+                .prepared_message
+                .as_deref()
+                .is_some_and(|msg| msg.contains(&format!("(cherry picked from commit {source})")))
+        );
+        git(&["cherry-pick", "--abort"])?;
+        std::fs::remove_dir_all(repo)?;
+        Ok(())
+    }
 
     #[test]
     fn recognizes_wsl_network_paths() {

@@ -10,6 +10,39 @@ use crate::icons;
 use crate::settings::Settings;
 use crate::theme::{self, Tokens};
 
+/// Recognize Git's exact cherry-pick trailer and preserve the surrounding message.
+pub(super) fn cherry_pick_reference(body: &str) -> Option<(&str, &str, &str)> {
+    const PREFIX: &str = "(cherry picked from commit ";
+    let mut offset = 0;
+    for line in body.split_inclusive('\n') {
+        let content = line.trim_end_matches('\n').trim_end_matches('\r');
+        if let Some(hash) = content
+            .strip_prefix(PREFIX)
+            .and_then(|s| s.strip_suffix(')'))
+            && matches!(hash.len(), 40 | 64)
+            && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Some((
+                body[..offset].trim_end(),
+                hash,
+                body[offset + line.len()..].trim_start(),
+            ));
+        }
+        offset += line.len();
+    }
+    None
+}
+
+pub(super) fn has_cherry_pick_reference(mut body: &str, target: &str) -> bool {
+    while let Some((_, hash, rest)) = cherry_pick_reference(body) {
+        if hash.eq_ignore_ascii_case(target) {
+            return true;
+        }
+        body = rest;
+    }
+    false
+}
+
 impl RepoTab {
     pub(super) fn detail_panel(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
         let wip = self.selected.is_some_and(|r| self.is_wip(r));
@@ -160,13 +193,24 @@ impl RepoTab {
                                 .double_clicked();
                                 if !body.is_empty() {
                                     ui.add_space(2.0);
-                                    clicked |= ui
-                                        .add(
-                                            egui::Label::new(RichText::new(body).color(t.text_dim))
-                                                .wrap()
-                                                .sense(sense),
-                                        )
-                                        .double_clicked();
+                                    let mut remaining = body;
+                                    while let Some((before, hash, after)) = cherry_pick_reference(remaining) {
+                                        if !before.is_empty() {
+                                            clicked |= ui.add(egui::Label::new(RichText::new(before).color(t.text_dim)).wrap().sense(sense)).double_clicked();
+                                        }
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 0.0;
+                                            ui.label(RichText::new("(cherry picked from commit ").color(t.text_dim));
+                                            if ui.link(RichText::new(hash).font(theme::mono(12.0))).clicked() {
+                                                acts.push(Action::SelectHash(hash.to_owned()));
+                                            }
+                                            ui.label(RichText::new(")").color(t.text_dim));
+                                        });
+                                        remaining = after;
+                                    }
+                                    if !remaining.is_empty() {
+                                        clicked |= ui.add(egui::Label::new(RichText::new(remaining).color(t.text_dim)).wrap().sense(sense)).double_clicked();
+                                    }
                                 }
                                 if (clicked || wants_edit) && editable {
                                     reword = Some(Reword {
@@ -1663,5 +1707,29 @@ mod work_selection_tests {
         assert!(repo.join("new1.txt").exists());
         std::fs::remove_dir_all(repo)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod cherry_pick_reference_tests {
+    use super::{cherry_pick_reference, has_cherry_pick_reference};
+
+    #[test]
+    fn recognizes_full_git_trailers_and_multiple_sources() {
+        let first = "0123456789abcdef0123456789abcdef01234567";
+        let second = "a".repeat(64);
+        let body = format!(
+            "Description\n\n(cherry picked from commit {first})\n\n(cherry picked from commit {second})"
+        );
+        assert_eq!(
+            cherry_pick_reference(&body).map(|(_, hash, _)| hash),
+            Some(first)
+        );
+        assert!(has_cherry_pick_reference(&body, &second));
+        assert!(!has_cherry_pick_reference(&body, &"b".repeat(64)));
+        assert!(cherry_pick_reference("(cherry picked from commit deadbeef)").is_none());
+        assert!(
+            cherry_pick_reference(&format!("text (cherry picked from commit {first})")).is_none()
+        );
     }
 }
