@@ -330,6 +330,7 @@ impl Settings {
                 .spacing([16.0, 8.0])
                 .show(ui, |ui| {
                     ui.label(crate::i18n::tr("Provider"));
+                    let previous_provider = self.commit_ai.provider;
                     egui::ComboBox::from_id_salt("ai-provider")
                         .selected_text(format!("{:?}", self.commit_ai.provider))
                         .show_ui(ui, |ui| {
@@ -342,6 +343,12 @@ impl Settings {
                                 ui.selectable_value(&mut self.commit_ai.provider, value, label);
                             }
                         });
+                    if previous_provider != self.commit_ai.provider
+                        && self.commit_ai.provider == Provider::Copilot
+                        && self.commit_ai.copilot_model.is_none()
+                    {
+                        self.commit_ai.copilot_model = Some(String::new());
+                    }
                     ui.end_row();
                     if self.commit_ai.provider != Provider::Ollama {
                         let executable = match self.commit_ai.provider {
@@ -370,8 +377,8 @@ impl Settings {
                             ui.end_row();
                         }
                         ui.label(crate::i18n::tr("Model"));
-                        if self.commit_ai.provider == Provider::Codex {
-                            self.codex_models(ui);
+                        if matches!(self.commit_ai.provider, Provider::Codex | Provider::Copilot) {
+                            self.cli_models(ui);
                         } else {
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.commit_ai.cli_model)
@@ -526,11 +533,23 @@ impl Settings {
 }
 
 impl Settings {
-    fn codex_models(&mut self, ui: &mut Ui) {
+    fn cli_models(&mut self, ui: &mut Ui) {
+        let copilot = self.commit_ai.provider == crate::commit_ai::Provider::Copilot;
+        let model = if copilot {
+            self.commit_ai
+                .copilot_model
+                .get_or_insert_with(|| self.commit_ai.cli_model.clone())
+        } else {
+            &mut self.commit_ai.cli_model
+        };
         type Lookup = std::sync::Arc<
             std::sync::Mutex<Option<Result<Vec<crate::commit_ai::ModelOption>, String>>>,
         >;
-        let id = egui::Id::new("codex-model-lookup");
+        let id = egui::Id::new(if copilot {
+            "copilot-model-lookup"
+        } else {
+            "codex-model-lookup"
+        });
         let previous = ui.ctx().data(|data| data.get_temp::<Lookup>(id));
         let refresh = ui.button(crate::i18n::tr("Refresh models")).clicked();
         let state = if refresh || previous.is_none() {
@@ -538,7 +557,11 @@ impl Settings {
             let shared = result.clone();
             let ctx = ui.ctx().clone();
             std::thread::spawn(move || {
-                let response = crate::commit_ai::codex_models();
+                let response = if copilot {
+                    crate::commit_ai::copilot_models()
+                } else {
+                    crate::commit_ai::codex_models()
+                };
                 if let Ok(mut slot) = shared.lock() {
                     *slot = Some(response);
                 }
@@ -557,36 +580,38 @@ impl Settings {
                 ui.spinner();
             }
             Some(Ok(models)) => {
-                if self.commit_ai.cli_model.is_empty()
+                if model.is_empty()
                     && let Some(default) = models.iter().find(|model| model.is_default)
                 {
-                    self.commit_ai.cli_model.clone_from(&default.id);
+                    model.clone_from(&default.id);
                 }
+                let selected_id = &*model;
                 let selected = models
                     .iter()
-                    .find(|model| model.id == self.commit_ai.cli_model)
+                    .find(|model| model.id == *selected_id)
                     .map(|model| model.name.clone())
                     .unwrap_or_else(|| {
-                        if self.commit_ai.cli_model.is_empty() {
+                        if model.is_empty() {
                             crate::i18n::tr("Choose model").to_owned()
                         } else {
-                            self.commit_ai.cli_model.clone()
+                            model.clone()
                         }
                     });
-                egui::ComboBox::from_id_salt("codex-models")
-                    .selected_text(selected)
-                    .show_ui(ui, |ui| {
-                        for model in models {
-                            ui.selectable_value(
-                                &mut self.commit_ai.cli_model,
-                                model.id,
-                                model.name,
-                            );
-                        }
-                    });
+                egui::ComboBox::from_id_salt(if copilot {
+                    "copilot-models"
+                } else {
+                    "codex-models"
+                })
+                .selected_text(selected)
+                .show_ui(ui, |ui| {
+                    for option in models {
+                        ui.selectable_value(model, option.id, option.name);
+                    }
+                });
             }
             Some(Err(error)) => {
                 ui.colored_label(Tokens::get(ui.ctx()).danger, crate::i18n::tr(&error));
+                ui.add(egui::TextEdit::singleline(model).desired_width(200.0));
             }
         }
     }

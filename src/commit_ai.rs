@@ -77,6 +77,7 @@ pub struct Config {
     pub ollama_url: String,
     pub ollama_model: String,
     pub cli_model: String,
+    pub copilot_model: Option<String>,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -90,6 +91,7 @@ impl Default for Config {
             ollama_url: "http://127.0.0.1:11434".into(),
             ollama_model: String::new(),
             cli_model: String::new(),
+            copilot_model: None,
         }
     }
 }
@@ -538,6 +540,180 @@ pub fn codex_models() -> Result<Vec<ModelOption>, String> {
     result
 }
 
+/// Query the signed-in Copilot CLI through ACP without sending a prompt.
+pub fn copilot_models() -> Result<Vec<ModelOption>, String> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+    if !installed("copilot") {
+        return Err(crate::i18n::message(
+            "{program} CLI is not installed or not on PATH.",
+            &[("program", "Copilot")],
+        ));
+    }
+    let temp = TempDir(temporary_dir()?);
+    let mut child = ChildGuard(
+        Command::new("copilot")
+            .args([
+                "--acp",
+                "--disable-builtin-mcps",
+                "--no-custom-instructions",
+            ])
+            .current_dir(&temp.0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| "Could not start the Copilot model service.".to_owned())?,
+    );
+    let stdout = child
+        .0
+        .stdout
+        .take()
+        .ok_or("Could not read the Copilot model service.")?;
+    let (sender, receiver) = std::sync::mpsc::sync_channel::<Result<String, String>>(16);
+    let reader = std::thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        loop {
+            let mut line = String::new();
+            match reader.read_line(&mut line) {
+                Ok(0) => break,
+                Ok(_) if line.len() <= MAX_CLI_DIAGNOSTIC => {
+                    if sender.send(Ok(line)).is_err() {
+                        break;
+                    }
+                }
+                Ok(_) => {
+                    let _ = sender.send(Err("Copilot model response is too large.".into()));
+                    break;
+                }
+                Err(_) => {
+                    let _ = sender.send(Err("Could not read the Copilot model service.".into()));
+                    break;
+                }
+            }
+        }
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    let result = (|| {
+        let send = |child: &mut ChildGuard, value: serde_json::Value| -> Result<(), String> {
+            let stdin = child
+                .0
+                .stdin
+                .as_mut()
+                .ok_or("Could not write to the Copilot model service.")?;
+            serde_json::to_writer(&mut *stdin, &value)
+                .map_err(|_| "Could not write to the Copilot model service.")?;
+            stdin
+                .write_all(b"\n")
+                .and_then(|()| stdin.flush())
+                .map_err(|_| "Could not write to the Copilot model service.".into())
+        };
+        let response = |id| -> Result<serde_json::Value, String> {
+            loop {
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                let line = receiver
+                    .recv_timeout(remaining)
+                    .map_err(|_| "Loading Copilot models timed out.")??;
+                let message: serde_json::Value = serde_json::from_str(&line)
+                    .map_err(|_| "Copilot returned an invalid model response.")?;
+                if message.get("id").and_then(serde_json::Value::as_u64) != Some(id) {
+                    continue;
+                }
+                if let Some(error) = message.get("error") {
+                    if error
+                        .get("message")
+                        .and_then(serde_json::Value::as_str)
+                        .is_some_and(|s| s.to_lowercase().contains("auth"))
+                    {
+                        return Err(
+                            "Copilot CLI could not access authentication for model loading.".into(),
+                        );
+                    }
+                    return Err("Copilot could not load its models.".into());
+                }
+                return message
+                    .get("result")
+                    .cloned()
+                    .ok_or_else(|| "Copilot returned an invalid model response.".into());
+            }
+        };
+        send(
+            &mut child,
+            serde_json::json!({"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"ramal","version":env!("CARGO_PKG_VERSION")}}}),
+        )?;
+        response(0)?;
+        send(
+            &mut child,
+            serde_json::json!({"jsonrpc":"2.0","id":1,"method":"session/new","params":{"cwd":temp.0,"mcpServers":[]}}),
+        )?;
+        parse_copilot_models(&response(1)?)
+    })();
+    let _ = child.0.stdin.take();
+    let _ = child.0.kill();
+    let _ = child.0.wait();
+    let _ = reader.join();
+    result
+}
+
+fn parse_copilot_models(response: &serde_json::Value) -> Result<Vec<ModelOption>, String> {
+    let mut models = Vec::new();
+    if let Some(state) = response.get("models") {
+        let current = state.get("currentModelId").and_then(|v| v.as_str());
+        if let Some(options) = state.get("availableModels").and_then(|v| v.as_array()) {
+            for option in options {
+                if let Some(id) = option.get("modelId").and_then(|v| v.as_str()) {
+                    models.push(ModelOption {
+                        id: id.into(),
+                        name: option
+                            .get("name")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(id)
+                            .into(),
+                        is_default: current == Some(id),
+                    });
+                }
+            }
+        }
+    }
+    if models.is_empty() {
+        if let Some(config) = response
+            .get("configOptions")
+            .and_then(|v| v.as_array())
+            .and_then(|v| {
+                v.iter().find(|c| {
+                    c.get("category").and_then(|v| v.as_str()) == Some("model")
+                        || c.get("id").and_then(|v| v.as_str()) == Some("model")
+                })
+            })
+        {
+            let current = config.get("currentValue").and_then(|v| v.as_str());
+            if let Some(options) = config.get("options").and_then(|v| v.as_array()) {
+                for option in options {
+                    let group = option.get("options").and_then(|v| v.as_array());
+                    for entry in group.map_or_else(|| vec![option], |items| items.iter().collect())
+                    {
+                        if let Some(id) = entry.get("value").and_then(|v| v.as_str()) {
+                            models.push(ModelOption {
+                                id: id.into(),
+                                name: entry
+                                    .get("name")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or(id)
+                                    .into(),
+                                is_default: current == Some(id),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if models.is_empty() {
+        return Err("Copilot did not return any available models.".into());
+    }
+    Ok(models)
+}
+
 pub fn generate(
     config: &Config,
     diff: &str,
@@ -600,16 +776,20 @@ impl CliBackend {
                 "--no-auto-update".into(),
                 "--no-bash-env".into(),
                 "--no-remote".into(),
-                "--no-auto-login".into(),
                 "--disable-builtin-mcps".into(),
                 "--deny-tool=shell".into(),
                 "--deny-tool=write".into(),
                 "--available-tools=".into(),
             ],
         };
-        if !config.cli_model.trim().is_empty() {
+        let model = if matches!(self, Self::Copilot) {
+            config.copilot_model.as_deref().unwrap_or(&config.cli_model)
+        } else {
+            &config.cli_model
+        };
+        if !model.trim().is_empty() {
             args.push("--model".into());
-            args.push(config.cli_model.trim().to_owned());
+            args.push(model.trim().to_owned());
         }
         args
     }
@@ -1001,6 +1181,38 @@ impl Backend for OllamaBackend {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn copilot_acp_models_support_both_protocol_shapes() {
+        let legacy = serde_json::json!({"models":{"currentModelId":"b","availableModels":[{"modelId":"a","name":"Model A"},{"modelId":"b","name":"Model B"}]}});
+        let models = super::parse_copilot_models(&legacy).unwrap_or_default();
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[1].id, "b");
+        assert!(models[1].is_default);
+        let current = serde_json::json!({"configOptions":[{"category":"model","currentValue":"auto","options":[{"value":"auto","name":"Auto"},{"group":"Other","options":[{"value":"model-c","name":"Model C"}]}]}]});
+        let models = super::parse_copilot_models(&current).unwrap_or_default();
+        assert_eq!(models.len(), 2);
+        assert!(models[0].is_default);
+        assert_eq!(models[1].id, "model-c");
+        assert!(super::parse_copilot_models(&serde_json::json!({})).is_err());
+    }
+
+    #[test]
+    fn copilot_model_is_separate_and_old_settings_are_supported() {
+        let old: super::Config = serde_json::from_value(
+            serde_json::json!({"provider":"Copilot","cli_model":"old-model"}),
+        )
+        .unwrap_or_default();
+        let args = super::CliBackend::Copilot.args(&old, std::path::Path::new("output"));
+        assert!(args.windows(2).any(|w| w == ["--model", "old-model"]));
+        assert!(!args.iter().any(|arg| arg == "--no-auto-login"));
+        let config = super::Config {
+            copilot_model: Some("copilot-model".into()),
+            ..old
+        };
+        let args = super::CliBackend::Copilot.args(&config, std::path::Path::new("output"));
+        assert!(args.windows(2).any(|w| w == ["--model", "copilot-model"]));
+    }
+
     use super::*;
 
     #[test]
