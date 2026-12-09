@@ -1,9 +1,9 @@
 ﻿; Inno Setup script for ramal's Windows installer. Built by the release workflow:
-;   iscc /DAppVersion=1.3.1 /DOutputName=ramal-v1.3.1-windows-x86_64-setup packaging\windows\ramal.iss
+;   iscc /DAppVersion=1.3.2 /DOutputName=ramal-v1.3.2-windows-x86_64-setup packaging\windows\ramal.iss
 ; Installs per user (no administrator rights needed) unless the user picks "all users".
 
 #ifndef AppVersion
-  #define AppVersion "1.3.1"
+  #define AppVersion "1.3.2"
 #endif
 #ifndef OutputName
   #define OutputName "ramal-setup"
@@ -47,6 +47,7 @@ Name: "foldermenu"; Description: "Add ""Open in ramal"" to the right-click menu 
 Source: "{#Root}\target\release\ramal.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\README.en.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Root}\docs\manual-usuario.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "{#Root}\ATTRIBUTION.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion

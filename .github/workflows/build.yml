@@ -68,6 +68,8 @@ jobs:
         run: |
           New-Item -ItemType Directory ramal-windows | Out-Null
           Copy-Item target/release/ramal.exe, README.md, README.en.md, ATTRIBUTION.md, LICENSE-MIT, LICENSE-APACHE ramal-windows
+          New-Item -ItemType Directory ramal-windows/docs | Out-Null
+          Copy-Item docs/manual-usuario.md ramal-windows/docs
           New-Item -ItemType Directory ramal-windows/licenses | Out-Null
           Copy-Item assets/fonts/OFL-Inter.txt, assets/fonts/OFL-JetBrainsMono.txt, assets/icons/LICENSE-lucide.txt ramal-windows/licenses
           Compress-Archive -Path ramal-windows -DestinationPath ramal-windows-x86_64.zip

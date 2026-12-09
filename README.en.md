@@ -8,6 +8,8 @@ Ramal is a visual Git client and an independent fork of [Gitcraft](https://githu
 
 It is written in Rust with [egui/eframe](https://github.com/emilk/egui), the same technical foundation as the ArtCraft suite. It runs on Windows, Linux and macOS and uses the installed `git` command, so your usual configuration, credentials and hooks apply.
 
+**User guide:** read the [complete Spanish manual](docs/manual-usuario.md) or press **F1** in the application.
+
 ## Screenshots
 
 Commit history, branch graph and commit details:
@@ -148,14 +150,9 @@ Windows and Linux packages are published on the [releases page](https://github.c
 sudo apt install ./ramal-linux-amd64.deb
 ```
 
-On an RPM-based distribution, install `ramal-linux-x86_64.rpm` with `sudo dnf install ./ramal-linux-x86_64.rpm`. To run the AppImage, make it executable and launch it:
+On an RPM-based distribution, install `ramal-linux-x86_64.rpm` with `sudo dnf install ./ramal-linux-x86_64.rpm`. AppImage generation is pending in the current workflow.
 
-```bash
-chmod +x ramal-linux-x86_64.AppImage
-./ramal-linux-x86_64.AppImage
-```
-
-The GitHub workflow builds the Windows executable and installer, and Linux Debian, RPM and AppImage packages. A tag made from `v` plus the version in `Cargo.toml` publishes a release; a manual workflow run only creates downloadable artifacts.
+The GitHub workflow builds the Windows executable and installer, and Linux Debian and RPM packages. A tag made from `v` plus the version in `Cargo.toml` publishes a release; a manual workflow run only creates downloadable artifacts.
 
 ## Build and run
 
