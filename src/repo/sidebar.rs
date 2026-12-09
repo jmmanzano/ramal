@@ -19,10 +19,8 @@ const ROW_H: f32 = widgets::ROW_H + 4.0;
 impl RepoTab {
     pub(super) fn task_link_menu(&self, ui: &mut Ui, acts: &mut Vec<Action>, branch: &str) {
         let settings = crate::settings::Settings::get(ui.ctx());
-        let Some(template) = self
-            .task_template
-            .as_ref()
-            .and_then(|id| settings.task_templates.iter().find(|t| &t.id == id))
+        let Some(template) =
+            crate::task_links::effective(&settings.task_templates, &self.task_template)
         else {
             return;
         };

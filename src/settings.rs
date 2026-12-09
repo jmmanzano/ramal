@@ -187,17 +187,10 @@ impl Settings {
     pub fn ui(&mut self, ui: &mut Ui) -> bool {
         let t = Tokens::get(ui.ctx());
         let before = self.clone();
-        let section = |ui: &mut Ui, title: &str| {
-            ui.add_space(10.0);
-            ui.label(
-                RichText::new(crate::i18n::tr(title))
-                    .font(theme::semibold(10.5))
-                    .color(t.text_faint),
-            );
-            ui.add_space(2.0);
-        };
-
-        section(ui, "INTERFACE");
+        egui::CollapsingHeader::new(crate::i18n::tr("INTERFACE"))
+            .id_salt("settings-section-0")
+            .default_open(false)
+            .show(ui, |ui| {
         egui::Grid::new("settings-ui").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
             ui.label(crate::i18n::tr("Language"));
             egui::ComboBox::from_id_salt("settings-language")
@@ -266,16 +259,33 @@ impl Settings {
             }
         });
 
-        section(ui, "GLOBAL BRANCH STYLES");
-        crate::branch_styles::editor(ui, &mut self.branch_styles);
+            });
 
-        section(ui, "TASK LINKS");
-        crate::task_links::editor(ui, &mut self.task_templates);
+        egui::CollapsingHeader::new(crate::i18n::tr("GLOBAL BRANCH STYLES"))
+            .id_salt("settings-section-1")
+            .default_open(false)
+            .show(ui, |ui| {
+                crate::branch_styles::editor(ui, &mut self.branch_styles);
+            });
 
-        section(ui, "THEMES");
-        self.themes(ui);
+        egui::CollapsingHeader::new(crate::i18n::tr("TASK LINKS"))
+            .id_salt("settings-section-2")
+            .default_open(false)
+            .show(ui, |ui| {
+                crate::task_links::editor(ui, &mut self.task_templates);
+            });
 
-        section(ui, "GIT");
+        egui::CollapsingHeader::new(crate::i18n::tr("THEMES"))
+            .id_salt("settings-section-3")
+            .default_open(false)
+            .show(ui, |ui| {
+                self.themes(ui);
+            });
+
+        egui::CollapsingHeader::new(crate::i18n::tr("GIT"))
+            .id_salt("settings-section-4")
+            .default_open(false)
+            .show(ui, |ui| {
         egui::Grid::new("settings-git")
             .num_columns(2)
             .spacing([16.0, 8.0])
@@ -315,219 +325,245 @@ impl Settings {
                 ui.end_row();
             });
 
-        section(ui, "AI COMMIT MESSAGES");
-        ui.checkbox(
-            &mut self.commit_ai.enabled,
-            crate::i18n::tr("Enable AI commit messages"),
-        );
-        ui.label(crate::i18n::tr(
-            "The staged diff is sent to the configured provider.",
-        ));
-        if self.commit_ai.enabled {
-            use crate::commit_ai::{Format, Language, Provider};
-            egui::Grid::new("settings-commit-ai")
-                .num_columns(2)
-                .spacing([16.0, 8.0])
-                .show(ui, |ui| {
-                    ui.label(crate::i18n::tr("Provider"));
-                    let previous_provider = self.commit_ai.provider;
-                    egui::ComboBox::from_id_salt("ai-provider")
-                        .selected_text(format!("{:?}", self.commit_ai.provider))
-                        .show_ui(ui, |ui| {
-                            for (value, label) in [
-                                (Provider::Ollama, "Ollama"),
-                                (Provider::Codex, "Codex CLI"),
-                                (Provider::Copilot, "GitHub Copilot CLI"),
-                                (Provider::Claude, "Claude Code CLI"),
-                            ] {
-                                ui.selectable_value(&mut self.commit_ai.provider, value, label);
+            });
+
+        egui::CollapsingHeader::new(crate::i18n::tr("AI COMMIT MESSAGES"))
+            .id_salt("settings-section-5")
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.checkbox(
+                    &mut self.commit_ai.enabled,
+                    crate::i18n::tr("Enable AI commit messages"),
+                );
+                ui.label(crate::i18n::tr(
+                    "The staged diff is sent to the configured provider.",
+                ));
+                if self.commit_ai.enabled {
+                    use crate::commit_ai::{Format, Language, Provider};
+                    egui::Grid::new("settings-commit-ai")
+                        .num_columns(2)
+                        .spacing([16.0, 8.0])
+                        .show(ui, |ui| {
+                            ui.label(crate::i18n::tr("Provider"));
+                            let previous_provider = self.commit_ai.provider;
+                            egui::ComboBox::from_id_salt("ai-provider")
+                                .selected_text(format!("{:?}", self.commit_ai.provider))
+                                .show_ui(ui, |ui| {
+                                    for (value, label) in [
+                                        (Provider::Ollama, "Ollama"),
+                                        (Provider::Codex, "Codex CLI"),
+                                        (Provider::Copilot, "GitHub Copilot CLI"),
+                                        (Provider::Claude, "Claude Code CLI"),
+                                    ] {
+                                        ui.selectable_value(
+                                            &mut self.commit_ai.provider,
+                                            value,
+                                            label,
+                                        );
+                                    }
+                                });
+                            if previous_provider != self.commit_ai.provider
+                                && self.commit_ai.provider == Provider::Copilot
+                                && self.commit_ai.copilot_model.is_none()
+                            {
+                                self.commit_ai.copilot_model = Some(String::new());
                             }
-                        });
-                    if previous_provider != self.commit_ai.provider
-                        && self.commit_ai.provider == Provider::Copilot
-                        && self.commit_ai.copilot_model.is_none()
-                    {
-                        self.commit_ai.copilot_model = Some(String::new());
-                    }
-                    ui.end_row();
-                    if self.commit_ai.provider != Provider::Ollama {
-                        let executable = match self.commit_ai.provider {
-                            Provider::Codex => "codex",
-                            Provider::Copilot => "copilot",
-                            Provider::Claude => "claude",
-                            Provider::Ollama => "ollama",
-                        };
-                        ui.label(crate::i18n::tr("Installation"));
-                        ui.label(crate::i18n::tr(
-                            if crate::commit_ai::installed(executable) {
-                                "Installed"
-                            } else {
-                                "Not installed"
-                            },
-                        ));
-                        ui.end_row();
-                        ui.label(crate::i18n::tr("Authentication"));
-                        ui.label(crate::i18n::tr("Unknown"));
-                        ui.end_row();
-                        if self.commit_ai.provider == Provider::Claude {
-                            ui.label("");
-                            ui.label(crate::i18n::tr(
+                            ui.end_row();
+                            if self.commit_ai.provider != Provider::Ollama {
+                                let executable = match self.commit_ai.provider {
+                                    Provider::Codex => "codex",
+                                    Provider::Copilot => "copilot",
+                                    Provider::Claude => "claude",
+                                    Provider::Ollama => "ollama",
+                                };
+                                ui.label(crate::i18n::tr("Installation"));
+                                ui.label(crate::i18n::tr(
+                                    if crate::commit_ai::installed(executable) {
+                                        "Installed"
+                                    } else {
+                                        "Not installed"
+                                    },
+                                ));
+                                ui.end_row();
+                                ui.label(crate::i18n::tr("Authentication"));
+                                ui.label(crate::i18n::tr("Unknown"));
+                                ui.end_row();
+                                if self.commit_ai.provider == Provider::Claude {
+                                    ui.label("");
+                                    ui.label(crate::i18n::tr(
                                 "Claude Code is not supported as a commit message provider.",
                             ));
-                            ui.end_row();
-                        }
-                        ui.label(crate::i18n::tr("Model"));
-                        if matches!(self.commit_ai.provider, Provider::Codex | Provider::Copilot) {
-                            self.cli_models(ui);
-                        } else {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.commit_ai.cli_model)
-                                    .desired_width(200.0),
-                            );
-                        }
-                        ui.end_row();
-                    }
-                    ui.label(crate::i18n::tr("Message language"));
-                    egui::ComboBox::from_id_salt("ai-language")
-                        .selected_text(crate::i18n::tr(match self.commit_ai.language {
-                            Language::Automatic => "Automatic",
-                            Language::Spanish => "Spanish",
-                            Language::English => "English",
-                        }))
-                        .show_ui(ui, |ui| {
-                            for (value, label) in [
-                                (Language::Automatic, "Automatic"),
-                                (Language::Spanish, "Spanish"),
-                                (Language::English, "English"),
-                            ] {
-                                ui.selectable_value(
-                                    &mut self.commit_ai.language,
-                                    value,
-                                    crate::i18n::tr(label),
-                                );
+                                    ui.end_row();
+                                }
+                                ui.label(crate::i18n::tr("Model"));
+                                if matches!(
+                                    self.commit_ai.provider,
+                                    Provider::Codex | Provider::Copilot
+                                ) {
+                                    self.cli_models(ui);
+                                } else {
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut self.commit_ai.cli_model)
+                                            .desired_width(200.0),
+                                    );
+                                }
+                                ui.end_row();
                             }
-                        });
-                    ui.end_row();
-                    ui.label(crate::i18n::tr("Message format"));
-                    egui::ComboBox::from_id_salt("ai-format")
-                        .selected_text(crate::i18n::tr(match self.commit_ai.format {
-                            Format::Conventional => "Conventional",
-                            Format::Traditional => "Traditional",
-                        }))
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut self.commit_ai.format,
-                                Format::Conventional,
-                                crate::i18n::tr("Conventional"),
+                            ui.label(crate::i18n::tr("Message language"));
+                            egui::ComboBox::from_id_salt("ai-language")
+                                .selected_text(crate::i18n::tr(match self.commit_ai.language {
+                                    Language::Automatic => "Automatic",
+                                    Language::Spanish => "Spanish",
+                                    Language::English => "English",
+                                }))
+                                .show_ui(ui, |ui| {
+                                    for (value, label) in [
+                                        (Language::Automatic, "Automatic"),
+                                        (Language::Spanish, "Spanish"),
+                                        (Language::English, "English"),
+                                    ] {
+                                        ui.selectable_value(
+                                            &mut self.commit_ai.language,
+                                            value,
+                                            crate::i18n::tr(label),
+                                        );
+                                    }
+                                });
+                            ui.end_row();
+                            ui.label(crate::i18n::tr("Message format"));
+                            egui::ComboBox::from_id_salt("ai-format")
+                                .selected_text(crate::i18n::tr(match self.commit_ai.format {
+                                    Format::Conventional => "Conventional",
+                                    Format::Traditional => "Traditional",
+                                }))
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut self.commit_ai.format,
+                                        Format::Conventional,
+                                        crate::i18n::tr("Conventional"),
+                                    );
+                                    ui.selectable_value(
+                                        &mut self.commit_ai.format,
+                                        Format::Traditional,
+                                        crate::i18n::tr("Traditional"),
+                                    );
+                                });
+                            ui.end_row();
+                            if self.commit_ai.provider == Provider::Ollama {
+                                ui.label(crate::i18n::tr("Ollama server URL"));
+                                let url_changed = ui
+                                    .add(
+                                        egui::TextEdit::singleline(&mut self.commit_ai.ollama_url)
+                                            .desired_width(300.0),
+                                    )
+                                    .lost_focus();
+                                ui.end_row();
+                                ui.label(crate::i18n::tr("Ollama model"));
+                                ui.horizontal_wrapped(|ui| self.ollama_models(ui, url_changed));
+                                ui.end_row();
+                            }
+                            ui.label(crate::i18n::tr("Timeout (seconds)"));
+                            ui.add(
+                                egui::DragValue::new(&mut self.commit_ai.timeout_seconds)
+                                    .range(1..=600),
                             );
-                            ui.selectable_value(
-                                &mut self.commit_ai.format,
-                                Format::Traditional,
-                                crate::i18n::tr("Traditional"),
+                            ui.end_row();
+                            ui.label(crate::i18n::tr("Custom instructions"));
+                            ui.add(
+                                egui::TextEdit::multiline(&mut self.commit_ai.instructions)
+                                    .desired_width(300.0)
+                                    .desired_rows(3),
                             );
+                            ui.end_row();
                         });
-                    ui.end_row();
-                    if self.commit_ai.provider == Provider::Ollama {
-                        ui.label(crate::i18n::tr("Ollama server URL"));
-                        let url_changed = ui
-                            .add(
-                                egui::TextEdit::singleline(&mut self.commit_ai.ollama_url)
-                                    .desired_width(300.0),
-                            )
-                            .lost_focus();
-                        ui.end_row();
-                        ui.label(crate::i18n::tr("Ollama model"));
-                        ui.horizontal_wrapped(|ui| self.ollama_models(ui, url_changed));
-                        ui.end_row();
-                    }
-                    ui.label(crate::i18n::tr("Timeout (seconds)"));
-                    ui.add(
-                        egui::DragValue::new(&mut self.commit_ai.timeout_seconds).range(1..=600),
-                    );
-                    ui.end_row();
-                    ui.label(crate::i18n::tr("Custom instructions"));
-                    ui.add(
-                        egui::TextEdit::multiline(&mut self.commit_ai.instructions)
-                            .desired_width(300.0)
-                            .desired_rows(3),
-                    );
-                    ui.end_row();
-                });
-        }
-
-        section(ui, "TERMINAL");
-        egui::Grid::new("settings-term")
-            .num_columns(2)
-            .spacing([16.0, 8.0])
-            .show(ui, |ui| {
-                ui.label(crate::i18n::tr("Default shell"));
-                let shells = crate::terminal::available_shells();
-                let current = shells
-                    .iter()
-                    .find(|s| s.program == self.shell)
-                    .map(|s| s.label.clone())
-                    .unwrap_or_else(|| "System default".to_owned());
-                egui::ComboBox::from_id_salt("settings-shell")
-                    .selected_text(current)
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(
-                            &mut self.shell,
-                            String::new(),
-                            crate::i18n::tr("System default"),
-                        );
-                        for s in &shells {
-                            ui.selectable_value(&mut self.shell, s.program.clone(), &s.label);
-                        }
-                    });
-                ui.end_row();
-                ui.label(crate::i18n::tr("Font size"));
-                slider(
-                    ui,
-                    &mut self.terminal_font,
-                    9.0..=20.0,
-                    0.5,
-                    SliderUnit::Suffix(" pt"),
-                );
-                ui.end_row();
-            });
-
-        section(ui, "IDENTITIES");
-        ui.label(
-            RichText::new(crate::i18n::tr(
-                "Name and email pairs you can apply to a repository from its commit box.",
-            ))
-            .color(t.text_dim)
-            .small(),
-        );
-        let mut remove = None;
-        for (i, p) in self.profiles.iter_mut().enumerate() {
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut p.label)
-                        .hint_text(crate::i18n::tr("Work"))
-                        .desired_width(80.0),
-                );
-                ui.add(
-                    egui::TextEdit::singleline(&mut p.name)
-                        .hint_text(crate::i18n::tr("Name"))
-                        .desired_width(140.0),
-                );
-                ui.add(
-                    egui::TextEdit::singleline(&mut p.email)
-                        .hint_text("email@example.com")
-                        .desired_width(190.0),
-                );
-                if crate::icons::small_button(ui, "x", "Remove").clicked() {
-                    remove = Some(i);
                 }
             });
-        }
-        if let Some(i) = remove {
-            self.profiles.remove(i);
-        }
-        if ui.button(crate::i18n::tr("Add identity")).clicked() {
-            self.profiles.push(Profile::default());
-        }
+
+        egui::CollapsingHeader::new(crate::i18n::tr("TERMINAL"))
+            .id_salt("settings-section-6")
+            .default_open(false)
+            .show(ui, |ui| {
+                egui::Grid::new("settings-term")
+                    .num_columns(2)
+                    .spacing([16.0, 8.0])
+                    .show(ui, |ui| {
+                        ui.label(crate::i18n::tr("Default shell"));
+                        let shells = crate::terminal::available_shells();
+                        let current = shells
+                            .iter()
+                            .find(|s| s.program == self.shell)
+                            .map(|s| s.label.clone())
+                            .unwrap_or_else(|| "System default".to_owned());
+                        egui::ComboBox::from_id_salt("settings-shell")
+                            .selected_text(current)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut self.shell,
+                                    String::new(),
+                                    crate::i18n::tr("System default"),
+                                );
+                                for s in &shells {
+                                    ui.selectable_value(
+                                        &mut self.shell,
+                                        s.program.clone(),
+                                        &s.label,
+                                    );
+                                }
+                            });
+                        ui.end_row();
+                        ui.label(crate::i18n::tr("Font size"));
+                        slider(
+                            ui,
+                            &mut self.terminal_font,
+                            9.0..=20.0,
+                            0.5,
+                            SliderUnit::Suffix(" pt"),
+                        );
+                        ui.end_row();
+                    });
+            });
+
+        egui::CollapsingHeader::new(crate::i18n::tr("IDENTITIES"))
+            .id_salt("settings-section-7")
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new(crate::i18n::tr(
+                        "Name and email pairs you can apply to a repository from its commit box.",
+                    ))
+                    .color(t.text_dim)
+                    .small(),
+                );
+                let mut remove = None;
+                for (i, p) in self.profiles.iter_mut().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut p.label)
+                                .hint_text(crate::i18n::tr("Work"))
+                                .desired_width(80.0),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut p.name)
+                                .hint_text(crate::i18n::tr("Name"))
+                                .desired_width(140.0),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut p.email)
+                                .hint_text("email@example.com")
+                                .desired_width(190.0),
+                        );
+                        if crate::icons::small_button(ui, "x", "Remove").clicked() {
+                            remove = Some(i);
+                        }
+                    });
+                }
+                if let Some(i) = remove {
+                    self.profiles.remove(i);
+                }
+                if ui.button(crate::i18n::tr("Add identity")).clicked() {
+                    self.profiles.push(Profile::default());
+                }
+            });
         *self != before
     }
 }
@@ -552,7 +588,8 @@ impl Settings {
         });
         let previous = ui.ctx().data(|data| data.get_temp::<Lookup>(id));
         let refresh = ui.button(crate::i18n::tr("Refresh models")).clicked();
-        let state = if refresh || previous.is_none() {
+        // Do not start a CLI just because the settings page or a restored section is open.
+        let state = if refresh {
             let result = std::sync::Arc::new(std::sync::Mutex::new(None));
             let shared = result.clone();
             let ctx = ui.ctx().clone();
@@ -573,6 +610,7 @@ impl Settings {
         } else if let Some(state) = previous {
             state
         } else {
+            ui.add(egui::TextEdit::singleline(model).desired_width(200.0));
             return;
         };
         match state.lock().ok().and_then(|slot| slot.clone()) {
@@ -950,6 +988,29 @@ mod wsl_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_model_picker_does_not_query_until_refreshed() {
+        type Lookup = std::sync::Arc<
+            std::sync::Mutex<Option<Result<Vec<crate::commit_ai::ModelOption>, String>>>,
+        >;
+        for (provider, id) in [
+            (crate::commit_ai::Provider::Codex, "codex-model-lookup"),
+            (crate::commit_ai::Provider::Copilot, "copilot-model-lookup"),
+        ] {
+            let ctx = egui::Context::default();
+            let mut settings = Settings::default();
+            settings.commit_ai.provider = provider;
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                settings.cli_models(ui);
+            });
+            output.textures_delta.clear();
+            assert!(
+                ctx.data(|data| data.get_temp::<Lookup>(egui::Id::new(id)))
+                    .is_none()
+            );
+        }
+    }
 
     #[test]
     fn repository_git_settings_round_trip_and_old_settings_default_to_auto()
