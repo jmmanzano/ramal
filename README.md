@@ -8,6 +8,8 @@ Ramal es un cliente visual de Git desarrollado como un fork independiente de [Gi
 
 Está escrito en Rust con [egui/eframe](https://github.com/emilk/egui), la misma base técnica de la suite ArtCraft. Funciona en Windows, Linux y macOS y utiliza el comando `git` instalado, por lo que respeta la configuración, las credenciales y los hooks habituales.
 
+**Manual de usuario:** consulta la [guía completa en español](docs/manual-usuario.md) o pulsa **F1** en la aplicación.
+
 ## Capturas
 
 Historial de commits con el gráfico de ramas y el detalle de un commit:
@@ -140,20 +142,15 @@ La configuración del repositorio se muestra en el panel central y reúne los aj
 
 ## Descarga
 
-Los paquetes para Windows, Debian, RPM y AppImage se publican en la [página de versiones](https://github.com/jmmanzano/ramal/releases). Es necesario tener Git instalado. Para instalar un paquete Debian descargado:
+Los paquetes para Windows, Debian y RPM se publican en la [página de versiones](https://github.com/jmmanzano/ramal/releases). Es necesario tener Git instalado. Para instalar un paquete Debian descargado:
 
 ```bash
 sudo apt install ./ramal-linux-amd64.deb
 ```
 
-En una distribución que use RPM, instala `ramal-linux-x86_64.rpm` con `sudo dnf install ./ramal-linux-x86_64.rpm`. Para ejecutar el AppImage, dale permiso de ejecución y ábrelo:
+En una distribución que use RPM, instala `ramal-linux-x86_64.rpm` con `sudo dnf install ./ramal-linux-x86_64.rpm`. La generación de AppImage está pendiente en el flujo actual.
 
-```bash
-chmod +x ramal-linux-x86_64.AppImage
-./ramal-linux-x86_64.AppImage
-```
-
-El flujo de GitHub genera el ejecutable y el instalador de Windows, además de paquetes Debian, RPM y AppImage. Una etiqueta de versión formada por `v` y la versión de `Cargo.toml` publica una release; una ejecución manual solo genera artefactos descargables.
+El flujo de GitHub genera el ejecutable y el instalador de Windows, además de paquetes Debian y RPM. Una etiqueta de versión formada por `v` y la versión de `Cargo.toml` publica una release; una ejecución manual solo genera artefactos descargables.
 
 ## Compilación y ejecución
 

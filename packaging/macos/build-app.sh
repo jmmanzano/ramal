@@ -31,6 +31,8 @@ done
 iconutil -c icns -o "$app/Contents/Resources/ramal.icns" "$iconset"
 
 cp README.md README.en.md ATTRIBUTION.md LICENSE-MIT LICENSE-APACHE "$app/Contents/Resources/"
+mkdir -p "$app/Contents/Resources/docs"
+cp docs/manual-usuario.md "$app/Contents/Resources/docs/"
 mkdir "$app/Contents/Resources/Licenses"
 cp assets/fonts/OFL-Inter.txt assets/fonts/OFL-JetBrainsMono.txt assets/icons/LICENSE-lucide.txt \
   "$app/Contents/Resources/Licenses/"
