@@ -558,7 +558,6 @@ pub struct RepoTab {
     author_colors: crate::author_colors::AuthorColors,
     author_colors_error: Option<String>,
     author_colors_load_failed: bool,
-    author_colors_open: bool,
     branch_style_path: Option<PathBuf>,
     branch_style_error: Option<String>,
     repo_settings_open: bool,
@@ -568,6 +567,7 @@ pub struct RepoTab {
     branch_style_dirty: bool,
     task_template: Option<String>,
     task_link_error: Option<String>,
+    task_link_load_failed: bool,
     repo_git_draft: crate::settings::RepoGitSettings,
     repo_git_error: Option<String>,
     patch_open: bool,
@@ -625,6 +625,8 @@ pub struct RepoTab {
 
     commit_summary: String,
     commit_body: String,
+    /// Source already incorporated into the current cherry-pick draft.
+    cherry_pick_draft_source: Option<String>,
     ai_generation: u64,
     ai_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     ai_result: Option<Result<crate::commit_ai::GeneratedMessage, String>>,
@@ -719,10 +721,10 @@ impl RepoTab {
         let (task_template, task_link_error) = match branch_style_path.as_deref() {
             Some(p) => match crate::task_links::load(&crate::task_links::repo_path(p)) {
                 Ok(id) => (id, None),
-                Err(e) => (None, Some(e)),
+                Err(e) => (Some(crate::task_links::DISABLED.to_owned()), Some(e)),
             },
             None => (
-                None,
+                Some(crate::task_links::DISABLED.to_owned()),
                 Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
             ),
         };
@@ -754,7 +756,6 @@ impl RepoTab {
             author_colors_load_failed: author_colors_error.is_some(),
             author_colors,
             author_colors_error,
-            author_colors_open: false,
             branch_style_path,
             branch_style_local,
             branch_style_error,
@@ -763,6 +764,7 @@ impl RepoTab {
             branch_style_assignments: HashMap::new(),
             branch_style_dirty: true,
             task_template,
+            task_link_load_failed: task_link_error.is_some(),
             task_link_error,
             repo_git_draft,
             repo_git_error: None,
@@ -811,6 +813,7 @@ impl RepoTab {
             conflict: None,
             commit_summary: String::new(),
             commit_body: String::new(),
+            cherry_pick_draft_source: None,
             ai_generation: 0,
             ai_cancel: None,
             ai_result: None,
@@ -1049,13 +1052,31 @@ impl RepoTab {
         }
 
         // A merge or cherry-pick leaves a message to commit with.
-        if let Some(msg) = &self.work.prepared_message
-            && self.commit_summary.is_empty()
-            && self.commit_body.is_empty()
-        {
-            let (summary, body) = msg.split_once('\n').unwrap_or((msg.as_str(), ""));
-            self.commit_summary = summary.trim().to_owned();
-            self.commit_body = body.trim().to_owned();
+        if let Some(msg) = &self.work.prepared_message {
+            if self.commit_summary.is_empty() && self.commit_body.is_empty() {
+                let (summary, body) = msg.split_once('\n').unwrap_or((msg.as_str(), ""));
+                self.commit_summary = summary.trim().to_owned();
+                self.commit_body = body.trim().to_owned();
+            }
+            // Preserve a previously written draft, while honoring -x even when Git stopped
+            // on a conflict. Only incorporate each trailer once so it remains editable.
+            if self.work.in_progress == Some(InProgress::CherryPick)
+                && let Some(hash) = self.work.cherry_pick_head.as_deref()
+                && detail::has_cherry_pick_reference(msg, hash)
+                && self.cherry_pick_draft_source.as_deref() != Some(hash)
+            {
+                if !detail::has_cherry_pick_reference(&self.commit_body, hash) {
+                    if !self.commit_body.trim().is_empty() {
+                        self.commit_body.push_str("\n\n");
+                    }
+                    self.commit_body
+                        .push_str(&format!("(cherry picked from commit {hash})"));
+                }
+                self.cherry_pick_draft_source = Some(hash.to_owned());
+            }
+        }
+        if self.work.in_progress != Some(InProgress::CherryPick) {
+            self.cherry_pick_draft_source = None;
         }
 
         // The diff of a file that's no longer listed (staged, committed…) is stale.

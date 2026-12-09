@@ -18,6 +18,10 @@ pub enum Dialog {
         checkout: bool,
         focus: bool,
     },
+    CherryPick {
+        hash: String,
+        include_source: bool,
+    },
     AddWorktree {
         /// The repository, to suggest a folder next to it.
         repo: PathBuf,
@@ -100,6 +104,13 @@ impl Dialog {
             name: String::new(),
             checkout: true,
             focus: true,
+        }
+    }
+
+    pub fn cherry_pick(hash: &str) -> Self {
+        Dialog::CherryPick {
+            hash: hash.to_owned(),
+            include_source: true,
         }
     }
 
@@ -340,6 +351,22 @@ impl RepoTab {
                         }
                     });
                     outcome
+                }
+                Dialog::CherryPick { hash, include_source } => {
+                    ui.label(RichText::new(crate::i18n::tr("Cherry-pick commit")).font(theme::semibold(15.0)));
+                    ui.label(RichText::new(hash.as_str()).font(theme::mono(12.0)).color(t.text_dim));
+                    ui.add_space(10.0);
+                    ui.checkbox(include_source, crate::i18n::tr("Include source commit reference"));
+                    ui.add_space(14.0);
+                    buttons(ui, "Cherry-pick", true, enter, || {
+                        let args = cherry_pick_args(hash, *include_source);
+                        Action::UndoableOps {
+                            label: format!("Cherry-pick {}", super::short(hash)),
+                            ops: vec![args],
+                            refresh: Refresh::All,
+                            undo: Undo::HeadMove { mode: "--keep" },
+                        }
+                    })
                 }
                 Dialog::AddWorktree {
                     path,
@@ -842,4 +869,30 @@ fn buttons(
         }
     });
     outcome
+}
+
+fn cherry_pick_args(hash: &str, include_source: bool) -> Vec<String> {
+    let mut args = vec!["cherry-pick".to_owned()];
+    if include_source {
+        args.push("-x".to_owned());
+    }
+    args.push(hash.to_owned());
+    args
+}
+
+#[cfg(test)]
+mod cherry_pick_tests {
+    use super::{Dialog, cherry_pick_args};
+    #[test]
+    fn defaults_to_including_source() {
+        assert!(matches!(
+            Dialog::cherry_pick("abc"),
+            Dialog::CherryPick {
+                include_source: true,
+                ..
+            }
+        ));
+        assert_eq!(cherry_pick_args("abc", true), ["cherry-pick", "-x", "abc"]);
+        assert_eq!(cherry_pick_args("abc", false), ["cherry-pick", "abc"]);
+    }
 }

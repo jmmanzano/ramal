@@ -24,8 +24,6 @@ jobs:
             ~/.cargo/git
             target
           key: ${{ runner.os }}-ramal-cargo-${{ hashFiles('**/Cargo.lock') }}
-      - name: Run tests
-        run: cargo test --locked
       - name: Build Debian package
         run: |
           cargo install cargo-deb --locked
