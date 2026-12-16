@@ -808,3 +808,14 @@ Reset repository settings	Restablecer configuración del repositorio
 Reset repository settings?	¿Restablecer la configuración del repositorio?
 This removes repository styles, priorities, author colours, task link selection and Git/SSH overrides. Global settings will apply. Restart Ramal to apply Git and SSH changes.	Se eliminarán los estilos, prioridades, colores de autores, selección de enlace a tareas y ajustes de Git/SSH del repositorio. Se aplicará la configuración global. Reinicia Ramal para aplicar los cambios de Git y SSH.
 In Settings › Import, export and reset, export or import portable global preferences as JSON, or restore global defaults. Repository settings has a separate reset for its styles, priorities, author colours, task link and Git/SSH overrides. Both resets ask for confirmation.	En Ajustes › Importar, exportar y restablecer puedes exportar o importar preferencias globales portables en JSON, o restablecer los valores globales. La configuración del repositorio tiene un reinicio independiente de estilos, prioridades, colores de autores, enlace a tareas y ajustes de Git/SSH. Ambos reinicios solicitan confirmación.
+Could not find the home directory	No se pudo encontrar el directorio personal
+Git config changed on disk. Close and reopen it before saving.	La configuración de Git ha cambiado en disco. Ciérrala y vuelve a abrirla antes de guardar.
+Git config saved; newer edits are not saved.	Configuración de Git guardada; hay cambios posteriores sin guardar.
+Git config saved.	Configuración de Git guardada.
+Edit the global Git configuration for the local system. Included files and WSL configurations are not edited.	Edita la configuración global de Git del sistema local. Los archivos incluidos y las configuraciones de WSL no se editan.
+Edit global Git config	Editar configuración global de Git
+Global Git config: {path}	Configuración global de Git: {path}
+Save global Git config	Guardar configuración global de Git
+Discard Git config changes	Descartar cambios de la configuración de Git
+Close Git config	Cerrar configuración de Git
+In Settings › Git, edit the local system's global Git configuration in the integrated editor. Git validates the syntax before saving; external edits are detected. Included files and WSL Git configurations are not edited.	En Ajustes › Git, edita la configuración global de Git del sistema local en el editor integrado. Git valida la sintaxis antes de guardar y se detectan los cambios externos. No se editan los archivos incluidos ni las configuraciones de Git de WSL.

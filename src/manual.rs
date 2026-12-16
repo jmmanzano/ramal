@@ -31,6 +31,7 @@ const FEATURES: &[(&str, &[&str])] = &[
         "Git, SSH and tasks",
         &[
             "WSL folders use their distribution's Git automatically; other folders use local Git. Use Git / SSH in the repository settings to override its environment, executable or SSH config, then restart ramal.",
+            "In Settings › Git, edit the local system's global Git configuration in the integrated editor. Git validates the syntax before saving; external edits are detected. Included files and WSL Git configurations are not edited.",
             "In Settings, manage public SSH keys and edit SSH config for the local system or a WSL distribution. Key generation asks for a passphrase in the terminal.",
             "WSL Git uses its distribution's SSH configuration. Protected keys must be unlocked in an SSH agent available to WSL processes.",
             "In Settings › Import, export and reset, export or import portable global preferences as JSON, or restore global defaults. Repository settings has a separate reset for its styles, priorities, author colours, task link and Git/SSH overrides. Both resets ask for confirmation.",

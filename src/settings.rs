@@ -249,7 +249,7 @@ impl Settings {
     }
 
     /// The settings form. Returns true when something changed.
-    pub fn ui(&mut self, ui: &mut Ui) -> bool {
+    pub fn ui(&mut self, ui: &mut Ui, git_config: &mut crate::git_config::Editor) -> bool {
         let t = Tokens::get(ui.ctx());
         let before = self.clone();
         egui::CollapsingHeader::new(crate::i18n::tr("INTERFACE"))
@@ -395,7 +395,8 @@ impl Settings {
                 ));
                 ui.end_row();
             });
-
+        ui.add_space(8.0);
+        git_config.ui(ui);
             });
 
         egui::CollapsingHeader::new(crate::i18n::tr("AI COMMIT MESSAGES"))

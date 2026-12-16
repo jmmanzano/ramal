@@ -459,6 +459,33 @@ fn set_git_env(cmd: &mut Command, name: &str, value: impl AsRef<std::ffi::OsStr>
 }
 
 /// Runs git in `dir` and returns stdout, or the error output.
+/// Validate configuration syntax with the configured local Git without expanding includes.
+pub fn validate_config(content: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = prepare_command(
+        None,
+        &["config", "--file", "-", "--no-includes", "--list"],
+        None,
+        false,
+    )?
+    .stdin(Stdio::piped())
+    .stdout(Stdio::null())
+    .stderr(Stdio::piped())
+    .spawn()
+    .map_err(|e| e.to_string())?;
+    let write = child
+        .stdin
+        .take()
+        .ok_or_else(|| "Could not open Git stdin".to_owned())?
+        .write_all(content.as_bytes());
+    let output = child.wait_with_output().map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+    }
+    write.map_err(|e| e.to_string())
+}
+
 pub fn run(dir: Option<&Path>, args: &[&str]) -> Result<String, String> {
     run_ok_codes(dir, args, &[0])
 }
