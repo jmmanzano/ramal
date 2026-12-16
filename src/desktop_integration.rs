@@ -59,13 +59,33 @@ pub fn open_url(url: &str, wsl_integration: bool) -> std::io::Result<()> {
     open::that_detached(url)
 }
 
-pub fn pick_folder(title: &str, wsl_integration: bool) -> Result<Option<PathBuf>, String> {
+fn initial_folder(path: Option<&Path>) -> Option<PathBuf> {
+    path.filter(|path| path.is_dir()).map(desktop_path)
+}
+
+pub fn pick_folder(
+    title: &str,
+    wsl_integration: bool,
+    initial: Option<&Path>,
+) -> Result<Option<PathBuf>, String> {
+    let initial = initial_folder(initial);
     #[cfg(target_os = "linux")]
     if wsl_integration {
         use std::os::unix::ffi::OsStringExt;
-        let output = std::process::Command::new("zenity")
-            .env("GTK_USE_PORTAL", "0")
-            .args(["--file-selection", "--directory", "--title", title])
+        let mut command = std::process::Command::new("zenity");
+        command.env("GTK_USE_PORTAL", "0").args([
+            "--file-selection",
+            "--directory",
+            "--title",
+            title,
+        ]);
+        if let Some(path) = &initial {
+            // GTK treats a trailing separator as a directory to open, not a selected filename.
+            let mut directory = path.clone();
+            directory.push("");
+            command.arg("--filename").arg(directory);
+        }
+        let output = command
             .output()
             .map_err(|e| format!("Could not start zenity: {e}. Install zenity in Linux."))?;
         if output.status.code() == Some(1) {
@@ -88,7 +108,11 @@ pub fn pick_folder(title: &str, wsl_integration: bool) -> Result<Option<PathBuf>
         };
     }
     let _ = wsl_integration;
-    Ok(rfd::FileDialog::new().set_title(title).pick_folder())
+    let mut dialog = rfd::FileDialog::new().set_title(title);
+    if let Some(path) = initial {
+        dialog = dialog.set_directory(path);
+    }
+    Ok(dialog.pick_folder())
 }
 
 /// Pick a patch file to open, or a destination for a new patch.
@@ -139,4 +163,25 @@ pub fn pick_patch(save: bool, wsl_integration: bool) -> Result<Option<PathBuf>, 
     } else {
         dialog.pick_file()
     })
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+
+    #[test]
+    fn initial_folder_ignores_missing_paths() {
+        let existing = std::env::temp_dir();
+        assert_eq!(
+            initial_folder(Some(&existing)),
+            Some(desktop_path(&existing))
+        );
+        assert_eq!(initial_folder(None), None);
+        assert_eq!(
+            initial_folder(Some(
+                &existing.join("ramal-nonexistent-folder-for-picker-test")
+            )),
+            None
+        );
+    }
 }
