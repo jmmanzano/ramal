@@ -147,7 +147,7 @@ impl Rule {
 }
 
 /// `*` matches any number of characters, including slashes.
-fn matches(pattern: &str, name: &str) -> bool {
+pub fn matches(pattern: &str, name: &str) -> bool {
     if pattern.is_empty() {
         return false;
     }
@@ -242,6 +242,88 @@ pub fn save(path: &Path, rules: &[Rule]) -> Result<(), String> {
     std::fs::write(path, bytes).map_err(|e| e.to_string())
 }
 
+/// Ordered patterns determine ownership of shared first-parent history in the branch timeline.
+pub fn default_priorities() -> Vec<String> {
+    [
+        "main",
+        "master",
+        "develop",
+        "development",
+        "release",
+        "release/*",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect()
+}
+
+pub fn priority(patterns: &[String], name: &str) -> usize {
+    patterns
+        .iter()
+        .position(|pattern| matches(pattern.trim(), name))
+        .unwrap_or(patterns.len())
+}
+
+pub fn load_priorities(path: &Path) -> Result<Option<Vec<String>>, String> {
+    match std::fs::read(path) {
+        Ok(data) => serde_json::from_slice(&data).map_err(|e| e.to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+pub fn save_priorities(path: &Path, priorities: &Option<Vec<String>>) -> Result<(), String> {
+    let parent = path.parent().ok_or("Invalid settings path")?;
+    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let bytes = serde_json::to_vec_pretty(priorities).map_err(|e| e.to_string())?;
+    std::fs::write(path, bytes).map_err(|e| e.to_string())
+}
+
+pub fn priorities_editor(ui: &mut egui::Ui, patterns: &mut Vec<String>) {
+    let tr = crate::i18n::tr;
+    ui.label(tr("First matching pattern has priority. * matches any text, including /. Unmatched branches come last."));
+    let mut remove = None;
+    let mut swap = None;
+    let count = patterns.len();
+    for (i, pattern) in patterns.iter_mut().enumerate() {
+        ui.push_id(i, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(format!("{}.", i + 1));
+                ui.add(
+                    egui::TextEdit::singleline(pattern)
+                        .hint_text("main, feature/*")
+                        .desired_width(180.0),
+                );
+                ui.add_enabled_ui(i > 0, |ui| {
+                    if crate::icons::small_button(ui, "chevron-up", "Move rule up").clicked() {
+                        swap = Some((i, i - 1));
+                    }
+                });
+                ui.add_enabled_ui(i + 1 < count, |ui| {
+                    if crate::icons::small_button(ui, "chevron-down", "Move rule down").clicked() {
+                        swap = Some((i, i + 1));
+                    }
+                });
+                if crate::icons::small_button(ui, "trash-2", "Remove rule").clicked() {
+                    remove = Some(i);
+                }
+            });
+        });
+    }
+    if let Some(i) = remove {
+        patterns.remove(i);
+    }
+    if let Some((a, b)) = swap {
+        patterns.swap(a, b);
+    }
+    if ui.button(tr("Add rule")).clicked() {
+        patterns.push(String::new());
+    }
+    if ui.button(tr("Restore default priorities")).clicked() {
+        *patterns = default_priorities();
+    }
+}
+
 pub fn editor(ui: &mut egui::Ui, rules: &mut Vec<Rule>) {
     let tr = crate::i18n::tr;
     ui.label(tr(
@@ -329,6 +411,34 @@ pub fn editor(ui: &mut egui::Ui, rules: &mut Vec<Rule>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn branch_priorities_order_patterns_and_round_trip() -> Result<(), Box<dyn std::error::Error>> {
+        let global = default_priorities();
+        let local = Some(vec!["feature/*".to_owned(), "main".to_owned()]);
+        assert!(priority(&global, "main") < priority(&global, "feature/login"));
+        let rules = local.as_deref().unwrap_or(&global);
+        assert!(priority(rules, "feature/login") < priority(rules, "main"));
+        assert_eq!(priority(rules, "other"), rules.len());
+        assert_eq!(priority(&[String::new()], "main"), 1);
+        let dir = std::env::temp_dir().join(format!(
+            "ramal-priorities-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_nanos()
+        ));
+        let path = dir.join("ramal").join("branch-priorities.json");
+        assert_eq!(load_priorities(&path)?, None);
+        save_priorities(&path, &local)?;
+        assert_eq!(load_priorities(&path)?, local);
+        save_priorities(&path, &None)?;
+        assert_eq!(load_priorities(&path)?, None);
+        std::fs::write(&path, b"invalid")?;
+        assert!(load_priorities(&path).is_err());
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
     #[test]
     fn line_styles_round_trip_and_old_dashed_rules_keep_their_appearance()
     -> Result<(), Box<dyn std::error::Error>> {

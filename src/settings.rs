@@ -102,6 +102,7 @@ pub struct Settings {
     pub imported_themes: Vec<vscode::ThemeInfo>,
     pub profiles: Vec<Profile>,
     pub branch_styles: Vec<crate::branch_styles::Rule>,
+    pub branch_priorities: Vec<String>,
     pub task_templates: Vec<crate::task_links::Template>,
 }
 
@@ -140,6 +141,7 @@ impl Default for Settings {
             imported_themes: Vec::new(),
             profiles: Vec::new(),
             branch_styles: Vec::new(),
+            branch_priorities: crate::branch_styles::default_priorities(),
             task_templates: Vec::new(),
         }
     }
@@ -266,6 +268,12 @@ impl Settings {
             .default_open(false)
             .show(ui, |ui| {
                 crate::branch_styles::editor(ui, &mut self.branch_styles);
+            });
+
+        egui::CollapsingHeader::new(crate::i18n::tr("GLOBAL BRANCH PRIORITIES"))
+            .id_salt("settings-branch-priorities")
+            .show(ui, |ui| {
+                crate::branch_styles::priorities_editor(ui, &mut self.branch_priorities)
             });
 
         egui::CollapsingHeader::new(crate::i18n::tr("TASK LINKS"))

@@ -559,6 +559,9 @@ pub struct RepoTab {
     author_colors_error: Option<String>,
     author_colors_load_failed: bool,
     branch_style_path: Option<PathBuf>,
+    branch_priorities: Option<Vec<String>>,
+    branch_priorities_error: Option<String>,
+    branch_priorities_load_failed: bool,
     branch_style_error: Option<String>,
     repo_settings_open: bool,
     branch_style_local: Vec<crate::branch_styles::Rule>,
@@ -696,6 +699,18 @@ impl RepoTab {
                 },
                 Err(e) => (None, Vec::new(), Some(e)),
             };
+        let (branch_priorities, branch_priorities_error) = match branch_style_path.as_deref() {
+            Some(path) => match crate::branch_styles::load_priorities(
+                &path.with_file_name("branch-priorities.json"),
+            ) {
+                Ok(priorities) => (priorities, None),
+                Err(error) => (None, Some(error)),
+            },
+            None => (
+                None,
+                Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
+            ),
+        };
         let (branch_history_view, history_view_error) = match branch_style_path.as_deref() {
             Some(path) => match history_view::load(&path.with_file_name("history-view.json")) {
                 Ok(view) => (view == history_view::HistoryView::Branches, None),
@@ -757,6 +772,9 @@ impl RepoTab {
             author_colors,
             author_colors_error,
             branch_style_path,
+            branch_priorities,
+            branch_priorities_load_failed: branch_priorities_error.is_some(),
+            branch_priorities_error,
             branch_style_local,
             branch_style_error,
             repo_settings_open: false,
