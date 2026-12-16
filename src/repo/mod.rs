@@ -589,6 +589,8 @@ pub struct RepoTab {
     pr_refresh_at: Option<Instant>,
 
     selected: Option<usize>,
+    /// The branch most recently selected in the sidebar, until another graph item is selected.
+    copy_selected_branch: Option<String>,
     /// A stash shown in the detail pane instead of a graph row.
     stash_view: Option<usize>,
     scroll_to: Option<usize>,
@@ -803,6 +805,7 @@ impl RepoTab {
             prs_loaded: None,
             pr_refresh_at: None,
             selected: None,
+            copy_selected_branch: None,
             stash_view: None,
             scroll_to: None,
             timeline_branch_target: None,
@@ -2659,14 +2662,28 @@ impl RepoTab {
                     applied: true,
                 });
             }
-            Action::Select(row) => self.select(row, ctx),
-            Action::SelectHash(hash) => self.goto(&hash, ctx),
+            Action::Select(row) => {
+                self.copy_selected_branch = None;
+                self.work_keys = false;
+                self.diff_keys = false;
+                self.select(row, ctx);
+            }
+            Action::SelectHash(hash) => {
+                self.copy_selected_branch = None;
+                self.goto(&hash, ctx);
+            }
             Action::SelectBranch(name, hash) => {
+                self.copy_selected_branch = Some(name.clone());
+                self.work_keys = false;
+                self.diff_keys = false;
                 self.timeline_branch_target =
                     self.branch_history_view.then(|| (name, hash.clone()));
                 self.goto(&hash, ctx);
             }
-            Action::SelectStash(i) => self.select_stash(i, ctx),
+            Action::SelectStash(i) => {
+                self.copy_selected_branch = None;
+                self.select_stash(i, ctx);
+            }
             Action::OpenDiff(key) => self.open_diff(key, ctx),
             Action::OpenHistoryDiff(key) => {
                 if let DiffKey::Commit { hash, .. } = &key {
@@ -3163,23 +3180,23 @@ impl RepoTab {
             || self.editor.open
             || self.repo_settings_open
             || self.dialog.is_some()
-            || ctx.egui_wants_keyboard_input()
+            || crate::terminal::keyboard_input_active(&ctx)
             || egui::Popup::is_any_open(ctx)
         {
             return;
         }
         let files = self.has_file_navigation();
-        let active = (self.work_keys && files) || (self.diff_keys && self.diff.is_some());
         let navigation = ctx.input(|i| {
             !i.modifiers.any()
                 && (i.key_pressed(Key::ArrowUp)
                     || i.key_pressed(Key::ArrowDown)
-                    || (files
+                    || ((self.work_keys || self.diff_keys)
+                        && files
                         && self.diff.is_some()
                         && self.conflict.is_none()
                         && i.key_pressed(Key::Tab)))
         });
-        if active && navigation {
+        if navigation {
             ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
         }
     }
@@ -3222,6 +3239,7 @@ impl RepoTab {
         if !detached
             && !self.keys_blocked
             && self.dialog.is_none()
+            && !crate::terminal::terminal_has_focus(&ctx)
             && !egui::Popup::is_any_open(&ctx)
             && ctx.input_mut(|input| {
                 input.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, Key::F)
@@ -3245,7 +3263,7 @@ impl RepoTab {
             && !self.keys_blocked
             && !self.editor.open
             && !self.repo_settings_open
-            && !ctx.egui_wants_keyboard_input()
+            && !crate::terminal::keyboard_input_active(&ctx)
             && !egui::Popup::is_any_open(&ctx);
         if free_keys
             && !detached
@@ -3259,6 +3277,21 @@ impl RepoTab {
             acts.push(Action::Dialog(Dialog::create_branch(hash, label)));
         }
         if free_keys {
+            if !detached
+                && !self.work_keys
+                && !self.diff_keys
+                && ctx.input_mut(|input| widgets::consume_context_shortcut(input, Key::C))
+            {
+                let selected = self.copy_selected_branch.as_deref().or_else(|| {
+                    self.selected
+                        .and_then(|row| self.commits.get(row))
+                        .map(|commit| commit.hash.as_str())
+                        .filter(|hash| *hash != WIP_HASH)
+                });
+                if let Some(selected) = selected {
+                    ctx.copy_text(selected.to_owned());
+                }
+            }
             let (esc, undo, redo, find) = ctx.input(|i| {
                 (
                     i.key_pressed(Key::Escape),
@@ -3298,6 +3331,9 @@ impl RepoTab {
             }
         } else if !self.editor.open
             && !self.repo_settings_open
+            && !self.keys_blocked
+            && self.dialog.is_none()
+            && !crate::terminal::terminal_has_focus(&ctx)
             && self.search.open
             && !egui::Popup::is_any_open(&ctx)
             && ctx.input(|i| {

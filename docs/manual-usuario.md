@@ -147,6 +147,7 @@ En macOS sustituye **Ctrl** por **Cmd**. Los atajos dependen del panel enfocado;
 | Ctrl+P | Abrir la paleta de comandos |
 | Ctrl+F | Buscar commits; en el editor, enfocar la búsqueda |
 | Ctrl+Mayús+N | Crear rama desde el commit seleccionado o `HEAD` |
+| Ctrl+Mayús+C | Copiar el nombre de la rama seleccionada en la barra lateral o el hash del commit seleccionado en el gráfico |
 | Ctrl+clic en un commit | Comparar con el commit seleccionado |
 | Ctrl+Intro | Crear commit desde los campos del mensaje; buscar desde el buscador de archivos |
 | Ctrl+Mayús+F | Abrir búsqueda en archivos |

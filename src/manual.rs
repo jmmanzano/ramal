@@ -119,6 +119,10 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
             ("↑ / ↓", "Previous / next commit"),
             ("Cmd+F", "Search commits"),
             (
+                "Cmd+Shift+C",
+                "Copy the selected branch name or commit hash",
+            ),
+            (
                 "Cmd+Shift+N",
                 "Create a branch at the selected commit, or HEAD",
             ),

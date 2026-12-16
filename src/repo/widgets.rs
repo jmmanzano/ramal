@@ -579,12 +579,59 @@ pub fn context_menu_item(
     let clicked = ui
         .add_enabled(enabled, egui::Button::new(label).shortcut_text(shortcut))
         .clicked();
-    let pressed = enabled
-        && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, key));
+    let pressed = enabled && ui.input_mut(|i| consume_context_shortcut(i, key));
     if pressed {
         ui.close();
     }
     clicked || pressed
+}
+
+/// Native egui integrations turn Cmd/Ctrl+C, including Shift+C, into `Copy`.
+pub(super) fn consume_context_shortcut(input: &mut egui::InputState, key: egui::Key) -> bool {
+    if key == egui::Key::C
+        && input.modifiers.command
+        && input.modifiers.shift
+        && !input.modifiers.alt
+        && let Some(index) = input
+            .events
+            .iter()
+            .position(|event| matches!(event, egui::Event::Copy))
+    {
+        input.events.remove(index);
+        return true;
+    }
+    input.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, key)
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::*;
+
+    #[test]
+    fn shifted_copy_handles_native_copy_events_without_stealing_plain_copy() {
+        for (shift, expected) in [(true, true), (false, false)] {
+            let ctx = egui::Context::default();
+            let modifiers = egui::Modifiers {
+                command: true,
+                shift,
+                ..Default::default()
+            };
+            let raw = egui::RawInput {
+                events: vec![egui::Event::ModifiersChanged(modifiers), egui::Event::Copy],
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(raw, |ui| {
+                ui.ctx().input_mut(|input| {
+                    assert_eq!(consume_context_shortcut(input, egui::Key::C), expected);
+                    assert_eq!(
+                        input.events.iter().any(|e| matches!(e, egui::Event::Copy)),
+                        !expected
+                    );
+                });
+            });
+            output.textures_delta.clear();
+        }
+    }
 }
 
 pub fn file_view_menu_item(ui: &mut Ui, label: &str, key: egui::Key) -> bool {

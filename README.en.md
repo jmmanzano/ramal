@@ -134,7 +134,7 @@ Repository settings appear in the central pane and group Git and SSH settings, t
 - Terminal panel with tabs: PowerShell, cmd, Git Bash and WSL on Windows, and available shells on other systems. It uses a real pseudo-terminal (ConPTY on Windows) with colours, scrollback, mouse selection and copy with Ctrl+C when selected, Ctrl+Shift+C or right-click.
 - Command palette with Ctrl+P to fuzzy-search actions and branches.
 - Navigate changed files with Alt+1 and ↑/↓; Alt+2 focuses the diff, where ↑/↓ scrolls its contents; Tab switches between the panes. Ctrl+Shift+H opens history and Ctrl+Shift+B opens blame; use Cmd on macOS.
-- Ctrl+Shift+N opens branch creation at the selected commit; if the changes row is selected or nothing is selected, it uses HEAD. Other shortcuts from a context menu act on the item whose menu is open. Use Cmd on macOS.
+- Ctrl+Shift+N opens branch creation at the selected commit; if the changes row is selected or nothing is selected, it uses HEAD. Ctrl+Shift+C copies the last branch selected in the sidebar or the hash of the commit selected in the graph. Context menu shortcuts act on the item whose menu is open. Use Cmd on macOS.
 - Manual with F1 or the book icon in the title bar, with an explanation of each part and all shortcuts.
 - Avatars: GitHub accounts for GitHub repositories (through `gh` when installed, otherwise the API), the GitLab server's avatar API, or Gravatar using an email hash. Cached on disk and can be disabled.
 - Settings include English or Spanish (Spain), zoom, branch column width, graph columns and backgrounds, avatars, notifications, update checks, code themes, background fetch, editor command, default shell, terminal font size and saved identities.

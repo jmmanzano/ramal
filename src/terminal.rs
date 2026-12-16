@@ -18,6 +18,20 @@ use crate::theme::{self, Tokens};
 
 const SCROLLBACK: usize = 5000;
 
+fn terminal_focus_id() -> egui::Id {
+    egui::Id::new("ramal_terminal_keyboard_focus")
+}
+
+/// A focused button should not disable application shortcuts, unlike a text field or shell.
+pub(crate) fn keyboard_input_active(ctx: &egui::Context) -> bool {
+    ctx.text_edit_focused() || terminal_has_focus(ctx)
+}
+
+pub(crate) fn terminal_has_focus(ctx: &egui::Context) -> bool {
+    let id = ctx.data(|data| data.get_temp::<egui::Id>(terminal_focus_id()));
+    id.is_some_and(|id| ctx.memory(|memory| memory.has_focus(id)))
+}
+
 /// A shell the terminal can run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShellSpec {
@@ -282,6 +296,8 @@ impl Terminal {
 
         let rect = ui.available_rect_before_wrap();
         let id = ui.id().with("terminal");
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(terminal_focus_id(), id));
         let resp = ui.interact(rect, id, Sense::click_and_drag());
         ui.allocate_rect(rect, Sense::hover());
         let inner = rect.shrink2(vec2(8.0, 6.0));
@@ -697,6 +713,28 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcuts_remain_available_after_focusing_buttons_but_not_text_or_terminal() {
+        let ctx = egui::Context::default();
+        let button = egui::Id::new("button");
+        let text = egui::Id::new("text");
+        let terminal = egui::Id::new("terminal");
+
+        ctx.memory_mut(|memory| memory.request_focus(button));
+        assert!(ctx.egui_wants_keyboard_input());
+        assert!(!keyboard_input_active(&ctx));
+
+        egui::text_edit::TextEditState::default().store(&ctx, text);
+        ctx.memory_mut(|memory| memory.request_focus(text));
+        assert!(keyboard_input_active(&ctx));
+
+        ctx.data_mut(|data| data.insert_temp(terminal_focus_id(), terminal));
+        ctx.memory_mut(|memory| memory.request_focus(terminal));
+        assert!(keyboard_input_active(&ctx));
+        ctx.memory_mut(|memory| memory.request_focus(button));
+        assert!(!keyboard_input_active(&ctx));
+    }
 
     #[test]
     fn wsl_directory_handles_unc_paths() {
