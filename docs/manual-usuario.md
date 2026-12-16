@@ -70,6 +70,10 @@ Esta vista es experimental. Git no registra una rama propietaria para cada commi
 
 Los estilos de ramas pueden configurarse globalmente en Ajustes o para cada repositorio desde su configuración. La vista de ramas también permite configurar colores por autor. Estas preferencias específicas del repositorio se guardan en el directorio Git común y no se sincronizan con `push` o `fetch`.
 
+Los stash cuya base está cargada aparecen en carriles propios; selecciónalos o usa su menú contextual para aplicarlos, recuperarlos o eliminarlos. Las líneas discontinuas del color de acento conectan cherry-picks con su origen y las del color de error conectan reverts con el commit revertido. Estas conexiones requieren la referencia original en el mensaje y que ambos commits estén cargados y visibles; no se deducen a partir del contenido.
+
+Pasa el puntero sobre una conexión de merge, cherry-pick o revert para ver el commit de destino y sus padres u origen. Haz clic derecho sobre la línea para navegar a cualquiera de los commits cargados y visibles.
+
 ## Comparar y restaurar cambios
 
 Para comparar dos commits, selecciona el primero y haz **Ctrl+clic** sobre el segundo, o utiliza **Comparar con…** en el menú contextual. La fila de cambios representa el árbol de trabajo. Desde el menú de una rama puedes comparar todas las diferencias o ver únicamente los cambios que la rama añade desde su divergencia, como en una pull request.

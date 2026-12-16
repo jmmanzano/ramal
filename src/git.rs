@@ -760,8 +760,45 @@ pub struct Commit {
     pub summary: String,
     /// The rest of the message on one line (paragraphs joined by spaces), possibly empty.
     pub body: String,
+    /// Explicit source references recorded in the complete commit message.
+    pub references: Vec<CommitReference>,
     /// Decorations (`HEAD -> main`, `origin/main`, `tag: v1`), as git prints them.
     pub refs: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommitReference {
+    CherryPick(String),
+    Revert(String),
+}
+
+fn commit_references(body: &str) -> Vec<CommitReference> {
+    body.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            let (hash, cherry_pick) = if let Some(hash) = line
+                .strip_prefix("(cherry picked from commit ")
+                .and_then(|line| line.strip_suffix(')'))
+            {
+                (hash, true)
+            } else if let Some(hash) = line
+                .strip_prefix("This reverts commit ")
+                .and_then(|line| line.strip_suffix('.'))
+            {
+                (hash, false)
+            } else {
+                return None;
+            };
+            if !matches!(hash.len(), 40 | 64) || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            Some(if cherry_pick {
+                CommitReference::CherryPick(hash.to_ascii_lowercase())
+            } else {
+                CommitReference::Revert(hash.to_ascii_lowercase())
+            })
+        })
+        .collect()
 }
 
 /// The commits reachable from `revs` (every branch but the stash, unless the graph hides or
@@ -816,6 +853,7 @@ pub fn log(repo: &Path, revs: &[String], skip: usize, limit: usize) -> Result<Ve
             date: date.to_owned(),
             summary: summary.to_owned(),
             body: one_line(body),
+            references: commit_references(body),
             refs: decor
                 .split(", ")
                 .filter(|s| !s.is_empty())
@@ -1787,6 +1825,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn commit_references_use_complete_exact_trailers() {
+        let cherry = "a".repeat(40);
+        let revert = "b".repeat(64);
+        let body = format!(
+            "{}\n\n(cherry picked from commit {cherry})\nThis reverts commit {revert}.\nquoted (cherry picked from commit {cherry})\nThis reverts commit deadbeef.\n",
+            "long description ".repeat(50)
+        );
+        assert_eq!(
+            commit_references(&body),
+            vec![
+                CommitReference::CherryPick(cherry),
+                CommitReference::Revert(revert)
+            ]
+        );
+    }
+
+    #[test]
     fn cherry_pick_source_is_preserved_in_clean_and_conflicted_picks()
     -> Result<(), Box<dyn std::error::Error>> {
         let unique = std::time::SystemTime::now()
@@ -1812,7 +1867,15 @@ mod tests {
             git(&["log", "-1", "--format=%B"])?
                 .contains(&format!("(cherry picked from commit {source})"))
         );
-        git(&["reset", "--hard", "HEAD^"])?;
+        let picked = git(&["rev-parse", "HEAD"])?.trim().to_owned();
+        git(&["revert", "--no-edit", "HEAD"])?;
+        let commits = log(&repo, &["main".to_owned()], 0, 3)?;
+        assert_eq!(commits[0].references, [CommitReference::Revert(picked)]);
+        assert_eq!(
+            commits[1].references,
+            [CommitReference::CherryPick(source.clone())]
+        );
+        git(&["reset", "--hard", "HEAD~2"])?;
         std::fs::write(repo.join("file"), "conflict\n")?;
         git(&["commit", "-am", "conflict"])?;
         assert!(git(&["cherry-pick", "-x", &source]).is_err());
