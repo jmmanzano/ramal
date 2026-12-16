@@ -102,6 +102,7 @@ pub struct Settings {
     pub imported_themes: Vec<vscode::ThemeInfo>,
     pub profiles: Vec<Profile>,
     pub branch_styles: Vec<crate::branch_styles::Rule>,
+    pub branch_priorities: Vec<String>,
     pub task_templates: Vec<crate::task_links::Template>,
 }
 
@@ -140,8 +141,72 @@ impl Default for Settings {
             imported_themes: Vec::new(),
             profiles: Vec::new(),
             branch_styles: Vec::new(),
+            branch_priorities: crate::branch_styles::default_priorities(),
             task_templates: Vec::new(),
         }
+    }
+}
+
+/// Portable global preferences. Machine-specific paths and identities stay on this machine.
+const NON_PORTABLE: &[&str] = &[
+    "repository_git",
+    "git_program",
+    "profiles",
+    "shell",
+    "editor",
+    "wsl_integration",
+];
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsArchive {
+    version: u32,
+    appearance: crate::theme::ThemeKind,
+    settings: serde_json::Map<String, serde_json::Value>,
+}
+
+impl SettingsArchive {
+    pub fn from_settings(
+        settings: &Settings,
+        appearance: crate::theme::ThemeKind,
+    ) -> Result<Self, String> {
+        let mut values = serde_json::to_value(settings)
+            .map_err(|e| e.to_string())?
+            .as_object()
+            .cloned()
+            .ok_or("Invalid settings")?;
+        for key in NON_PORTABLE {
+            values.remove(*key);
+        }
+        Ok(Self {
+            version: 1,
+            appearance,
+            settings: values,
+        })
+    }
+
+    pub fn apply(self, current: &Settings) -> Result<(Settings, crate::theme::ThemeKind), String> {
+        if self.version != 1 {
+            return Err("Unsupported settings file version".to_owned());
+        }
+        let mut values = serde_json::to_value(current)
+            .map_err(|e| e.to_string())?
+            .as_object()
+            .cloned()
+            .ok_or("Invalid settings")?;
+        let expected = values.len() - NON_PORTABLE.len();
+        if self.settings.len() != expected
+            || self
+                .settings
+                .keys()
+                .any(|key| NON_PORTABLE.contains(&key.as_str()) || !values.contains_key(key))
+        {
+            return Err("Invalid or incomplete settings file".to_owned());
+        }
+        values.extend(self.settings);
+        let settings =
+            serde_json::from_value(serde_json::Value::Object(values)).map_err(|e| e.to_string())?;
+        Ok((settings, self.appearance))
     }
 }
 
@@ -184,7 +249,7 @@ impl Settings {
     }
 
     /// The settings form. Returns true when something changed.
-    pub fn ui(&mut self, ui: &mut Ui) -> bool {
+    pub fn ui(&mut self, ui: &mut Ui, git_config: &mut crate::git_config::Editor) -> bool {
         let t = Tokens::get(ui.ctx());
         let before = self.clone();
         egui::CollapsingHeader::new(crate::i18n::tr("INTERFACE"))
@@ -268,6 +333,12 @@ impl Settings {
                 crate::branch_styles::editor(ui, &mut self.branch_styles);
             });
 
+        egui::CollapsingHeader::new(crate::i18n::tr("GLOBAL BRANCH PRIORITIES"))
+            .id_salt("settings-branch-priorities")
+            .show(ui, |ui| {
+                crate::branch_styles::priorities_editor(ui, &mut self.branch_priorities)
+            });
+
         egui::CollapsingHeader::new(crate::i18n::tr("TASK LINKS"))
             .id_salt("settings-section-2")
             .default_open(false)
@@ -324,7 +395,8 @@ impl Settings {
                 ));
                 ui.end_row();
             });
-
+        ui.add_space(8.0);
+        git_config.ui(ui);
             });
 
         egui::CollapsingHeader::new(crate::i18n::tr("AI COMMIT MESSAGES"))
@@ -969,7 +1041,37 @@ fn card_frame(ui: &Ui, rect: egui::Rect, resp: &egui::Response, chosen: bool, fi
 
 #[cfg(test)]
 mod wsl_tests {
-    use super::Settings;
+    use super::{RepoGitSettings, Settings, SettingsArchive};
+
+    #[test]
+    fn portable_archive_preserves_machine_settings_and_validates_input()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut source = Settings::default();
+        source.branch_priorities = vec!["feature/*".into(), "main".into()];
+        source.git_program = "secret-path".into();
+        source.commit_ai.instructions = "concise".into();
+        let archive = SettingsArchive::from_settings(&source, crate::theme::ThemeKind::default())?;
+        let encoded = serde_json::to_string(&archive)?;
+        assert!(!encoded.contains("secret-path"));
+        assert!(!encoded.contains("repository_git"));
+        let mut target = Settings::default();
+        target.git_program = "local-git".into();
+        target.repository_git.push(RepoGitSettings::default());
+        let (imported, _) = serde_json::from_str::<SettingsArchive>(&encoded)?.apply(&target)?;
+        assert_eq!(imported.branch_priorities, source.branch_priorities);
+        assert_eq!(imported.commit_ai.instructions, "concise");
+        assert_eq!(imported.git_program, "local-git");
+        assert_eq!(imported.repository_git, target.repository_git);
+        let mut invalid: SettingsArchive = serde_json::from_str(&encoded)?;
+        invalid.version = 2;
+        assert!(invalid.apply(&target).is_err());
+        let mut invalid: SettingsArchive = serde_json::from_str(&encoded)?;
+        invalid
+            .settings
+            .insert("git_program".into(), "attacker".into());
+        assert!(invalid.apply(&target).is_err());
+        Ok(())
+    }
 
     #[test]
     fn wsl_integration_is_opt_in_and_persisted() -> Result<(), serde_json::Error> {

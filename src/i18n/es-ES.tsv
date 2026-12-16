@@ -785,3 +785,38 @@ Tag appearance	Apariencia de la etiqueta
 Remove tag appearance	Quitar apariencia de la etiqueta
 Busy repositories were not closed.	No se han cerrado los repositorios ocupados.
 The first styled tag in a repository's tag list takes precedence over its individual appearance.	La primera etiqueta con apariencia de la lista del repositorio prevalece sobre su apariencia individual.
+GLOBAL BRANCH PRIORITIES	PRIORIDADES GLOBALES DE RAMAS
+Repository branch priorities	Prioridades de ramas del repositorio
+Use repository branch priorities	Usar prioridades de ramas del repositorio
+Using global branch priorities.	Se usan las prioridades globales de ramas.
+Save repository priorities	Guardar prioridades del repositorio
+Restore default priorities	Restaurar prioridades predeterminadas
+First matching pattern has priority. * matches any text, including /. Unmatched branches come last.	El primer patrón coincidente tiene prioridad. * coincide con cualquier texto, incluida /. Las ramas sin coincidencia van al final.
+In Settings › Global branch priorities, order branch name patterns to choose which branch owns shared history in the branch timeline. In Repository settings › Repository branch priorities, enable and save a separate list to override the global one.	En Ajustes › Prioridades globales de ramas, ordena los patrones de nombres para elegir qué rama ocupa el historial compartido en la vista de ramas. En Configuración del repositorio › Prioridades de ramas del repositorio, activa y guarda una lista propia para sustituir la global.
+IMPORT, EXPORT AND RESET	IMPORTAR, EXPORTAR Y RESTABLECER
+Exported preferences can contain task URLs and AI instructions. Machine paths, Git identities and repository settings are excluded.	Las preferencias exportadas pueden contener direcciones de tareas e instrucciones para IA. Se excluyen las rutas del equipo, las identidades Git y la configuración de los repositorios.
+Export settings	Exportar configuración
+Import settings	Importar configuración
+Reset global settings	Restablecer configuración global
+Settings exported.	Configuración exportada.
+Import settings?	¿Importar configuración?
+Reset global settings?	¿Restablecer la configuración global?
+This replaces your portable global preferences. Repository settings and machine-specific settings are kept.	Se sustituirán las preferencias globales portables. Se conservarán la configuración de los repositorios y los ajustes específicos del equipo.
+This restores global settings to their defaults. Repository settings are kept. Restart Ramal to apply Git and SSH changes.	Se restablecerán los valores globales predeterminados. Se conservará la configuración de los repositorios. Reinicia Ramal para aplicar los cambios de Git y SSH.
+Settings updated.	Configuración actualizada.
+Reset repository settings	Restablecer configuración del repositorio
+Reset repository settings?	¿Restablecer la configuración del repositorio?
+This removes repository styles, priorities, author colours, task link selection and Git/SSH overrides. Global settings will apply. Restart Ramal to apply Git and SSH changes.	Se eliminarán los estilos, prioridades, colores de autores, selección de enlace a tareas y ajustes de Git/SSH del repositorio. Se aplicará la configuración global. Reinicia Ramal para aplicar los cambios de Git y SSH.
+In Settings › Import, export and reset, export or import portable global preferences as JSON, or restore global defaults. Repository settings has a separate reset for its styles, priorities, author colours, task link and Git/SSH overrides. Both resets ask for confirmation.	En Ajustes › Importar, exportar y restablecer puedes exportar o importar preferencias globales portables en JSON, o restablecer los valores globales. La configuración del repositorio tiene un reinicio independiente de estilos, prioridades, colores de autores, enlace a tareas y ajustes de Git/SSH. Ambos reinicios solicitan confirmación.
+Could not find the home directory	No se pudo encontrar el directorio personal
+Git config changed on disk. Close and reopen it before saving.	La configuración de Git ha cambiado en disco. Ciérrala y vuelve a abrirla antes de guardar.
+Git config saved; newer edits are not saved.	Configuración de Git guardada; hay cambios posteriores sin guardar.
+Git config saved.	Configuración de Git guardada.
+Edit the global Git configuration for the local system. Included files and WSL configurations are not edited.	Edita la configuración global de Git del sistema local. Los archivos incluidos y las configuraciones de WSL no se editan.
+Edit global Git config	Editar configuración global de Git
+Global Git config: {path}	Configuración global de Git: {path}
+Save global Git config	Guardar configuración global de Git
+Discard Git config changes	Descartar cambios de la configuración de Git
+Close Git config	Cerrar configuración de Git
+In Settings › Git, edit the local system's global Git configuration in the integrated editor. Git validates the syntax before saving; external edits are detected. Included files and WSL Git configurations are not edited.	En Ajustes › Git, edita la configuración global de Git del sistema local en el editor integrado. Git valida la sintaxis antes de guardar y se detectan los cambios externos. No se editan los archivos incluidos ni las configuraciones de Git de WSL.
+The folder picker starts at the last location used to open, create or clone a repository, when that folder is available.	El selector de carpetas comienza en la última ubicación utilizada para abrir, crear o clonar un repositorio, si esa carpeta está disponible.

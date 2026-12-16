@@ -174,16 +174,6 @@ fn timeline_parent_lane(
     }
 }
 
-fn timeline_branch_priority(name: &str) -> u8 {
-    match name {
-        "main" | "master" => 0,
-        "develop" | "development" => 1,
-        "release" => 2,
-        _ if name.starts_with("release/") => 2,
-        _ => 3,
-    }
-}
-
 /// Use the actual background, including imported themes, rather than the theme name.
 fn dark_graph(t: Tokens) -> bool {
     u32::from(t.dock.r()) * 299 + u32::from(t.dock.g()) * 587 + u32::from(t.dock.b()) * 114
@@ -363,6 +353,15 @@ impl RepoTab {
             .id_salt("repository_settings")
             .show(ui, |ui| {
                 ui.add_space(8.0);
+                if ui
+                    .button(crate::i18n::tr("Reset repository settings"))
+                    .clicked()
+                {
+                    self.confirm_repo_settings_reset = true;
+                }
+                if let Some(error) = &self.repo_settings_reset_error {
+                    ui.colored_label(Tokens::get(ui.ctx()).danger, error);
+                }
                 ui.collapsing(crate::i18n::tr("Repository Git and SSH"), |ui| {
                     self.repo_git_settings(ui)
                 });
@@ -372,10 +371,130 @@ impl RepoTab {
                 ui.collapsing(crate::i18n::tr("Repository branch styles"), |ui| {
                     self.branch_styles_settings(ui)
                 });
+                ui.collapsing(crate::i18n::tr("Repository branch priorities"), |ui| {
+                    self.branch_priorities_settings(ui)
+                });
                 ui.collapsing(crate::i18n::tr("Repository author colours"), |ui| {
                     self.author_colors_settings(ui)
                 });
             });
+        if self.confirm_repo_settings_reset {
+            egui::Modal::new(egui::Id::new("confirm-repo-settings-reset")).show(ui.ctx(), |ui| {
+                ui.heading(crate::i18n::tr("Reset repository settings?"));
+                ui.label(crate::i18n::tr("This removes repository styles, priorities, author colours, task link selection and Git/SSH overrides. Global settings will apply. Restart Ramal to apply Git and SSH changes."));
+                ui.horizontal(|ui| {
+                    if ui.button(crate::i18n::tr("Cancel")).clicked() { self.confirm_repo_settings_reset = false; }
+                    if ui.button(crate::i18n::tr("Confirm")).clicked() {
+                        self.confirm_repo_settings_reset = false;
+                        self.reset_repository_settings(ui.ctx());
+                    }
+                });
+            });
+        }
+    }
+
+    fn reset_repository_settings(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.branch_style_path.clone() else {
+            self.repo_settings_reset_error =
+                Some(crate::i18n::tr("Could not find the Git directory").to_owned());
+            return;
+        };
+        let mut errors = Vec::new();
+        for name in [
+            "branch-styles.json",
+            "branch-priorities.json",
+            "author-colors.json",
+            "task-link.json",
+        ] {
+            let result = std::fs::remove_file(path.with_file_name(name));
+            if let Err(error) = result
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                errors.push(format!("{name}: {error}"));
+                continue;
+            }
+            match name {
+                "branch-styles.json" => {
+                    self.branch_style_local.clear();
+                    self.branch_style_error = None;
+                    self.branch_style_dirty = true;
+                }
+                "branch-priorities.json" => {
+                    self.branch_priorities = None;
+                    self.branch_priorities_error = None;
+                    self.branch_priorities_load_failed = false;
+                }
+                "author-colors.json" => {
+                    self.author_colors = Default::default();
+                    self.author_colors_error = None;
+                    self.author_colors_load_failed = false;
+                }
+                "task-link.json" => {
+                    self.task_template = None;
+                    self.task_link_error = None;
+                    self.task_link_load_failed = false;
+                }
+                _ => {}
+            }
+        }
+        let mut settings = Settings::get(ctx);
+        settings
+            .repository_git
+            .retain(|entry| !git::same_repo_path(&entry.path, &self.path));
+        settings.set(ctx);
+        self.repo_git_draft = crate::settings::RepoGitSettings {
+            path: self.path.clone(),
+            ..Default::default()
+        };
+        self.repo_git_error = None;
+        self.repo_settings_reset_error = (!errors.is_empty()).then(|| errors.join("\n"));
+    }
+
+    fn branch_priorities_settings(&mut self, ui: &mut Ui) {
+        let global = Settings::get(ui.ctx()).branch_priorities;
+        let mut override_global = self.branch_priorities.is_some();
+        if ui
+            .add_enabled(
+                !self.branch_priorities_load_failed,
+                egui::Checkbox::new(
+                    &mut override_global,
+                    crate::i18n::tr("Use repository branch priorities"),
+                ),
+            )
+            .changed()
+        {
+            self.branch_priorities = override_global.then(|| global.clone());
+        }
+        if let Some(priorities) = &mut self.branch_priorities {
+            crate::branch_styles::priorities_editor(ui, priorities);
+        } else {
+            ui.label(crate::i18n::tr("Using global branch priorities."));
+        }
+        ui.label(crate::i18n::tr(
+            "Changes apply immediately; save them to keep them after closing the repository.",
+        ));
+        if ui
+            .add_enabled(
+                !self.branch_priorities_load_failed,
+                egui::Button::new(crate::i18n::tr("Save repository priorities")),
+            )
+            .clicked()
+        {
+            self.branch_priorities_error = self
+                .branch_style_path
+                .as_ref()
+                .ok_or_else(|| crate::i18n::tr("Could not find the Git directory").to_owned())
+                .and_then(|path| {
+                    crate::branch_styles::save_priorities(
+                        &path.with_file_name("branch-priorities.json"),
+                        &self.branch_priorities,
+                    )
+                })
+                .err();
+        }
+        if let Some(error) = &self.branch_priorities_error {
+            ui.colored_label(Tokens::get(ui.ctx()).danger, error);
+        }
     }
 
     fn branch_styles_settings(&mut self, ui: &mut Ui) {
@@ -953,6 +1072,11 @@ impl RepoTab {
 
         // Give the conventional mainline first choice of shared first-parent history;
         // for other branches, newer tips win, with names breaking ties.
+        let global_priorities = Settings::get(ui.ctx()).branch_priorities;
+        let priorities = self
+            .branch_priorities
+            .as_deref()
+            .unwrap_or(&global_priorities);
         let priority = |name: &str| {
             let short = if visible_refs.local.iter().any(|branch| branch.name == name) {
                 name
@@ -971,7 +1095,7 @@ impl RepoTab {
                     })
                     .unwrap_or(name)
             };
-            timeline_branch_priority(short)
+            crate::branch_styles::priority(priorities, short)
         };
         branches.sort_by(|a, b| {
             priority(&a.0)
@@ -2970,7 +3094,8 @@ fn edge(
 mod tests {
     #[test]
     fn main_develop_and_release_take_priority_over_features() {
-        use super::timeline_branch_priority as rank;
+        let patterns = crate::branch_styles::default_priorities();
+        let rank = |name| crate::branch_styles::priority(&patterns, name);
         assert!(rank("main") < rank("develop"));
         assert!(rank("develop") < rank("release/1.3"));
         assert!(rank("release/1.3") < rank("feature/main"));

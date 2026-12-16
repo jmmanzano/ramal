@@ -37,6 +37,7 @@ struct Saved {
     tag_looks: BTreeMap<String, TabLook>,
     theme: ThemeKind,
     clone_parent: Option<PathBuf>,
+    last_repo_folder: Option<PathBuf>,
     settings: Settings,
     /// Unix time of the last update check.
     update_checked: i64,
@@ -78,6 +79,7 @@ pub struct App {
     tag_looks: BTreeMap<String, TabLook>,
     theme: ThemeKind,
     clone_parent: Option<PathBuf>,
+    last_repo_folder: Option<PathBuf>,
     error: Option<String>,
     was_focused: bool,
     clone_form: Option<CloneForm>,
@@ -93,7 +95,11 @@ pub struct App {
     tab_looks: BTreeMap<PathBuf, TabLook>,
     branch_filters: BTreeMap<PathBuf, BranchFilter>,
     settings: Settings,
+    settings_notice: Option<(String, bool)>,
+    pending_import: Option<(Settings, ThemeKind)>,
+    confirm_settings_reset: bool,
     ssh_manager: crate::ssh_manager::SshManager,
+    git_config: crate::git_config::Editor,
     manual_open: bool,
     palette: Option<Palette>,
     toasts: Vec<Toast>,
@@ -184,8 +190,13 @@ impl App {
             tag_looks: saved.tag_looks,
             theme: saved.theme,
             clone_parent: saved.clone_parent,
+            last_repo_folder: saved.last_repo_folder,
             settings: saved.settings.clone(),
+            settings_notice: None,
+            pending_import: None,
+            confirm_settings_reset: false,
             ssh_manager: crate::ssh_manager::SshManager::default(),
+            git_config: crate::git_config::Editor::default(),
             manual_open: false,
             palette: None,
             toasts: Vec::new(),
@@ -247,6 +258,7 @@ impl App {
         };
         let root = std::fs::canonicalize(&root).unwrap_or(root);
         let root = strip_verbatim(root);
+        self.last_repo_folder = root.parent().map(Path::to_path_buf);
         self.remember(&root);
         self.error = None;
 
@@ -277,6 +289,9 @@ impl App {
         match crate::desktop_integration::pick_folder(
             "Open a git repository",
             self.settings.wsl_integration,
+            self.last_repo_folder
+                .as_deref()
+                .or(self.clone_parent.as_deref()),
         ) {
             Ok(Some(dir)) => self.open_repo(&dir, ctx),
             Ok(None) => {}
@@ -288,6 +303,9 @@ impl App {
         let dir = match crate::desktop_integration::pick_folder(
             "Choose a folder for the new repository",
             self.settings.wsl_integration,
+            self.last_repo_folder
+                .as_deref()
+                .or(self.clone_parent.as_deref()),
         ) {
             Ok(Some(dir)) => dir,
             Ok(None) => return,
@@ -311,8 +329,9 @@ impl App {
 
     fn start_clone(&mut self) {
         let parent = self
-            .clone_parent
+            .last_repo_folder
             .clone()
+            .or_else(|| self.clone_parent.clone())
             .or_else(|| {
                 self.recent
                     .first()
@@ -1115,7 +1134,7 @@ impl App {
                         .add(egui::Button::new(crate::i18n::tr("Browse…")).min_size(vec2(80.0, 28.0)))
                         .clicked()
                     {
-                        match crate::desktop_integration::pick_folder("Clone into", self.settings.wsl_integration) {
+                        match crate::desktop_integration::pick_folder("Clone into", self.settings.wsl_integration, Some(Path::new(form.parent.trim()))) {
                             Ok(Some(dir)) => form.parent = dir.display().to_string(),
                             Ok(None) => {},
                             Err(e) => form.error = Some(e),
@@ -1440,6 +1459,25 @@ impl eframe::App for App {
                 });
             }
         }
+        if self.pending_import.is_some() || self.confirm_settings_reset {
+            let importing = self.pending_import.is_some();
+            egui::Modal::new(egui::Id::new("confirm-global-settings"))
+                .show(&ctx, |ui| {
+                    ui.heading(crate::i18n::tr(if importing { "Import settings?" } else { "Reset global settings?" }));
+                    ui.label(crate::i18n::tr(if importing { "This replaces your portable global preferences. Repository settings and machine-specific settings are kept." } else { "This restores global settings to their defaults. Repository settings are kept. Restart Ramal to apply Git and SSH changes." }));
+                    ui.horizontal(|ui| {
+                        if ui.button(crate::i18n::tr("Cancel")).clicked() { self.pending_import = None; self.confirm_settings_reset = false; }
+                        if ui.button(crate::i18n::tr("Confirm")).clicked() {
+                            if let Some((settings, appearance)) = self.pending_import.take() { self.settings = settings; self.theme = appearance; }
+                            else { let repository_git = std::mem::take(&mut self.settings.repository_git); self.settings = Settings::default(); self.settings.repository_git = repository_git; self.theme = ThemeKind::default(); }
+                            self.confirm_settings_reset = false;
+                            self.settings.set(&ctx);
+                            self.apply_theme(&ctx);
+                            self.settings_notice = Some((crate::i18n::tr("Settings updated.").to_owned(), false));
+                        }
+                    });
+                });
+        }
         self.toasts_ui(&ctx);
     }
 
@@ -1479,6 +1517,7 @@ impl eframe::App for App {
             tag_looks: self.tag_looks.clone(),
             theme: self.theme,
             clone_parent: self.clone_parent.clone(),
+            last_repo_folder: self.last_repo_folder.clone(),
             settings: self.settings.clone(),
             update_checked: self.update_checked,
             skipped_version: self.skipped_version.clone(),
@@ -1966,8 +2005,34 @@ impl App {
                             RichText::new(crate::i18n::tr("Settings")).font(theme::semibold(22.0)),
                         );
                         ui.add_space(4.0);
+                        egui::CollapsingHeader::new(crate::i18n::tr("IMPORT, EXPORT AND RESET"))
+                            .id_salt("settings-import-export-reset")
+                            .default_open(false)
+                            .show(ui, |ui| {
+                            ui.label(crate::i18n::tr("Exported preferences can contain task URLs and AI instructions. Machine paths, Git identities and repository settings are excluded."));
+                            ui.horizontal_wrapped(|ui| {
+                                if ui.button(crate::i18n::tr("Export settings" )).clicked() {
+                                    if let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name("ramal-settings.json").save_file() {
+                                        let result = crate::settings::SettingsArchive::from_settings(&self.settings, self.theme)
+                                            .and_then(|archive| serde_json::to_vec_pretty(&archive).map_err(|e| e.to_string()))
+                                            .and_then(|bytes| std::fs::write(path, bytes).map_err(|e| e.to_string()));
+                                        self.settings_notice = Some(match result { Ok(()) => (crate::i18n::tr("Settings exported.").to_owned(), false), Err(e) => (e, true) });
+                                    }
+                                }
+                                if ui.button(crate::i18n::tr("Import settings")).clicked() {
+                                    if let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() {
+                                        let result = std::fs::read(path).map_err(|e| e.to_string())
+                                            .and_then(|bytes| serde_json::from_slice::<crate::settings::SettingsArchive>(&bytes).map_err(|e| e.to_string()))
+                                            .and_then(|archive| archive.apply(&self.settings));
+                                        match result { Ok(settings) => self.pending_import = Some(settings), Err(e) => self.settings_notice = Some((e, true)) }
+                                    }
+                                }
+                                if ui.button(crate::i18n::tr("Reset global settings")).clicked() { self.confirm_settings_reset = true; }
+                            });
+                            if let Some((message, error)) = &self.settings_notice { if *error { ui.colored_label(Tokens::get(ui.ctx()).danger, message); } else { ui.label(message); } }
+                        });
                         let before = self.settings.clone();
-                        if self.settings.ui(ui) {
+                        if self.settings.ui(ui, &mut self.git_config) {
                             self.settings.set(ui.ctx());
                             if self.settings.theme != before.theme
                                 || self.settings.imported_themes != before.imported_themes
@@ -1975,7 +2040,10 @@ impl App {
                                 self.apply_theme(ui.ctx());
                             }
                         }
-                        self.ssh_manager.ui(ui);
+                        egui::CollapsingHeader::new(crate::i18n::tr("SSH MANAGEMENT"))
+                            .id_salt("settings-ssh-management")
+                            .default_open(false)
+                            .show(ui, |ui| self.ssh_manager.ui(ui));
                         let distributions = self.ssh_manager.distribution_names();
                         ui.ctx().data_mut(|d| {
                             d.insert_temp(egui::Id::new("wsl-distributions"), distributions)
@@ -2265,6 +2333,20 @@ mod tests {
                 &restored.tab_looks
             ) == Some(&individual)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn last_repository_folder_persists_and_old_state_is_compatible() -> Result<(), serde_json::Error>
+    {
+        let old: Saved = serde_json::from_str("{}")?;
+        assert_eq!(old.last_repo_folder, None);
+        let saved = Saved {
+            last_repo_folder: Some(std::path::PathBuf::from("folder/repositories")),
+            ..Default::default()
+        };
+        let restored: Saved = serde_json::from_str(&serde_json::to_string(&saved)?)?;
+        assert_eq!(restored.last_repo_folder, saved.last_repo_folder);
         Ok(())
     }
 
