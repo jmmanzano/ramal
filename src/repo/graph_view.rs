@@ -353,6 +353,15 @@ impl RepoTab {
             .id_salt("repository_settings")
             .show(ui, |ui| {
                 ui.add_space(8.0);
+                if ui
+                    .button(crate::i18n::tr("Reset repository settings"))
+                    .clicked()
+                {
+                    self.confirm_repo_settings_reset = true;
+                }
+                if let Some(error) = &self.repo_settings_reset_error {
+                    ui.colored_label(Tokens::get(ui.ctx()).danger, error);
+                }
                 ui.collapsing(crate::i18n::tr("Repository Git and SSH"), |ui| {
                     self.repo_git_settings(ui)
                 });
@@ -369,6 +378,76 @@ impl RepoTab {
                     self.author_colors_settings(ui)
                 });
             });
+        if self.confirm_repo_settings_reset {
+            egui::Modal::new(egui::Id::new("confirm-repo-settings-reset")).show(ui.ctx(), |ui| {
+                ui.heading(crate::i18n::tr("Reset repository settings?"));
+                ui.label(crate::i18n::tr("This removes repository styles, priorities, author colours, task link selection and Git/SSH overrides. Global settings will apply. Restart Ramal to apply Git and SSH changes."));
+                ui.horizontal(|ui| {
+                    if ui.button(crate::i18n::tr("Cancel")).clicked() { self.confirm_repo_settings_reset = false; }
+                    if ui.button(crate::i18n::tr("Confirm")).clicked() {
+                        self.confirm_repo_settings_reset = false;
+                        self.reset_repository_settings(ui.ctx());
+                    }
+                });
+            });
+        }
+    }
+
+    fn reset_repository_settings(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.branch_style_path.clone() else {
+            self.repo_settings_reset_error =
+                Some(crate::i18n::tr("Could not find the Git directory").to_owned());
+            return;
+        };
+        let mut errors = Vec::new();
+        for name in [
+            "branch-styles.json",
+            "branch-priorities.json",
+            "author-colors.json",
+            "task-link.json",
+        ] {
+            let result = std::fs::remove_file(path.with_file_name(name));
+            if let Err(error) = result
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                errors.push(format!("{name}: {error}"));
+                continue;
+            }
+            match name {
+                "branch-styles.json" => {
+                    self.branch_style_local.clear();
+                    self.branch_style_error = None;
+                    self.branch_style_dirty = true;
+                }
+                "branch-priorities.json" => {
+                    self.branch_priorities = None;
+                    self.branch_priorities_error = None;
+                    self.branch_priorities_load_failed = false;
+                }
+                "author-colors.json" => {
+                    self.author_colors = Default::default();
+                    self.author_colors_error = None;
+                    self.author_colors_load_failed = false;
+                }
+                "task-link.json" => {
+                    self.task_template = None;
+                    self.task_link_error = None;
+                    self.task_link_load_failed = false;
+                }
+                _ => {}
+            }
+        }
+        let mut settings = Settings::get(ctx);
+        settings
+            .repository_git
+            .retain(|entry| !git::same_repo_path(&entry.path, &self.path));
+        settings.set(ctx);
+        self.repo_git_draft = crate::settings::RepoGitSettings {
+            path: self.path.clone(),
+            ..Default::default()
+        };
+        self.repo_git_error = None;
+        self.repo_settings_reset_error = (!errors.is_empty()).then(|| errors.join("\n"));
     }
 
     fn branch_priorities_settings(&mut self, ui: &mut Ui) {
