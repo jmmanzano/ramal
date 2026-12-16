@@ -30,6 +30,7 @@ const FEATURES: &[(&str, &[&str])] = &[
     (
         "Git, SSH and tasks",
         &[
+            "The folder picker starts at the last location used to open, create or clone a repository, when that folder is available.",
             "WSL folders use their distribution's Git automatically; other folders use local Git. Use Git / SSH in the repository settings to override its environment, executable or SSH config, then restart ramal.",
             "In Settings › Git, edit the local system's global Git configuration in the integrated editor. Git validates the syntax before saving; external edits are detected. Included files and WSL Git configurations are not edited.",
             "In Settings, manage public SSH keys and edit SSH config for the local system or a WSL distribution. Key generation asks for a passphrase in the terminal.",

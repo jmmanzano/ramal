@@ -37,6 +37,7 @@ struct Saved {
     tag_looks: BTreeMap<String, TabLook>,
     theme: ThemeKind,
     clone_parent: Option<PathBuf>,
+    last_repo_folder: Option<PathBuf>,
     settings: Settings,
     /// Unix time of the last update check.
     update_checked: i64,
@@ -78,6 +79,7 @@ pub struct App {
     tag_looks: BTreeMap<String, TabLook>,
     theme: ThemeKind,
     clone_parent: Option<PathBuf>,
+    last_repo_folder: Option<PathBuf>,
     error: Option<String>,
     was_focused: bool,
     clone_form: Option<CloneForm>,
@@ -188,6 +190,7 @@ impl App {
             tag_looks: saved.tag_looks,
             theme: saved.theme,
             clone_parent: saved.clone_parent,
+            last_repo_folder: saved.last_repo_folder,
             settings: saved.settings.clone(),
             settings_notice: None,
             pending_import: None,
@@ -255,6 +258,7 @@ impl App {
         };
         let root = std::fs::canonicalize(&root).unwrap_or(root);
         let root = strip_verbatim(root);
+        self.last_repo_folder = root.parent().map(Path::to_path_buf);
         self.remember(&root);
         self.error = None;
 
@@ -285,6 +289,9 @@ impl App {
         match crate::desktop_integration::pick_folder(
             "Open a git repository",
             self.settings.wsl_integration,
+            self.last_repo_folder
+                .as_deref()
+                .or(self.clone_parent.as_deref()),
         ) {
             Ok(Some(dir)) => self.open_repo(&dir, ctx),
             Ok(None) => {}
@@ -296,6 +303,9 @@ impl App {
         let dir = match crate::desktop_integration::pick_folder(
             "Choose a folder for the new repository",
             self.settings.wsl_integration,
+            self.last_repo_folder
+                .as_deref()
+                .or(self.clone_parent.as_deref()),
         ) {
             Ok(Some(dir)) => dir,
             Ok(None) => return,
@@ -319,8 +329,9 @@ impl App {
 
     fn start_clone(&mut self) {
         let parent = self
-            .clone_parent
+            .last_repo_folder
             .clone()
+            .or_else(|| self.clone_parent.clone())
             .or_else(|| {
                 self.recent
                     .first()
@@ -1123,7 +1134,7 @@ impl App {
                         .add(egui::Button::new(crate::i18n::tr("Browse…")).min_size(vec2(80.0, 28.0)))
                         .clicked()
                     {
-                        match crate::desktop_integration::pick_folder("Clone into", self.settings.wsl_integration) {
+                        match crate::desktop_integration::pick_folder("Clone into", self.settings.wsl_integration, Some(Path::new(form.parent.trim()))) {
                             Ok(Some(dir)) => form.parent = dir.display().to_string(),
                             Ok(None) => {},
                             Err(e) => form.error = Some(e),
@@ -1506,6 +1517,7 @@ impl eframe::App for App {
             tag_looks: self.tag_looks.clone(),
             theme: self.theme,
             clone_parent: self.clone_parent.clone(),
+            last_repo_folder: self.last_repo_folder.clone(),
             settings: self.settings.clone(),
             update_checked: self.update_checked,
             skipped_version: self.skipped_version.clone(),
@@ -2321,6 +2333,20 @@ mod tests {
                 &restored.tab_looks
             ) == Some(&individual)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn last_repository_folder_persists_and_old_state_is_compatible() -> Result<(), serde_json::Error>
+    {
+        let old: Saved = serde_json::from_str("{}")?;
+        assert_eq!(old.last_repo_folder, None);
+        let saved = Saved {
+            last_repo_folder: Some(std::path::PathBuf::from("folder/repositories")),
+            ..Default::default()
+        };
+        let restored: Saved = serde_json::from_str(&serde_json::to_string(&saved)?)?;
+        assert_eq!(restored.last_repo_folder, saved.last_repo_folder);
         Ok(())
     }
 

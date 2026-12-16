@@ -465,7 +465,7 @@ impl RepoTab {
                             .add(egui::Button::new(crate::i18n::tr("Browse…")).min_size(egui::vec2(80.0, 28.0)))
                             .clicked()
                         {
-                            match crate::desktop_integration::pick_folder("Worktree folder", crate::settings::Settings::get(ctx).wsl_integration) {
+                            match crate::desktop_integration::pick_folder("Worktree folder", crate::settings::Settings::get(ctx).wsl_integration, None) {
                                 Ok(Some(dir)) => {
                                     *path = dir.display().to_string();
                                     *path_edited = true;

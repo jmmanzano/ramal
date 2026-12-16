@@ -819,3 +819,4 @@ Save global Git config	Guardar configuración global de Git
 Discard Git config changes	Descartar cambios de la configuración de Git
 Close Git config	Cerrar configuración de Git
 In Settings › Git, edit the local system's global Git configuration in the integrated editor. Git validates the syntax before saving; external edits are detected. Included files and WSL Git configurations are not edited.	En Ajustes › Git, edita la configuración global de Git del sistema local en el editor integrado. Git valida la sintaxis antes de guardar y se detectan los cambios externos. No se editan los archivos incluidos ni las configuraciones de Git de WSL.
+The folder picker starts at the last location used to open, create or clone a repository, when that folder is available.	El selector de carpetas comienza en la última ubicación utilizada para abrir, crear o clonar un repositorio, si esa carpeta está disponible.
