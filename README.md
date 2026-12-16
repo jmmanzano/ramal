@@ -87,6 +87,8 @@ Ventana externa de diferencias: muestra el historial del archivo a la izquierda,
 
 - Desde el menú de parches de la barra del repositorio puedes crear o aplicar un archivo `.patch`. Elige uno o varios archivos modificados: el parche recoge su contenido actual respecto a HEAD, incluidos archivos preparados, sin preparar, no rastreados, binarios y renombrados, sin modificar el índice. No se pueden exportar archivos con conflictos ni submódulos. Al aplicar un parche se comprueba primero y se deja el índice intacto; necesita una base compatible y, si hay conflictos, los comunica sin aplicar cambios parcialmente.
 
+En **Ajustes → Importar, exportar y restablecer** puedes guardar o importar un JSON con las preferencias globales portables: apariencia, idioma, estilos y prioridades de ramas, enlaces a tareas y opciones de mensajes de commit, entre otras. No se incluyen rutas específicas del equipo, identidades Git ni ajustes de repositorios; las instrucciones de IA y las direcciones de tareas sí pueden estar presentes. La importación sustituye esas preferencias tras confirmarla. El reinicio global restaura los ajustes generales y conserva los ajustes de cada repositorio. En la configuración del repositorio puedes restablecer sus estilos, prioridades, colores de autores, selección de enlace a tareas y ajustes de Git/SSH, que vuelven a heredar los valores globales. Reinicia Ramal para aplicar cambios de Git/SSH.
+
 La configuración del repositorio se muestra en el panel central y reúne, en bloques plegables, los ajustes de Git y SSH, los enlaces a tareas, los estilos de ramas y los colores de autores. Los ajustes generales también se organizan en bloques plegables.
 
 **Cambios y commits** (derecha)

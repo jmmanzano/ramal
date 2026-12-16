@@ -89,6 +89,8 @@ Branches are grouped by their first name component (such as `feature/` or `relea
 
 - Use the repository toolbar's patch menu to create or apply a `.patch` file. Choose one or more changed files; the patch captures their current contents relative to HEAD, including staged, unstaged, untracked, binary and renamed files, without changing the index. Files with conflicts and submodules cannot be exported. Applying a patch checks it first and leaves the index untouched; it needs a compatible base and reports conflicts without partially applying changes.
 
+In **Settings → Import, export and reset**, export or import a JSON file with portable global preferences, including appearance, language, branch styles and priorities, task links and commit message options. Machine-specific paths, Git identities and repository settings are excluded; AI instructions and task URLs may be included. Import replaces these preferences after confirmation. Resetting global settings restores defaults while retaining repository settings. Repository settings can separately reset styles, priorities, author colours, task link selection and Git/SSH overrides to inherit global defaults. Restart Ramal for Git/SSH changes to take effect.
+
 Repository settings appear in the central pane and group Git and SSH settings, task links, branch styles and author colours into collapsible sections. Global settings also use collapsible sections.
 
 **Changes and commits** (right)

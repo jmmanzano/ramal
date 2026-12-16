@@ -793,3 +793,18 @@ Save repository priorities	Guardar prioridades del repositorio
 Restore default priorities	Restaurar prioridades predeterminadas
 First matching pattern has priority. * matches any text, including /. Unmatched branches come last.	El primer patrón coincidente tiene prioridad. * coincide con cualquier texto, incluida /. Las ramas sin coincidencia van al final.
 In Settings › Global branch priorities, order branch name patterns to choose which branch owns shared history in the branch timeline. In Repository settings › Repository branch priorities, enable and save a separate list to override the global one.	En Ajustes › Prioridades globales de ramas, ordena los patrones de nombres para elegir qué rama ocupa el historial compartido en la vista de ramas. En Configuración del repositorio › Prioridades de ramas del repositorio, activa y guarda una lista propia para sustituir la global.
+IMPORT, EXPORT AND RESET	IMPORTAR, EXPORTAR Y RESTABLECER
+Exported preferences can contain task URLs and AI instructions. Machine paths, Git identities and repository settings are excluded.	Las preferencias exportadas pueden contener direcciones de tareas e instrucciones para IA. Se excluyen las rutas del equipo, las identidades Git y la configuración de los repositorios.
+Export settings	Exportar configuración
+Import settings	Importar configuración
+Reset global settings	Restablecer configuración global
+Settings exported.	Configuración exportada.
+Import settings?	¿Importar configuración?
+Reset global settings?	¿Restablecer la configuración global?
+This replaces your portable global preferences. Repository settings and machine-specific settings are kept.	Se sustituirán las preferencias globales portables. Se conservarán la configuración de los repositorios y los ajustes específicos del equipo.
+This restores global settings to their defaults. Repository settings are kept. Restart Ramal to apply Git and SSH changes.	Se restablecerán los valores globales predeterminados. Se conservará la configuración de los repositorios. Reinicia Ramal para aplicar los cambios de Git y SSH.
+Settings updated.	Configuración actualizada.
+Reset repository settings	Restablecer configuración del repositorio
+Reset repository settings?	¿Restablecer la configuración del repositorio?
+This removes repository styles, priorities, author colours, task link selection and Git/SSH overrides. Global settings will apply. Restart Ramal to apply Git and SSH changes.	Se eliminarán los estilos, prioridades, colores de autores, selección de enlace a tareas y ajustes de Git/SSH del repositorio. Se aplicará la configuración global. Reinicia Ramal para aplicar los cambios de Git y SSH.
+In Settings › Import, export and reset, export or import portable global preferences as JSON, or restore global defaults. Repository settings has a separate reset for its styles, priorities, author colours, task link and Git/SSH overrides. Both resets ask for confirmation.	En Ajustes › Importar, exportar y restablecer puedes exportar o importar preferencias globales portables en JSON, o restablecer los valores globales. La configuración del repositorio tiene un reinicio independiente de estilos, prioridades, colores de autores, enlace a tareas y ajustes de Git/SSH. Ambos reinicios solicitan confirmación.
