@@ -97,6 +97,7 @@ pub struct App {
     pending_import: Option<(Settings, ThemeKind)>,
     confirm_settings_reset: bool,
     ssh_manager: crate::ssh_manager::SshManager,
+    git_config: crate::git_config::Editor,
     manual_open: bool,
     palette: Option<Palette>,
     toasts: Vec<Toast>,
@@ -192,6 +193,7 @@ impl App {
             pending_import: None,
             confirm_settings_reset: false,
             ssh_manager: crate::ssh_manager::SshManager::default(),
+            git_config: crate::git_config::Editor::default(),
             manual_open: false,
             palette: None,
             toasts: Vec::new(),
@@ -2018,7 +2020,7 @@ impl App {
                             if let Some((message, error)) = &self.settings_notice { if *error { ui.colored_label(Tokens::get(ui.ctx()).danger, message); } else { ui.label(message); } }
                         });
                         let before = self.settings.clone();
-                        if self.settings.ui(ui) {
+                        if self.settings.ui(ui, &mut self.git_config) {
                             self.settings.set(ui.ctx());
                             if self.settings.theme != before.theme
                                 || self.settings.imported_themes != before.imported_themes
@@ -2026,7 +2028,10 @@ impl App {
                                 self.apply_theme(ui.ctx());
                             }
                         }
-                        self.ssh_manager.ui(ui);
+                        egui::CollapsingHeader::new(crate::i18n::tr("SSH MANAGEMENT"))
+                            .id_salt("settings-ssh-management")
+                            .default_open(false)
+                            .show(ui, |ui| self.ssh_manager.ui(ui));
                         let distributions = self.ssh_manager.distribution_names();
                         ui.ctx().data_mut(|d| {
                             d.insert_temp(egui::Id::new("wsl-distributions"), distributions)

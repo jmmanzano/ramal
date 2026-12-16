@@ -12,6 +12,7 @@ mod desktop_entry;
 mod desktop_integration;
 mod forge;
 mod git;
+mod git_config;
 mod graph;
 mod i18n;
 mod icons;

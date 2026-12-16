@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::mpsc::Receiver;
 
-use egui::{RichText, Ui};
+use egui::Ui;
 
 use crate::terminal::{ShellSpec, Terminal};
-use crate::theme::{self, Tokens};
+use crate::theme::Tokens;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Environment {
@@ -353,12 +353,6 @@ impl SshManager {
     pub fn ui(&mut self, ui: &mut Ui) {
         let tr = crate::i18n::tr;
         let t = Tokens::get(ui.ctx());
-        ui.add_space(12.0);
-        ui.label(
-            RichText::new(tr("SSH MANAGEMENT"))
-                .font(theme::semibold(10.5))
-                .color(t.text_faint),
-        );
         ui.label(tr(
             "Manage SSH keys and config for the selected environment.",
         ));
