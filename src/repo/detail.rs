@@ -65,7 +65,10 @@ impl RepoTab {
         let stash = self.stash_view.and_then(|i| self.stashes.get(i)).cloned();
         let title = if stash.is_some() { "Stash" } else { "Commit" };
         widgets::panel_header(ui, title, |ui| {
-            if self.work_keys && !self.keys_blocked && !ui.ctx().egui_wants_keyboard_input() {
+            if self.work_keys
+                && !self.keys_blocked
+                && !crate::terminal::keyboard_input_active(ui.ctx())
+            {
                 ui.label(
                     RichText::new(crate::i18n::tr("Files · ↑/↓ · Tab: diff"))
                         .small()
@@ -655,7 +658,10 @@ impl RepoTab {
                     settings.set(ui.ctx());
                 }
             }
-            if self.work_keys && !self.keys_blocked && !ui.ctx().egui_wants_keyboard_input() {
+            if self.work_keys
+                && !self.keys_blocked
+                && !crate::terminal::keyboard_input_active(ui.ctx())
+            {
                 ui.label(
                     RichText::new(crate::i18n::tr("Files · ↑/↓ · Tab: diff"))
                         .small()

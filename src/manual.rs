@@ -42,9 +42,11 @@ const FEATURES: &[(&str, &[&str])] = &[
     (
         "Graph",
         &[
-            "In the branch timeline, a continuous background marks the local stretch after its remote when the remote tip is on the loaded first-parent history. Remote branches with the same name and tip share that lane. Without an upstream, a single matching remote branch can be grouped visually.",
+            "In the branch timeline, background and line colours distinguish commits reachable from loaded remote-tracking refs from other local commits. This depends on the available history and the last fetch. Remote branches in the sidebar are collapsed by default.",
             "In Settings › Global branch priorities, order branch name patterns to choose which branch owns shared history in the branch timeline. In Repository settings › Repository branch priorities, enable and save a separate list to override the global one.",
             "In the branch timeline, an extra ring marks commits with Git tags. Hover to see the tags and use the context menu to check one out. Branch names stay visible while scrolling along their lanes.",
+            "In the branch timeline, loaded stashes appear in their own lanes; select one or use its context menu to apply, pop or drop it. Dashed accent-coloured lines mark recorded cherry-pick sources and error-coloured lines mark recorded reverts. These links require the original Git message reference and both commits to be loaded and visible.",
+            "Hover over a merge, cherry-pick or revert connection to see its commits. Right-click the connection to navigate to the destination or a loaded and visible parent or source.",
             "In Repository settings › Repository author colours, enable Colour commits by author and choose colours for authors in the loaded history. Authors without a configured colour use the graph colour.",
             "Every branch with its pill on its latest commit: solid for the checked-out one, a laptop when it is local, a cloud when a remote has it.",
             "Double-click a pill to check that branch out; hover +N to see every branch of the commit, and right-click any of them.",
@@ -118,6 +120,10 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("↑ / ↓", "Previous / next commit"),
             ("Cmd+F", "Search commits"),
+            (
+                "Cmd+Shift+C",
+                "Copy the selected branch name or commit hash",
+            ),
             (
                 "Cmd+Shift+N",
                 "Create a branch at the selected commit, or HEAD",

@@ -1,6 +1,6 @@
 # Manual de usuario de Ramal
 
-Ramal es un cliente gráfico de Git. Utiliza el Git instalado en tu equipo y respeta su configuración, sus credenciales y sus hooks. Este manual describe las funciones de Ramal 1.3.4. Puedes consultar también la ayuda integrada pulsando **F1** o el icono del libro.
+Ramal es un cliente gráfico de Git. Utiliza el Git instalado en tu equipo y respeta su configuración, sus credenciales y sus hooks. Este manual describe las funciones de Ramal 1.3.5. Puedes consultar también la ayuda integrada pulsando **F1** o el icono del libro.
 
 ## Índice
 
@@ -66,9 +66,13 @@ Para crear una rama, selecciona el commit base y utiliza el botón de rama o **C
 
 Activa **Ajustes → Interfaz → Vista de ramas** y selecciona la vista **Ramas** en el centro. La rueda desplaza la línea temporal horizontalmente; las flechas izquierda y derecha recorren commits y las de arriba y abajo siguen conexiones entre ramas. Al elegir una rama en el panel izquierdo, el gráfico busca su punta y carga historia adicional si es necesario. Un anillo adicional indica tags: pasa el puntero para verlos.
 
-Esta vista es experimental. Git no registra una rama propietaria para cada commit: Ramal asigna visualmente el historial compartido siguiendo primeros padres, con prioridad para `main`/`master`, `develop`/`development` y `release/`. Las líneas de merge representan padres adicionales cuando están cargados. La separación horizontal entre commits es uniforme, no una escala de tiempo. El indicador de tramo local posterior al remoto solo aparece cuando puede inferirse con el historial cargado; no cambia el upstream ni el remoto.
+Esta vista es experimental. Git no registra una rama propietaria para cada commit: Ramal asigna visualmente el historial compartido siguiendo primeros padres, con prioridad para `main`/`master`, `develop`/`development` y `release/`. Las líneas de merge representan padres adicionales cuando están cargados. La separación horizontal entre commits es uniforme, no una escala de tiempo. El fondo y la línea diferencian los commits alcanzables desde referencias remotas cargadas de los demás commits locales. La indicación depende del historial y las referencias disponibles tras el último fetch; si falta historia no puede determinarse toda la presencia remota. No cambia el upstream ni el remoto. En el panel izquierdo, las ramas de cada remoto aparecen plegadas por defecto.
 
 Los estilos de ramas pueden configurarse globalmente en Ajustes o para cada repositorio desde su configuración. La vista de ramas también permite configurar colores por autor. Estas preferencias específicas del repositorio se guardan en el directorio Git común y no se sincronizan con `push` o `fetch`.
+
+Los stash cuya base está cargada aparecen en carriles propios; selecciónalos o usa su menú contextual para aplicarlos, recuperarlos o eliminarlos. Las líneas discontinuas del color de acento conectan cherry-picks con su origen y las del color de error conectan reverts con el commit revertido. Estas conexiones requieren la referencia original en el mensaje y que ambos commits estén cargados y visibles; no se deducen a partir del contenido.
+
+Pasa el puntero sobre una conexión de merge, cherry-pick o revert para ver el commit de destino y sus padres u origen. Haz clic derecho sobre la línea para navegar a cualquiera de los commits cargados y visibles.
 
 ## Comparar y restaurar cambios
 
@@ -147,6 +151,7 @@ En macOS sustituye **Ctrl** por **Cmd**. Los atajos dependen del panel enfocado;
 | Ctrl+P | Abrir la paleta de comandos |
 | Ctrl+F | Buscar commits; en el editor, enfocar la búsqueda |
 | Ctrl+Mayús+N | Crear rama desde el commit seleccionado o `HEAD` |
+| Ctrl+Mayús+C | Copiar el nombre de la rama seleccionada en la barra lateral o el hash del commit seleccionado en el gráfico |
 | Ctrl+clic en un commit | Comparar con el commit seleccionado |
 | Ctrl+Intro | Crear commit desde los campos del mensaje; buscar desde el buscador de archivos |
 | Ctrl+Mayús+F | Abrir búsqueda en archivos |

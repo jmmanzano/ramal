@@ -664,7 +664,7 @@ impl RepoTab {
                 .collect();
             // A collapsible row per remote.
             let id = ui.id().with(("remote-open", &remote.name));
-            let mut expanded = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(true);
+            let mut expanded = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
             let (rect, r) =
                 ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
             if r.hovered() {

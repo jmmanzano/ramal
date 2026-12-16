@@ -470,7 +470,7 @@ impl RepoTab {
         let editor = &mut self.editor;
         let keyboard_scope = !self.keys_blocked
             && self.dialog.is_none()
-            && (!ctx.egui_wants_keyboard_input()
+            && (!crate::terminal::keyboard_input_active(&ctx)
                 || ctx.memory(|memory| {
                     [
                         Some(find_id),

@@ -1331,7 +1331,7 @@ impl eframe::App for App {
             || self.askpass.is_some()
             || self.palette.is_some()
             || self.manual_open
-            || ctx.egui_wants_keyboard_input();
+            || crate::terminal::keyboard_input_active(&ctx);
         let (new_tab, reopen, close, refresh, focused, palette, manual) = ctx.input(|i| {
             (
                 i.modifiers.command
@@ -1358,7 +1358,7 @@ impl eframe::App for App {
         if manual && self.clone_form.is_none() && self.palette.is_none() {
             self.manual_open = !self.manual_open;
         }
-        if palette && self.clone_form.is_none() {
+        if palette && self.clone_form.is_none() && !crate::terminal::terminal_has_focus(&ctx) {
             if self.palette.is_some() {
                 self.palette = None;
             } else {
