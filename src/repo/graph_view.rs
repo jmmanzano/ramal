@@ -795,7 +795,7 @@ impl RepoTab {
         }
 
         // Keyboard navigation (only when no text field has focus).
-        if !(ui.ctx().egui_wants_keyboard_input()
+        if !(crate::terminal::keyboard_input_active(ui.ctx())
             || self.dialog.is_some()
             || self.keys_blocked
             || self.work_keys && self.has_file_navigation())
@@ -1275,7 +1275,10 @@ impl RepoTab {
                 })?;
                 Some((row, lane))
             });
-        if !ui.ctx().egui_wants_keyboard_input() && self.dialog.is_none() && !self.keys_blocked {
+        if !crate::terminal::keyboard_input_active(ui.ctx())
+            && self.dialog.is_none()
+            && !self.keys_blocked
+        {
             if let Some(row) = self.selected.filter(|&row| row < self.commits.len()) {
                 let lane = selected_lane
                     .as_ref()

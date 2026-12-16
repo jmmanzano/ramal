@@ -687,6 +687,7 @@ In a comparison, restore a file or apply selected lines or a hunk from either si
 In All files, click a file to see its changes in the selected commit. Use its context menu to edit the current working-tree version; saving leaves the change unstaged.	En Todos los archivos, haz clic en un archivo para ver sus cambios en el commit seleccionado. Usa el menú contextual para editar la versión actual del árbol de trabajo; al guardar, el cambio queda sin preparar.
 Create a branch at the selected commit, or HEAD	Crear una rama en el commit seleccionado o en HEAD
 Context menu shortcuts act on the item whose menu is open.	Los atajos de los menús contextuales actúan sobre el elemento cuyo menú está abierto.
+Copy the selected branch name or commit hash	Copiar el nombre de la rama o el hash del commit seleccionado
 Focus search (Ctrl+F / Cmd+F)	Ir a la búsqueda (Ctrl+F / Cmd+F)
 Focus replacement (Ctrl+H / Cmd+H)	Ir al reemplazo (Ctrl+H / Cmd+H)
 Focus file filter (Ctrl+L / Cmd+L)	Ir al filtro de archivos (Ctrl+L / Cmd+L)
