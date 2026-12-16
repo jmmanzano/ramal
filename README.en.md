@@ -39,13 +39,15 @@ External diff window, with file history on the left, the selected revision compa
 - **Task links:** define URL templates and browsers, assign them per repository, and open a task such as `NPH-12536` from a branch.
 - **Organised repositories:** assign labels to recent repositories to group them on the home screen.
 
+Stashes whose base is loaded have their own lanes and context menu. Dashed accent-coloured lines connect cherry-picks to their sources and error-coloured lines connect reverts to the reverted commits when their messages contain the reference and both commits are loaded and visible. Hover over a merge, cherry-pick or revert connection to see its commits; its context menu navigates to the destination and available parents or source.
+
 ### Limits of the experimental branch view
 
 - Assigning commits to lanes is a visual representation: Git does not record an owning branch for each commit. The view follows first parents and applies the configured visual priority; inferred origins can be ambiguous.
 - Only loaded commits are shown. Use **Load older commits…** to expand the history; the app loads up to 100,000 commits. Parents or origins that are not available cannot be connected.
 - Horizontal spacing is uniform: dates are author dates, and distance does not represent elapsed time. Dates may not follow history order.
 - Origin references and colours are saved locally in the common Git directory and are not synchronised by `push` or `fetch`. Dates detected for existing branches are commit dates, not creation dates. External renames or deleted branches can leave stale metadata.
-- Fast-forward merges do not create a merge commit and therefore have no merge connection. Cherry-pick relationships are not currently identified.
+- Fast-forward merges do not create a merge commit and therefore have no merge connection. Cherry-picks and reverts are connected only when the message contains Git's original source reference and both commits are loaded and visible; relationships are not inferred from content.
 
 ## Features
 

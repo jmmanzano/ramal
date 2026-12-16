@@ -655,6 +655,8 @@ Find in files (Ctrl+Shift+F) opens in the central pane and searches tracked and 
 Unsaved file changes	Cambios del archivo sin guardar
 The editor uses the selected code theme. Ctrl+F focuses search, Ctrl+H focuses replacement, F3 finds the next match and Shift+F3 the previous one (use Cmd on macOS).	El editor usa el tema de código seleccionado. Ctrl+F activa la búsqueda, Ctrl+H el reemplazo, F3 busca la siguiente coincidencia y Mayús+F3 la anterior (usa Cmd en macOS).
 In the branch timeline, an extra ring marks commits with Git tags. Hover to see the tags and use the context menu to check one out. Branch names stay visible while scrolling along their lanes.	En la vista de ramas, un círculo adicional señala los commits con etiquetas Git. Pasa el puntero para verlas y usa el menú contextual para hacer checkout. Los nombres de las ramas siguen visibles al desplazarse por sus carriles.
+In the branch timeline, loaded stashes appear in their own lanes; select one or use its context menu to apply, pop or drop it. Dashed accent-coloured lines mark recorded cherry-pick sources and error-coloured lines mark recorded reverts. These links require the original Git message reference and both commits to be loaded and visible.	En la vista de ramas, los stash cargados aparecen en carriles propios; selecciona uno o utiliza su menú contextual para aplicarlo, recuperarlo o eliminarlo. Las líneas discontinuas del color de acento indican el origen registrado de un cherry-pick y las del color de error indican reverts. Estas conexiones requieren que el mensaje conserve la referencia original y que ambos commits estén cargados y visibles.
+Hover over a merge, cherry-pick or revert connection to see its commits. Right-click the connection to navigate to the destination or a loaded and visible parent or source.	Pasa el puntero por una conexión de merge, cherry-pick o revert para ver sus commits. Haz clic derecho en la línea para ir al destino o a un padre u origen cargado y visible.
 Local commit ahead of remote	Commit local por delante de la rama remota
 In the branch timeline, background and line colours distinguish commits reachable from loaded remote-tracking refs from other local commits. This depends on the available history and the last fetch. Remote branches in the sidebar are collapsed by default.	En la vista de ramas, los colores del fondo y de la línea distinguen los commits alcanzables desde referencias remotas cargadas de los demás commits locales. Dependen del historial disponible y del último fetch. Las ramas de cada remoto del panel lateral aparecen plegadas por defecto.
 Repository settings	Configuración del repositorio
@@ -688,6 +690,16 @@ In All files, click a file to see its changes in the selected commit. Use its co
 Create a branch at the selected commit, or HEAD	Crear una rama en el commit seleccionado o en HEAD
 Context menu shortcuts act on the item whose menu is open.	Los atajos de los menús contextuales actúan sobre el elemento cuyo menú está abierto.
 Copy the selected branch name or commit hash	Copiar el nombre de la rama o el hash del commit seleccionado
+Cherry-pick from	Cherry-pick de
+Reverts commit	Revierte el commit
+Merge	Merge
+Revert	Revert
+Destination commit	Commit de destino
+Source commit	Commit de origen
+Go to destination commit	Ir al commit de destino
+Go to source commit	Ir al commit de origen
+Go to parent	Ir al padre
+Commit is not loaded or visible	El commit no está cargado o visible
 Focus search (Ctrl+F / Cmd+F)	Ir a la búsqueda (Ctrl+F / Cmd+F)
 Focus replacement (Ctrl+H / Cmd+H)	Ir al reemplazo (Ctrl+H / Cmd+H)
 Focus file filter (Ctrl+L / Cmd+L)	Ir al filtro de archivos (Ctrl+L / Cmd+L)
