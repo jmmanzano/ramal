@@ -785,3 +785,11 @@ Tag appearance	Apariencia de la etiqueta
 Remove tag appearance	Quitar apariencia de la etiqueta
 Busy repositories were not closed.	No se han cerrado los repositorios ocupados.
 The first styled tag in a repository's tag list takes precedence over its individual appearance.	La primera etiqueta con apariencia de la lista del repositorio prevalece sobre su apariencia individual.
+GLOBAL BRANCH PRIORITIES	PRIORIDADES GLOBALES DE RAMAS
+Repository branch priorities	Prioridades de ramas del repositorio
+Use repository branch priorities	Usar prioridades de ramas del repositorio
+Using global branch priorities.	Se usan las prioridades globales de ramas.
+Save repository priorities	Guardar prioridades del repositorio
+Restore default priorities	Restaurar prioridades predeterminadas
+First matching pattern has priority. * matches any text, including /. Unmatched branches come last.	El primer patrón coincidente tiene prioridad. * coincide con cualquier texto, incluida /. Las ramas sin coincidencia van al final.
+In Settings › Global branch priorities, order branch name patterns to choose which branch owns shared history in the branch timeline. In Repository settings › Repository branch priorities, enable and save a separate list to override the global one.	En Ajustes › Prioridades globales de ramas, ordena los patrones de nombres para elegir qué rama ocupa el historial compartido en la vista de ramas. En Configuración del repositorio › Prioridades de ramas del repositorio, activa y guarda una lista propia para sustituir la global.

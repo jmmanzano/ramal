@@ -174,16 +174,6 @@ fn timeline_parent_lane(
     }
 }
 
-fn timeline_branch_priority(name: &str) -> u8 {
-    match name {
-        "main" | "master" => 0,
-        "develop" | "development" => 1,
-        "release" => 2,
-        _ if name.starts_with("release/") => 2,
-        _ => 3,
-    }
-}
-
 /// Use the actual background, including imported themes, rather than the theme name.
 fn dark_graph(t: Tokens) -> bool {
     u32::from(t.dock.r()) * 299 + u32::from(t.dock.g()) * 587 + u32::from(t.dock.b()) * 114
@@ -372,10 +362,60 @@ impl RepoTab {
                 ui.collapsing(crate::i18n::tr("Repository branch styles"), |ui| {
                     self.branch_styles_settings(ui)
                 });
+                ui.collapsing(crate::i18n::tr("Repository branch priorities"), |ui| {
+                    self.branch_priorities_settings(ui)
+                });
                 ui.collapsing(crate::i18n::tr("Repository author colours"), |ui| {
                     self.author_colors_settings(ui)
                 });
             });
+    }
+
+    fn branch_priorities_settings(&mut self, ui: &mut Ui) {
+        let global = Settings::get(ui.ctx()).branch_priorities;
+        let mut override_global = self.branch_priorities.is_some();
+        if ui
+            .add_enabled(
+                !self.branch_priorities_load_failed,
+                egui::Checkbox::new(
+                    &mut override_global,
+                    crate::i18n::tr("Use repository branch priorities"),
+                ),
+            )
+            .changed()
+        {
+            self.branch_priorities = override_global.then(|| global.clone());
+        }
+        if let Some(priorities) = &mut self.branch_priorities {
+            crate::branch_styles::priorities_editor(ui, priorities);
+        } else {
+            ui.label(crate::i18n::tr("Using global branch priorities."));
+        }
+        ui.label(crate::i18n::tr(
+            "Changes apply immediately; save them to keep them after closing the repository.",
+        ));
+        if ui
+            .add_enabled(
+                !self.branch_priorities_load_failed,
+                egui::Button::new(crate::i18n::tr("Save repository priorities")),
+            )
+            .clicked()
+        {
+            self.branch_priorities_error = self
+                .branch_style_path
+                .as_ref()
+                .ok_or_else(|| crate::i18n::tr("Could not find the Git directory").to_owned())
+                .and_then(|path| {
+                    crate::branch_styles::save_priorities(
+                        &path.with_file_name("branch-priorities.json"),
+                        &self.branch_priorities,
+                    )
+                })
+                .err();
+        }
+        if let Some(error) = &self.branch_priorities_error {
+            ui.colored_label(Tokens::get(ui.ctx()).danger, error);
+        }
     }
 
     fn branch_styles_settings(&mut self, ui: &mut Ui) {
@@ -953,6 +993,11 @@ impl RepoTab {
 
         // Give the conventional mainline first choice of shared first-parent history;
         // for other branches, newer tips win, with names breaking ties.
+        let global_priorities = Settings::get(ui.ctx()).branch_priorities;
+        let priorities = self
+            .branch_priorities
+            .as_deref()
+            .unwrap_or(&global_priorities);
         let priority = |name: &str| {
             let short = if visible_refs.local.iter().any(|branch| branch.name == name) {
                 name
@@ -971,7 +1016,7 @@ impl RepoTab {
                     })
                     .unwrap_or(name)
             };
-            timeline_branch_priority(short)
+            crate::branch_styles::priority(priorities, short)
         };
         branches.sort_by(|a, b| {
             priority(&a.0)
@@ -2970,7 +3015,8 @@ fn edge(
 mod tests {
     #[test]
     fn main_develop_and_release_take_priority_over_features() {
-        use super::timeline_branch_priority as rank;
+        let patterns = crate::branch_styles::default_priorities();
+        let rank = |name| crate::branch_styles::priority(&patterns, name);
         assert!(rank("main") < rank("develop"));
         assert!(rank("develop") < rank("release/1.3"));
         assert!(rank("release/1.3") < rank("feature/main"));
