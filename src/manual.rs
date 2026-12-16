@@ -42,7 +42,7 @@ const FEATURES: &[(&str, &[&str])] = &[
     (
         "Graph",
         &[
-            "In the branch timeline, a continuous background marks the local stretch after its remote when the remote tip is on the loaded first-parent history. Remote branches with the same name and tip share that lane. Without an upstream, a single matching remote branch can be grouped visually.",
+            "In the branch timeline, background and line colours distinguish commits reachable from loaded remote-tracking refs from other local commits. This depends on the available history and the last fetch. Remote branches in the sidebar are collapsed by default.",
             "In Settings › Global branch priorities, order branch name patterns to choose which branch owns shared history in the branch timeline. In Repository settings › Repository branch priorities, enable and save a separate list to override the global one.",
             "In the branch timeline, an extra ring marks commits with Git tags. Hover to see the tags and use the context menu to check one out. Branch names stay visible while scrolling along their lanes.",
             "In Repository settings › Repository author colours, enable Colour commits by author and choose colours for authors in the loaded history. Authors without a configured colour use the graph colour.",

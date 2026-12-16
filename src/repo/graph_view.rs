@@ -80,6 +80,33 @@ const ROW_TINTS: [Color32; 20] = [
     Color32::from_rgb(195, 115, 145),
 ];
 
+/// Commits known to be reachable from any loaded remote-tracking ref.
+fn timeline_remote_rows(
+    commits: &[git::Commit],
+    index: &std::collections::HashMap<&str, usize>,
+    refs: &git::Refs,
+) -> Vec<bool> {
+    let mut reachable = vec![false; commits.len()];
+    let mut pending: Vec<usize> = refs
+        .remotes
+        .iter()
+        .flat_map(|(_, branches)| branches)
+        .filter_map(|branch| index.get(branch.target.as_str()).copied())
+        .collect();
+    while let Some(row) = pending.pop() {
+        if std::mem::replace(&mut reachable[row], true) {
+            continue;
+        }
+        pending.extend(
+            commits[row]
+                .parents
+                .iter()
+                .filter_map(|parent| index.get(parent.as_str()).copied()),
+        );
+    }
+    reachable
+}
+
 /// First-parent commits ahead of an upstream, only when its loaded tip is reached.
 fn timeline_ahead_rows(
     commits: &[git::Commit],
@@ -1022,6 +1049,7 @@ impl RepoTab {
             .map(|(i, c)| (c.hash.as_str(), i))
             .collect();
         let visible_refs = timeline_visible_refs(&self.refs, &self.graph_filter);
+        let remote_rows = timeline_remote_rows(&self.commits, &index, &self.refs);
         let visual_remotes: Vec<_> = visible_refs
             .local
             .iter()
@@ -1402,22 +1430,34 @@ impl RepoTab {
                         egui::pos2(right_x, y + 16.0),
                     ),
                     8.0,
-                    t.accent.gamma_multiply(0.13),
+                    t.warning.gamma_multiply(0.20),
                 );
-                // Shade the complete visual span between the tracked tip and the local tip.
-                if let (Some(&newest), Some(&oldest)) =
-                    (local_ahead[lane].first(), local_ahead[lane].last())
-                {
-                    let start = (x_of(oldest) - 18.0).max(left_x);
-                    let end = (x_of(newest) + 18.0).min(right_x);
-                    if start < end {
+                // Fill adjacent intervals continuously, including gaps between commits.
+                let mut lane_rows: Vec<_> = membership[lane]
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(row, present)| present.then_some(row))
+                    .collect();
+                lane_rows.sort_by(|&a, &b| positions[a].total_cmp(&positions[b]));
+                for (i, &row) in lane_rows.iter().enumerate() {
+                    if remote_rows[row] {
+                        let start = if i == 0 {
+                            left_x
+                        } else {
+                            (x_of(lane_rows[i - 1]) + x_of(row)) * 0.5
+                        };
+                        let end = if i + 1 == lane_rows.len() {
+                            right_x
+                        } else {
+                            (x_of(row) + x_of(lane_rows[i + 1])) * 0.5
+                        };
                         p.rect_filled(
                             egui::Rect::from_min_max(
                                 egui::pos2(start, y - 16.0),
                                 egui::pos2(end, y + 16.0),
                             ),
                             0.0,
-                            t.warning.gamma_multiply(0.25),
+                            t.accent.gamma_multiply(0.30),
                         );
                     }
                 }
@@ -1493,7 +1533,12 @@ impl RepoTab {
                             + lane_h * 0.5;
                         let end = egui::pos2(x_of(to), target_y);
                         if parent_number == 0 {
-                            p.line_segment([point, end], egui::Stroke::new(2.0, t.accent));
+                            let color = if remote_rows[row] {
+                                t.accent
+                            } else {
+                                t.warning
+                            };
+                            p.line_segment([point, end], egui::Stroke::new(2.0, color));
                         } else {
                             // Sample a cubic curve and draw alternating segments for merge edges.
                             let control1 = egui::pos2(point.x + (end.x - point.x) * 0.55, point.y);
@@ -3163,6 +3208,63 @@ mod tests {
                 .map(|b| b.name.as_str())
                 .collect::<Vec<_>>(),
             ["origin/feature"]
+        );
+    }
+
+    #[test]
+    fn remote_reachability_follows_all_parents_and_all_remotes() {
+        let commits = vec![
+            git::Commit {
+                hash: "local".into(),
+                parents: vec!["merge".into()],
+                ..Default::default()
+            },
+            git::Commit {
+                hash: "merge".into(),
+                parents: vec!["base".into(), "side".into()],
+                ..Default::default()
+            },
+            git::Commit {
+                hash: "base".into(),
+                ..Default::default()
+            },
+            git::Commit {
+                hash: "side".into(),
+                ..Default::default()
+            },
+            git::Commit {
+                hash: "other".into(),
+                ..Default::default()
+            },
+        ];
+        let index = commits
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.hash.as_str(), i))
+            .collect();
+        let branch = |name: &str, target: &str| git::Branch {
+            name: name.into(),
+            target: target.into(),
+            is_head: false,
+            upstream: String::new(),
+            track: String::new(),
+        };
+        let refs = git::Refs {
+            remotes: vec![
+                (
+                    "origin".into(),
+                    vec![
+                        branch("origin/main", "merge"),
+                        branch("origin/missing", "missing"),
+                    ],
+                ),
+                ("other".into(), vec![branch("other/main", "other")]),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            timeline_remote_rows(&commits, &index, &refs),
+            vec![false, true, true, true, true]
         );
     }
 
