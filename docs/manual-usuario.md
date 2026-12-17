@@ -129,6 +129,8 @@ El rebase interactivo permite ordenar commits y elegir `pick`, `reword`, `squash
 
 El diff preparado se envía al proveedor configurado, que puede ser remoto. La generación no crea un commit ni modifica el índice y rechaza el resultado si los cambios preparados han variado durante la solicitud. Se rechazan diffs de más de 128 KiB, archivos binarios y rutas con nombres que puedan indicar secretos o claves. Esta detección es limitada: revisa el contenido antes de enviarlo. La cancelación descarta el resultado; una petición HTTP ya enviada puede seguir en el servidor hasta terminar o agotar el tiempo límite. Copilot CLI guarda el historial local de sus sesiones en su directorio habitual.
 
+En **modo empresa**, la política del equipo elige el proveedor para cada empresa. Al pulsar el botón de IA de **Commit**, revisa la empresa, el proveedor y los cambios antes de pulsar **Enviar a la IA de la empresa**. Consulta el estado en **Configuración → Seguridad empresarial**. Para instalar la política y elegir el proveedor, consulta la [guía de modo empresa](modo-empresa.md).
+
 ## Ajustes, terminal y enlaces
 
 En **Ajustes** puedes cambiar idioma, tema, zoom, columnas del gráfico, avatares, notificaciones, actualizaciones, frecuencia de fetch, terminal e identidades. El tema de código se puede elegir entre estilos incluidos o importar desde una instalación compatible de VS Code o VSCodium. Establece el intervalo de fetch en segundo plano a `0` para desactivarlo.

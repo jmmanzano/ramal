@@ -978,14 +978,89 @@ impl RepoTab {
         }
     }
 
+    fn enterprise_review_ui(&mut self, ctx: &egui::Context) {
+        let Some(review) = self.ai_review.as_ref() else {
+            return;
+        };
+        let mut send = false;
+        let mut cancel = false;
+        let dialog = egui::Modal::new(egui::Id::new("enterprise-ai-review")).show(ctx, |ui| {
+            ui.set_width((ctx.content_rect().width() - 48.0).clamp(240.0, 720.0));
+            ui.heading(crate::i18n::tr("Review staged changes before sending"));
+            ui.label(&review.target.company);
+            ui.label(crate::i18n::tr(review.target.destination.label()));
+            if let Some(url) = review.target.destination.endpoint() {
+                ui.monospace(url.as_str());
+            } else {
+                ui.label(crate::i18n::tr("Uses the account signed in to this CLI."));
+            }
+            if let Some(model) = &review.target.model {
+                ui.label(crate::i18n::message(
+                    "AI model: {model}",
+                    &[("model", model)],
+                ));
+            }
+            ui.label(crate::i18n::tr(
+                "This diff will be sent to the approved AI provider.",
+            ));
+            egui::ScrollArea::both()
+                .max_height((ctx.content_rect().height() * 0.5).clamp(100.0, 420.0))
+                .show(ui, |ui| {
+                    ui.add(egui::TextEdit::multiline(&mut review.diff.as_str()).code_editor());
+                });
+            ui.horizontal(|ui| {
+                send = ui.button(crate::i18n::tr("Send to company AI")).clicked();
+                cancel = ui.button(crate::i18n::tr("Cancel")).clicked();
+            });
+        });
+        if send && let Some(review) = self.ai_review.take() {
+            self.ai_generation = self.ai_generation.wrapping_add(1);
+            let generation = self.ai_generation;
+            let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            self.ai_cancel = Some(cancel.clone());
+            let repo = self.path.clone();
+            let spanish = crate::i18n::is_spanish();
+            super::spawn(&self.tx, ctx, move || {
+                let result = (|| {
+                    if crate::commit_ai::staged_diff(&repo)? != review.diff {
+                        return Err(
+                            "Staged changes changed before sending; review them again.".into()
+                        );
+                    }
+                    let target = crate::enterprise::authorize(&repo)?;
+                    if target != review.target {
+                        return Err(
+                            "The enterprise destination changed; review the request again.".into(),
+                        );
+                    }
+                    let message = crate::commit_ai::generate_for_company(
+                        &target,
+                        &review.diff,
+                        spanish,
+                        &cancel,
+                    )?;
+                    if crate::commit_ai::staged_diff(&repo)? != review.diff {
+                        return Err("Staged changes changed during generation; try again.".into());
+                    }
+                    Ok(message)
+                })();
+                super::Msg::CommitAi(generation, result)
+            });
+        } else if cancel || dialog.should_close() {
+            self.ai_review = None;
+        }
+    }
+
     fn commit_box(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
         let t = Tokens::get(ui.ctx());
         let idle = self.busy_op.is_none();
         let rebasing = self.work.in_progress == Some(crate::git::InProgress::Rebase);
+        let enterprise = crate::enterprise::managed(ui.ctx());
         let ai_config = Settings::get(ui.ctx()).commit_ai;
-        let ai_enabled = ai_config.enabled && ai_config.provider.available();
+        let ai_enabled = enterprise || (ai_config.enabled && ai_config.provider.available());
         let ai_can_generate = ai_enabled
             && self.ai_cancel.is_none()
+            && self.ai_review.is_none()
             && idle
             && !rebasing
             && !self.work.staged.is_empty();
@@ -1044,6 +1119,14 @@ impl RepoTab {
             let repo = self.path.clone();
             let spanish = crate::i18n::is_spanish();
             super::spawn(&self.tx, ui.ctx(), move || {
+                if enterprise {
+                    let result = (|| {
+                        let target = crate::enterprise::authorize(&repo)?;
+                        let diff = crate::commit_ai::staged_diff(&repo)?;
+                        Ok(crate::enterprise::Review { target, diff })
+                    })();
+                    return super::Msg::CommitAiReview(generation, result);
+                }
                 let result = (|| {
                     let diff = crate::commit_ai::staged_diff(&repo)?;
                     let message = crate::commit_ai::generate(&config, &diff, spanish, &cancel)?;
@@ -1058,6 +1141,7 @@ impl RepoTab {
                 super::Msg::CommitAi(generation, result)
             });
         }
+        self.enterprise_review_ui(ui.ctx());
         if self.amend {
             let pushed = self
                 .refs
@@ -1075,12 +1159,16 @@ impl RepoTab {
                 );
             }
         }
-        if Settings::get(ui.ctx()).commit_ai.enabled || self.ai_cancel.is_some() {
+        if ai_enabled || self.ai_cancel.is_some() {
             let generating = self.ai_cancel.is_some();
             ui.horizontal_wrapped(|ui| {
                 if generating {
                     ui.spinner();
-                    ui.label(crate::i18n::tr("Generating commit message…"));
+                    ui.label(crate::i18n::tr(if enterprise {
+                        "Preparing or generating the enterprise commit message…"
+                    } else {
+                        "Generating commit message…"
+                    }));
                     if ui.button(crate::i18n::tr("Cancel")).clicked() {
                         if let Some(cancel) = self.ai_cancel.take() {
                             cancel.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1091,9 +1179,11 @@ impl RepoTab {
                 }
             });
             ui.label(
-                RichText::new(crate::i18n::tr(
-                    "The staged diff is sent to the configured provider.",
-                ))
+                RichText::new(crate::i18n::tr(if enterprise {
+                    "Enterprise AI checks the company policy and asks before sending the diff."
+                } else {
+                    "The staged diff is sent to the configured provider."
+                }))
                 .small()
                 .color(t.text_dim),
             );
@@ -1169,7 +1259,10 @@ impl RepoTab {
         } else {
             "Stage all and commit".to_owned()
         };
-        let can = idle && !self.commit_summary.trim().is_empty() && self.work.conflicted.is_empty();
+        let can = idle
+            && self.ai_review.is_none()
+            && !self.commit_summary.trim().is_empty()
+            && self.work.conflicted.is_empty();
         // Only from the message fields, so Ctrl+Enter in the terminal stays the shell's.
         let shortcut = (summary.has_focus() || body.has_focus())
             && ui.input(|i| i.modifiers.command && i.key_pressed(Key::Enter));

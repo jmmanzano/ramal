@@ -104,6 +104,7 @@ const PR_REFRESH_DELAY: Duration = Duration::from_secs(3);
 enum Msg {
     Editor(editor::Reply),
     CommitAi(u64, Result<crate::commit_ai::GeneratedMessage, String>),
+    CommitAiReview(u64, Result<crate::enterprise::Review, String>),
     Loaded(Result<Box<Loaded>, String>),
     More(Result<Vec<Commit>, String>),
     Status(Result<WorkStatus, String>),
@@ -637,6 +638,7 @@ pub struct RepoTab {
     ai_generation: u64,
     ai_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     ai_result: Option<Result<crate::commit_ai::GeneratedMessage, String>>,
+    ai_review: Option<crate::enterprise::Review>,
     ai_confirm_apply: bool,
     amend: bool,
     dialog: Option<Dialog>,
@@ -842,6 +844,7 @@ impl RepoTab {
             ai_generation: 0,
             ai_cancel: None,
             ai_result: None,
+            ai_review: None,
             ai_confirm_apply: false,
             amend: false,
             dialog: None,
@@ -942,6 +945,9 @@ impl RepoTab {
     }
 
     fn load_prs(&mut self, ctx: &egui::Context) {
+        if crate::enterprise::managed(ctx) {
+            return;
+        }
         let Some(forge) = self.forge else { return };
         self.prs_loaded = Some(Instant::now());
         let path = self.path.clone();
@@ -1862,7 +1868,7 @@ impl RepoTab {
     /// Once per tab, on a GitHub / GitLab repository: tells the avatar loader where its authors'
     /// account pictures are.
     fn hint_avatars(&mut self, ctx: &egui::Context) {
-        if self.avatars_hinted || !Settings::get(ctx).avatars {
+        if self.avatars_hinted || crate::enterprise::managed(ctx) || !Settings::get(ctx).avatars {
             return;
         }
         let Some(forge) = self.forge else { return };
@@ -2193,7 +2199,11 @@ impl RepoTab {
         }
 
         // Background fetch.
-        let minutes = Settings::get(ctx).auto_fetch_minutes;
+        let minutes = if crate::enterprise::managed(ctx) {
+            0
+        } else {
+            Settings::get(ctx).auto_fetch_minutes
+        };
         if minutes > 0
             && !self.remotes.is_empty()
             && self.busy_op.is_none()
@@ -2227,6 +2237,14 @@ impl RepoTab {
     fn handle(&mut self, msg: Msg, ctx: &egui::Context) {
         match msg {
             Msg::Editor(reply) => self.editor_reply(reply, ctx),
+            Msg::CommitAiReview(generation, result) => {
+                if generation == self.ai_generation && self.ai_cancel.take().is_some() {
+                    match result {
+                        Ok(review) => self.ai_review = Some(review),
+                        Err(error) => self.ai_result = Some(Err(error)),
+                    }
+                }
+            }
             Msg::CommitAi(generation, result) => {
                 if generation == self.ai_generation && self.ai_cancel.is_some() {
                     self.ai_cancel = None;

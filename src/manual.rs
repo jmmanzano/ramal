@@ -24,6 +24,7 @@ const FEATURES: &[(&str, &[&str])] = &[
             "Right-click a tab to give it its own icon and highlight colour.",
             "Settings › Themes: four code styles, or a VS Code theme imported from your VS Code, which colours the whole window. The palette icon switches between Dark, Medium Gray and Light.",
             "Settings and repository settings are organised into collapsible sections; open a section to change its options.",
+            "In enterprise mode, the machine policy defines each company's approved AI provider. Review the provider and staged diff before sending.",
             "In Settings › Interface, use Add current resolution to save a zoom percentage for the monitor showing Ramal. Move the window to another monitor to add its resolution. Screens without a profile use Default zoom.",
             "Drag a tab along the strip to reorder the tabs.",
         ],

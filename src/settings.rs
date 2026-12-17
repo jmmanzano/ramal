@@ -465,6 +465,12 @@ impl Settings {
             .id_salt("settings-section-5")
             .default_open(false)
             .show(ui, |ui| {
+                if crate::enterprise::managed(ui.ctx()) {
+                    ui.label(crate::i18n::tr(
+                        "AI providers and models are defined by the enterprise policy.",
+                    ));
+                    return;
+                }
                 ui.checkbox(
                     &mut self.commit_ai.enabled,
                     crate::i18n::tr("Enable AI commit messages"),
@@ -611,6 +617,40 @@ impl Settings {
                             ui.end_row();
                         });
                 }
+            });
+
+        egui::CollapsingHeader::new(crate::i18n::tr("ENTERPRISE SECURITY"))
+            .id_salt("enterprise-security")
+            .show(ui, |ui| {
+                ui.label(crate::i18n::tr("Machine policy file"));
+                ui.monospace(crate::enterprise::path().display().to_string());
+                match crate::enterprise::mode(ui.ctx()) {
+                    crate::enterprise::Mode::Personal => {
+                        ui.label(crate::i18n::tr(
+                            "Personal mode. No enterprise policy is installed.",
+                        ));
+                    }
+                    crate::enterprise::Mode::Blocked => {
+                        ui.colored_label(
+                            t.danger,
+                            crate::i18n::tr("The enterprise policy is invalid or unreadable."),
+                        );
+                    }
+                    crate::enterprise::Mode::Managed(companies) => {
+                        ui.label(crate::i18n::tr(
+                            "Enterprise mode. Automatic external queries are paused.",
+                        ));
+                        if companies.is_empty() {
+                            ui.label(crate::i18n::tr("No companies are authorised for AI."));
+                        }
+                        for company in companies {
+                            ui.label(company);
+                        }
+                    }
+                }
+                ui.label(crate::i18n::tr(
+                    "Restart Ramal after installing or removing the machine policy.",
+                ));
             });
 
         egui::CollapsingHeader::new(crate::i18n::tr("TERMINAL"))

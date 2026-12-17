@@ -48,6 +48,7 @@ Source: "{#Root}\target\release\ramal.exe"; DestDir: "{app}"; Flags: ignoreversi
 Source: "{#Root}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\README.en.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\docs\manual-usuario.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "{#Root}\docs\modo-empresa.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "{#Root}\ATTRIBUTION.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion

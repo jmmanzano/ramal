@@ -22,11 +22,12 @@ open = "5"
 portable-pty = "0.9"
 rfd = "0.17"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = "1.0.157"
 syntect = { version = "5", default-features = false, features = ["default-fancy"] }
 # bat's syntax set: TypeScript, Vue, TOML, Dockerfile, PowerShell… beyond syntect's own.
 two-face = { version = "0.5.2", default-features = false, features = ["syntect-default-fancy"] }
 ureq = "2"
+url = "2.5.9"
 vt100 = "0.18"
 
 [lints.rust]
@@ -57,6 +58,7 @@ assets = [
     ["README.md", "usr/share/doc/ramal/", "644"],
     ["README.en.md", "usr/share/doc/ramal/", "644"],
     ["docs/manual-usuario.md", "usr/share/doc/ramal/docs/", "644"],
+    ["docs/modo-empresa.md", "usr/share/doc/ramal/docs/", "644"],
     ["ATTRIBUTION.md", "usr/share/doc/ramal/", "644"],
     ["LICENSE-MIT", "usr/share/doc/ramal/", "644"],
     ["LICENSE-APACHE", "usr/share/doc/ramal/", "644"],
@@ -73,6 +75,7 @@ assets = [
     { source = "README.md", dest = "/usr/share/doc/ramal/README.md", mode = "644", doc = true },
     { source = "README.en.md", dest = "/usr/share/doc/ramal/README.en.md", mode = "644", doc = true },
     { source = "docs/manual-usuario.md", dest = "/usr/share/doc/ramal/docs/manual-usuario.md", mode = "644", doc = true },
+    { source = "docs/modo-empresa.md", dest = "/usr/share/doc/ramal/docs/modo-empresa.md", mode = "644", doc = true },
     { source = "ATTRIBUTION.md", dest = "/usr/share/doc/ramal/ATTRIBUTION.md", mode = "644", doc = true },
     { source = "LICENSE-MIT", dest = "/usr/share/licenses/ramal/LICENSE-MIT", mode = "644", doc = true },
     { source = "LICENSE-APACHE", dest = "/usr/share/licenses/ramal/LICENSE-APACHE", mode = "644", doc = true },
