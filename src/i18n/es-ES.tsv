@@ -8,6 +8,12 @@ Language	Idioma
 English	Inglés
 Spanish (Spain)	Español (España)
 Zoom	Zoom
+Default zoom	Zoom predeterminado
+Zoom by resolution	Zoom por resolución
+Current monitor: {resolution}	Monitor actual: {resolution}
+Add current resolution	Añadir resolución actual
+Current monitor resolution unavailable	No se ha podido detectar la resolución del monitor actual
+In Settings › Interface, use Add current resolution to save a zoom percentage for the monitor showing Ramal. Move the window to another monitor to add its resolution. Screens without a profile use Default zoom.	En Configuración › Interfaz, pulsa Añadir resolución actual para guardar un porcentaje de zoom para el monitor donde está Ramal. Mueve la ventana a otro monitor para añadir su resolución. Las pantallas sin perfil usan el Zoom predeterminado.
 Branch column width	Anchura de la columna de ramas
 Graph columns	Columnas del gráfico
 Commit rows	Filas de commits
