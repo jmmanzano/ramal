@@ -1,6 +1,6 @@
 //! A repository tab's own icon and highlight colour, picked from the tab's right-click menu.
 
-use egui::{Color32, Rect, RichText, Sense, Stroke, Ui, vec2};
+use egui::{Color32, Rect, RichText, Sense, Stroke, Ui, WidgetInfo, WidgetType, vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::icons;
@@ -81,6 +81,39 @@ impl TabColor {
             TabColor::Gray => Color32::from_rgb(140, 142, 152),
         }
     }
+
+    pub fn swatches(ui: &mut Ui, current: Option<Self>, t: &Tokens) -> Option<Self> {
+        let mut picked = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for preset in Self::ALL {
+                let (rect, response) = ui.allocate_exact_size(vec2(25.0, 25.0), Sense::click());
+                let selected = Some(preset) == current;
+                let label = crate::i18n::tr(preset.label());
+                response.widget_info(|| {
+                    WidgetInfo::selected(
+                        WidgetType::SelectableLabel,
+                        ui.is_enabled(),
+                        selected,
+                        label,
+                    )
+                });
+                let center = rect.center();
+                if selected || response.has_focus() {
+                    ui.painter()
+                        .circle_stroke(center, 10.0, Stroke::new(1.5, t.text));
+                } else if response.hovered() {
+                    ui.painter()
+                        .circle_stroke(center, 10.0, Stroke::new(1.5, t.text_faint));
+                }
+                ui.painter().circle_filled(center, 7.0, preset.color(t));
+                if response.on_hover_text(label).clicked() {
+                    picked = Some(preset);
+                }
+            }
+        });
+        picked
+    }
 }
 
 /// How a repository's tab looks.
@@ -151,27 +184,12 @@ pub fn menu(ui: &mut Ui, look: &TabLook) -> Option<TabLook> {
 
             ui.add_space(6.0);
             heading(ui, "HIGHLIGHT");
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                for color in TabColor::ALL {
-                    let (rect, resp) = ui.allocate_exact_size(vec2(25.0, 25.0), Sense::click());
-                    let c = rect.center();
-                    if color == look.color {
-                        ui.painter()
-                            .circle_stroke(c, 10.0, Stroke::new(1.5, t.text));
-                    } else if resp.hovered() {
-                        ui.painter()
-                            .circle_stroke(c, 10.0, Stroke::new(1.5, t.text_faint));
-                    }
-                    ui.painter().circle_filled(c, 7.0, color.color(&t));
-                    if resp.on_hover_text(crate::i18n::tr(color.label())).clicked() {
-                        picked = Some(TabLook {
-                            color,
-                            ..look.clone()
-                        });
-                    }
-                }
-            });
+            if let Some(color) = TabColor::swatches(ui, Some(look.color), &t) {
+                picked = Some(TabLook {
+                    color,
+                    ..look.clone()
+                });
+            }
         });
 
     if *look != TabLook::default() {

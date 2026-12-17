@@ -95,6 +95,8 @@ In **Settings → Import, export and reset**, export or import a JSON file with 
 
 Repository settings appear in the central pane and group Git and SSH settings, task links, branch styles and author colours into collapsible sections. Global settings also use collapsible sections.
 
+In **Repository author colours**, click an author's colour swatch to choose from the tab palette or set a custom colour.
+
 **Changes and commits** (right)
 
 - File lists for conflicts, unstaged and staged changes, with buttons to stage, unstage, discard and mark resolved, plus *Stage all* and *Unstage all*. Select several files with their checkboxes to stage or unstage them together. *Discard all* asks for confirmation before removing unstaged changes and untracked files. Switch between a path list and folder tree. A file menu can open a file, edit it, show its folder, view its history or blame, or ignore it by file, extension or folder through `.gitignore`; a tracked file is then no longer tracked.
@@ -103,6 +105,8 @@ Repository settings appear in the central pane and group Git and SSH settings, t
 - Undo and redo with Ctrl+Z and Ctrl+Y for commits, amends, merges, rebases, pulls, resets, cherry-picks, reverts, checkouts, and branch, tag and stash creation, renaming or deletion.
 
 **AI commit messages**
+
+On managed devices, [enterprise mode](docs/modo-empresa.md) defines approved repositories and an AI provider for each company. Choose Codex CLI, GitHub Copilot CLI, or Ollama. Ramal checks Git remotes and identity, and asks for confirmation before sending the diff. The setup guide is in Spanish.
 
 - Enable the feature in Settings → AI commit messages and choose Ollama, Codex CLI or GitHub Copilot CLI. For Ollama, configure the URL and an installed model; the app queries models on that server, or you can enter a model name manually. For Codex and Copilot, install and sign in to the corresponding CLI. Click **Refresh models** to query available models from the Codex or Copilot CLI and choose one in the picker; if no model is configured, Ramal selects the default returned by the CLI. If the list cannot be loaded, you can enter a model manually. Choose a language, format, instructions and timeout.
 - Stage changes first, then click the sparkle icon beside **Commit**. AI generates the summary and description and fills both fields directly; if either contains text, Ramal asks before replacing it. The staged diff is sent to the selected provider, which may be remote. Generation does not commit or change the index. If staged changes change during generation, the result is rejected.
@@ -140,6 +144,7 @@ Repository settings appear in the central pane and group Git and SSH settings, t
 - Manual with F1 or the book icon in the title bar, with an explanation of each part and all shortcuts.
 - Avatars: GitHub accounts for GitHub repositories (through `gh` when installed, otherwise the API), the GitLab server's avatar API, or Gravatar using an email hash. Cached on disk and can be disabled.
 - Settings include English or Spanish (Spain), zoom, branch column width, graph columns and backgrounds, avatars, notifications, update checks, code themes, background fetch, editor command, default shell, terminal font size and saved identities.
+- Under **Settings → Interface → Zoom by resolution**, select **Add current resolution**, adjust the percentage and click **Apply**. Move Ramal to another monitor to add its resolution. The app applies the percentage automatically when it switches monitors and multiplies it by the system scale. Screens without a profile use **Default zoom**. In WSL, detection depends on which outputs WSLg or the display server exposes.
 - Task links: add named URL templates in Settings, such as `https://company.atlassian.net/browse/{task}`, and choose a browser for each. Mark a template **Default for repositories** to apply it to repositories that inherit the default, including those already open. Under **Repository settings → Repository task links**, choose **Use default**, a specific template or **None**, then click **Save repository task template**. Existing repository selections are retained; replace a deleted template manually. A branch menu extracts an uppercase Jira-style key such as `NPH-12536` and opens it with the configured browser or another browser selected from the menu. A custom browser must be an executable name or path.
 - In **Settings → Git**, edit the local system's global Git configuration in the integrated editor. It uses `GIT_CONFIG_GLOBAL` when set, otherwise `~/.gitconfig` or the XDG configuration when appropriate. Git validates syntax before saving, and Ramal refuses to overwrite a file changed since it was opened. Included files and WSL Git configuration are not edited here.
 - When opening, creating or cloning a repository, the folder picker remembers the last location used when it is still available, including with WSL desktop integration.
@@ -158,6 +163,8 @@ sudo apt install ./ramal-linux-amd64.deb
 ```
 
 On an RPM-based distribution, install `ramal-linux-x86_64.rpm` with `sudo dnf install ./ramal-linux-x86_64.rpm`. AppImage generation is pending in the current workflow.
+
+On WSLg, Ramal uses XWayland so double-clicking the title bar maximizes or restores the window and Windows can show its taskbar icon. To launch it with Wayland, run `RAMAL_WSLG_WAYLAND=1 ramal` from the distribution.
 
 The GitHub workflow builds the Windows executable and installer, and Linux Debian and RPM packages. A tag made from `v` plus the version in `Cargo.toml` publishes a release; a manual workflow run only creates downloadable artifacts.
 

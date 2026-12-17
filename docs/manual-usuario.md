@@ -27,6 +27,8 @@ Ramal es un cliente gráfico de Git. Utiliza el Git instalado en tu equipo y res
 
 En Debian y derivados, instala el paquete descargado con `sudo apt install ./ramal-linux-amd64.deb`. En una distribución que utilice RPM puedes usar `sudo dnf install ./ramal-linux-x86_64.rpm`.
 
+Si ejecutas la aplicación Linux en WSLg, Ramal usa XWayland para el doble clic en la barra de título y el icono en la barra de tareas de Windows. Puedes abrirla con Wayland desde la distribución mediante `RAMAL_WSLG_WAYLAND=1 ramal`.
+
 Para trabajar con repositorios de GitHub o GitLab mediante pull requests o merge requests, instala respectivamente `gh` o `glab` e inicia sesión en la herramienta correspondiente. Para las operaciones Git normales se usa la configuración de Git y SSH del entorno elegido.
 
 ## Orientarse en la ventana
@@ -68,7 +70,7 @@ Activa **Ajustes → Interfaz → Vista de ramas** y selecciona la vista **Ramas
 
 Esta vista es experimental. Git no registra una rama propietaria para cada commit: Ramal asigna visualmente el historial compartido siguiendo primeros padres, con prioridad para `main`/`master`, `develop`/`development` y `release/`. Las líneas de merge representan padres adicionales cuando están cargados. La separación horizontal entre commits es uniforme, no una escala de tiempo. El fondo y la línea diferencian los commits alcanzables desde referencias remotas cargadas de los demás commits locales. La indicación depende del historial y las referencias disponibles tras el último fetch; si falta historia no puede determinarse toda la presencia remota. No cambia el upstream ni el remoto. En el panel izquierdo, las ramas de cada remoto aparecen plegadas por defecto.
 
-Los estilos de ramas pueden configurarse globalmente en Ajustes o para cada repositorio desde su configuración. La vista de ramas también permite configurar colores por autor. Estas preferencias específicas del repositorio se guardan en el directorio Git común y no se sincronizan con `push` o `fetch`.
+Los estilos de ramas pueden configurarse globalmente en Ajustes o para cada repositorio desde su configuración. Para colorear los commits por autor en la vista de ramas, abre **Configuración del repositorio → Colores de autores del repositorio**, activa la opción y marca un autor. Pulsa su muestra para elegir un color de la paleta de las pestañas o abrir **Color personalizado**. Estas preferencias específicas del repositorio se guardan en el directorio Git común y no se sincronizan con `push` o `fetch`.
 
 Los stash cuya base está cargada aparecen en carriles propios; selecciónalos o usa su menú contextual para aplicarlos, recuperarlos o eliminarlos. Las líneas discontinuas del color de acento conectan cherry-picks con su origen y las del color de error conectan reverts con el commit revertido. Estas conexiones requieren la referencia original en el mensaje y que ambos commits estén cargados y visibles; no se deducen a partir del contenido.
 
@@ -129,9 +131,13 @@ El rebase interactivo permite ordenar commits y elegir `pick`, `reword`, `squash
 
 El diff preparado se envía al proveedor configurado, que puede ser remoto. La generación no crea un commit ni modifica el índice y rechaza el resultado si los cambios preparados han variado durante la solicitud. Se rechazan diffs de más de 128 KiB, archivos binarios y rutas con nombres que puedan indicar secretos o claves. Esta detección es limitada: revisa el contenido antes de enviarlo. La cancelación descarta el resultado; una petición HTTP ya enviada puede seguir en el servidor hasta terminar o agotar el tiempo límite. Copilot CLI guarda el historial local de sus sesiones en su directorio habitual.
 
+En **modo empresa**, la política del equipo elige el proveedor para cada empresa. Al pulsar el botón de IA de **Commit**, revisa la empresa, el proveedor y los cambios antes de pulsar **Enviar a la IA de la empresa**. Consulta el estado en **Configuración → Seguridad empresarial**. Para instalar la política y elegir el proveedor, consulta la [guía de modo empresa](modo-empresa.md).
+
 ## Ajustes, terminal y enlaces
 
 En **Ajustes** puedes cambiar idioma, tema, zoom, columnas del gráfico, avatares, notificaciones, actualizaciones, frecuencia de fetch, terminal e identidades. El tema de código se puede elegir entre estilos incluidos o importar desde una instalación compatible de VS Code o VSCodium. Establece el intervalo de fetch en segundo plano a `0` para desactivarlo.
+
+Para ajustar el zoom según el monitor, abre **Configuración → Interfaz → Zoom por resolución** y pulsa **Añadir resolución actual**. Elige un porcentaje y pulsa **Aplicar**. Mueve Ramal a la otra pantalla y repite. Ramal cambia de perfil automáticamente y conserva la escala del sistema como base. Si dos pantallas tienen la misma resolución, comparten perfil. Las pantallas sin perfil usan el **Zoom predeterminado**. Dentro de WSL, Ramal detecta las resoluciones que comunica WSLg o el servidor gráfico utilizado.
 
 La configuración de cada repositorio reúne Git/SSH, enlaces a tareas y estilos de ramas. En Windows, Ramal detecta las carpetas de distribuciones WSL y utiliza su Git y configuración SSH; puedes elegir otro entorno, ejecutable Git o archivo SSH en la configuración del repositorio y reiniciar para aplicar el cambio. La gestión SSH de Ajustes permite crear claves Ed25519 mediante `ssh-keygen` y editar la configuración del entorno elegido.
 

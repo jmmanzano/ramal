@@ -1529,6 +1529,37 @@ pub fn remotes(repo: &Path) -> Result<Vec<Remote>, String> {
     Ok(list)
 }
 
+/// All configured fetch and push URLs, including Git's URL rewrites.
+pub(crate) fn effective_remote_urls(repo: &Path) -> Result<Vec<String>, String> {
+    let remote_output = run_bytes(Some(repo), &["remote"])?;
+    let names = std::str::from_utf8(&remote_output).map_err(|e| e.to_string())?;
+    let mut urls = Vec::new();
+    for name in names.lines() {
+        for push in [false, true] {
+            let mut args = vec!["remote", "get-url", "--all"];
+            if push {
+                args.push("--push");
+            }
+            args.extend(["--", name]);
+            let output = run_bytes(Some(repo), &args)?;
+            let text = std::str::from_utf8(&output).map_err(|e| e.to_string())?;
+            if text.is_empty() {
+                return Err("Missing remote URL".into());
+            }
+            urls.extend(text.lines().map(str::to_owned));
+        }
+    }
+    Ok(urls)
+}
+
+pub(crate) fn effective_email(repo: &Path, variable: &str) -> Option<String> {
+    let output = run_bytes(Some(repo), &["var", variable]).ok()?;
+    let ident = std::str::from_utf8(&output).ok()?.trim_end();
+    let (person, _) = ident.rsplit_once("> ")?;
+    let (_, email) = person.rsplit_once(" <")?;
+    Some(email.to_owned())
+}
+
 /// Commits whose message or author matches `query` (case-insensitive), or whose hash starts
 /// with it, newest first.
 pub fn search(repo: &Path, query: &str) -> Result<Vec<String>, String> {

@@ -10,6 +10,7 @@ mod code_theme;
 mod commit_ai;
 mod desktop_entry;
 mod desktop_integration;
+mod enterprise;
 mod forge;
 mod git;
 mod git_config;

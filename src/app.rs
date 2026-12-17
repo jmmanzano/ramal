@@ -13,7 +13,7 @@ use crate::code_theme::{self, CodeColors, SyntaxStyle};
 use crate::git;
 use crate::icons;
 use crate::repo::{BranchFilter, RepoTab};
-use crate::settings::{CodeTheme, Settings};
+use crate::settings::{CodeTheme, MonitorResolution, Settings};
 use crate::tab_look::{self, TabLook};
 use crate::theme::{self, ThemeKind, Tokens};
 use crate::update;
@@ -96,6 +96,8 @@ pub struct App {
     branch_filters: BTreeMap<PathBuf, BranchFilter>,
     settings: Settings,
     settings_notice: Option<(String, bool)>,
+    monitor_resolution: Option<MonitorResolution>,
+    applied_ui_scale: Option<f32>,
     pending_import: Option<(Settings, ThemeKind)>,
     confirm_settings_reset: bool,
     ssh_manager: crate::ssh_manager::SshManager,
@@ -170,6 +172,7 @@ impl App {
             .and_then(|s| eframe::get_value(s, eframe::APP_KEY))
             .unwrap_or_default();
         let ctx = &cc.egui_ctx;
+        crate::enterprise::initialize(ctx);
         egui_extras::install_image_loaders(ctx);
         askpass::init(ctx);
         theme::install_fonts(ctx);
@@ -193,6 +196,8 @@ impl App {
             last_repo_folder: saved.last_repo_folder,
             settings: saved.settings.clone(),
             settings_notice: None,
+            monitor_resolution: None,
+            applied_ui_scale: None,
             pending_import: None,
             confirm_settings_reset: false,
             ssh_manager: crate::ssh_manager::SshManager::default(),
@@ -216,7 +221,10 @@ impl App {
             branch_filters: saved.branch_filters,
         };
         app.apply_theme(ctx);
-        if saved.settings.check_updates && git::now() - saved.update_checked > update::INTERVAL {
+        if !crate::enterprise::managed(ctx)
+            && saved.settings.check_updates
+            && git::now() - saved.update_checked > update::INTERVAL
+        {
             let (tx, rx) = channel();
             let ctx2 = ctx.clone();
             std::thread::spawn(move || {
@@ -1098,6 +1106,7 @@ impl App {
             return;
         };
         let t = Tokens::get(ctx);
+        let managed = crate::enterprise::managed(ctx);
         let frame = theme::modal_frame(ctx, t);
         let mut submit = false;
         let mut cancel = false;
@@ -1159,7 +1168,7 @@ impl App {
                         .color(t.text_faint)
                         .small(),
                 );
-                if form.auth {
+                if form.auth && !managed {
                     ui.add_space(6.0);
                     ui.label(
                         RichText::new(crate::i18n::tr("The remote wants to know who you are. Most hosts take a personal access token as the password."))
@@ -1218,9 +1227,11 @@ impl App {
                 return;
             }
             let url = form.url.trim().to_owned();
-            let creds = (form.auth && !form.username.trim().is_empty()).then(|| git::Credentials {
-                username: form.username.trim().to_owned(),
-                password: form.password.clone(),
+            let creds = (!managed && form.auth && !form.username.trim().is_empty()).then(|| {
+                git::Credentials {
+                    username: form.username.trim().to_owned(),
+                    password: form.password.clone(),
+                }
             });
             self.clone_parent = Some(PathBuf::from(form.parent.trim()));
             let (tx, rx) = channel();
@@ -1265,7 +1276,10 @@ impl App {
                 // Show it in a start page tab if one is active, otherwise in a new tab.
                 self.open_repo(&dest, ctx);
                 // The credentials that cloned it also fetch and push in its tab.
-                if let Some(form) = self.cloning_form.take().filter(|f| f.auth)
+                if let Some(form) = self
+                    .cloning_form
+                    .take()
+                    .filter(|f| f.auth && !crate::enterprise::managed(ctx))
                     && let Some(Tab::Repo(repo)) = self.tabs.get_mut(self.active)
                 {
                     repo.set_credentials(git::Credentials {
@@ -1275,19 +1289,23 @@ impl App {
                 }
             }
             // Back to the form, asking for credentials.
-            Err(e) if git::is_auth_error(&e) => match self.cloning_form.take() {
-                Some(mut form) => {
-                    form.error = Some(if form.auth {
-                        "Those credentials were refused.".to_owned()
-                    } else {
-                        "This repository needs you to sign in.".to_owned()
-                    });
-                    form.auth = true;
-                    form.password.clear();
-                    self.clone_form = Some(form);
+            Err(e) if git::is_auth_error(&e) => {
+                match self.cloning_form.take() {
+                    Some(mut form) => {
+                        form.error = Some(if crate::enterprise::managed(ctx) {
+                            crate::i18n::tr("Authenticate using the company's Git credential manager or SSH agent.").to_owned()
+                        } else if form.auth {
+                            "Those credentials were refused.".to_owned()
+                        } else {
+                            "This repository needs you to sign in.".to_owned()
+                        });
+                        form.auth = !crate::enterprise::managed(ctx);
+                        form.password.clear();
+                        self.clone_form = Some(form);
+                    }
+                    None => self.error = Some(format!("Clone failed: {e}")),
                 }
-                None => self.error = Some(format!("Clone failed: {e}")),
-            },
+            }
             Err(e) => self.error = Some(format!("Clone failed: {e}")),
         }
         self.cloning_form = None;
@@ -1295,12 +1313,37 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        if input.viewport_id != egui::ViewportId::ROOT {
+            return;
+        }
+        let monitor = input
+            .viewports
+            .get(&egui::ViewportId::ROOT)
+            .and_then(|viewport| MonitorResolution::from_viewport(viewport, ctx.zoom_factor()));
+        let zoom = self.settings.zoom_for_monitor(monitor);
+        if monitor != self.monitor_resolution || self.applied_ui_scale != Some(zoom) {
+            self.monitor_resolution = monitor;
+            self.applied_ui_scale = Some(zoom);
+            ctx.set_zoom_factor(zoom);
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let t = Tokens::get(&ctx);
         // Settings changed outside the Settings tab (the diff view's options, the column widths
         // dragged in a graph header) live in the context; keep them for saving.
         self.settings = Settings::get(&ctx);
+
+        #[cfg(target_os = "linux")]
+        if self.settings.has_monitor_scales()
+            && (std::env::var_os("WAYLAND_DISPLAY").is_some()
+                || std::env::var_os("WAYLAND_SOCKET").is_some())
+        {
+            // Wayland may switch outputs without a move event or a DPI change.
+            ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        }
 
         // eframe shows the window after the first frame; maximize it on the next one.
         if MAXIMIZE_WHEN_SHOWN.load(Ordering::Relaxed) {
@@ -1472,6 +1515,7 @@ impl eframe::App for App {
                             else { let repository_git = std::mem::take(&mut self.settings.repository_git); self.settings = Settings::default(); self.settings.repository_git = repository_git; self.theme = ThemeKind::default(); }
                             self.confirm_settings_reset = false;
                             self.settings.set(&ctx);
+                            ctx.request_repaint();
                             self.apply_theme(&ctx);
                             self.settings_notice = Some((crate::i18n::tr("Settings updated.").to_owned(), false));
                         }
@@ -2032,8 +2076,9 @@ impl App {
                             if let Some((message, error)) = &self.settings_notice { if *error { ui.colored_label(Tokens::get(ui.ctx()).danger, message); } else { ui.label(message); } }
                         });
                         let before = self.settings.clone();
-                        if self.settings.ui(ui, &mut self.git_config) {
+                        if self.settings.ui(ui, &mut self.git_config, self.monitor_resolution) {
                             self.settings.set(ui.ctx());
+                            ui.ctx().request_repaint();
                             if self.settings.theme != before.theme
                                 || self.settings.imported_themes != before.imported_themes
                             {

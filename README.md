@@ -92,6 +92,8 @@ En **Ajustes → Importar, exportar y restablecer** puedes guardar o importar un
 
 La configuración del repositorio se muestra en el panel central y reúne, en bloques plegables, los ajustes de Git y SSH, los enlaces a tareas, los estilos de ramas y los colores de autores. Los ajustes generales también se organizan en bloques plegables.
 
+En **Colores de autores del repositorio**, pulsa la muestra de un autor para elegir un color de la paleta de las pestañas o definir un color personalizado.
+
 **Cambios y commits** (derecha)
 
 - Listas de archivos con conflictos, sin preparar y preparados, con botones para preparar, retirar de preparación, descartar y marcar como resuelto, además de *Preparar todo* y *Retirar todo*. Selecciona varios archivos con sus casillas para prepararlos o sacarlos de preparación juntos; *Descartar todos* pide confirmación y elimina los cambios sin preparar y los archivos sin seguimiento. El selector permite ver los archivos como lista o árbol de carpetas. El menú de un archivo permite abrirlo, abrirlo en el editor, mostrar su carpeta, consultar su historial o blame e ignorarlo por archivo, extensión o carpeta mediante `.gitignore`; un archivo rastreado deja de estarlo.
@@ -100,6 +102,8 @@ La configuración del repositorio se muestra en el panel central y reúne, en bl
 - Deshacer y rehacer con Ctrl+Z y Ctrl+Y para commits, enmiendas, merges, rebases, pulls, resets, cherry-picks, reverts, checkouts, creación, cambio de nombre o eliminación de ramas, tags y stashes.
 
 **Mensajes de commit con IA**
+
+En equipos de trabajo, el [modo empresa](docs/modo-empresa.md) permite definir los repositorios y el proveedor de IA autorizado para cada empresa. Puedes elegir Codex CLI, GitHub Copilot CLI u Ollama. Ramal comprueba los remotos y la identidad de Git y pide confirmación antes del envío.
 
 - Activa la función en Ajustes → Mensajes de commit con IA y elige Ollama, Codex CLI o GitHub Copilot CLI. Para Ollama, configura la URL y un modelo instalado; la aplicación consulta los modelos del servidor configurado, o puedes introducir el nombre manualmente. Para Codex y Copilot, instala e inicia sesión en la CLI correspondiente. Pulsa **Actualizar modelos** para consultar los modelos disponibles desde la CLI de Codex o Copilot y elegir uno en el selector; si no había un modelo configurado, Ramal selecciona el predeterminado que devuelva la CLI. Si no se puede cargar la lista, puedes escribir el modelo manualmente. Selecciona idioma, formato, instrucciones y tiempo límite.
 - Prepara primero los cambios y pulsa el icono de destellos junto a **Commit**. La IA genera el resumen y la descripción, que se cargan directamente en sus campos; si ya contienen texto, se solicita confirmación antes de sustituirlo. El diff preparado se envía al servidor elegido, que puede ser remoto. La generación no hace commit ni altera el índice. Si los cambios preparados cambian durante la generación, se rechaza el resultado.
@@ -137,6 +141,7 @@ La configuración del repositorio se muestra en el panel central y reúne, en bl
 - Manual con F1 o el libro de la barra de título, con una explicación de cada parte y todos los atajos.
 - Avatares: cuentas de GitHub para repositorios de GitHub —mediante `gh` si está instalado o la API en otro caso—, API de avatares del servidor GitLab o Gravatar mediante un hash del correo. Se guardan en caché y pueden desactivarse.
 - Ajustes de idioma —inglés o español de España—, zoom, anchura de la columna de ramas, columnas y fondos del gráfico, avatares, notificaciones, actualizaciones, temas de código, fetch en segundo plano, comando del editor, shell predeterminada, tamaño de fuente de la terminal e identidades guardadas.
+- En **Configuración → Interfaz → Zoom por resolución**, pulsa **Añadir resolución actual**, ajusta el porcentaje y pulsa **Aplicar**. Mueve Ramal a otra pantalla para añadir su resolución. El porcentaje se aplica automáticamente al cambiar de monitor y se multiplica por la escala del sistema. Las pantallas sin perfil usan el **Zoom predeterminado**. En WSL, la detección depende de los monitores que exponga WSLg o el servidor gráfico utilizado.
 - Enlaces a tareas: añade en Ajustes plantillas de URL con nombre, por ejemplo `https://empresa.atlassian.net/browse/{task}`, y elige un navegador para cada una. Marca **Predeterminada para los repositorios** en una plantilla para que se aplique a los repositorios que hereden la predeterminada, también si ya están abiertos. En **Configuración del repositorio → Enlaces a tareas del repositorio**, elige **Usar predeterminada**, una plantilla concreta o **Ninguna** y pulsa **Guardar plantilla de tareas del repositorio**. Las selecciones particulares existentes se conservan; una plantilla eliminada debe sustituirse manualmente. El menú de una rama extrae una clave en mayúsculas de estilo Jira, como `NPH-12536`, y la abre con el navegador configurado u otro elegido en el menú. Un navegador personalizado debe ser el nombre o la ruta de un ejecutable.
 - En **Ajustes → Git**, edita la configuración global de Git del sistema local en el editor integrado. Se usa `GIT_CONFIG_GLOBAL` si está definido; si no, `~/.gitconfig` o la configuración XDG cuando corresponde. Git valida la sintaxis antes de guardar y Ramal rechaza la escritura si el archivo ha cambiado desde su apertura. Los archivos incluidos y la configuración Git de WSL no se editan aquí.
 - Al abrir, crear o clonar un repositorio, el selector de carpetas recuerda la última ubicación utilizada si sigue disponible, también con la integración de escritorio de WSL.
@@ -155,6 +160,8 @@ sudo apt install ./ramal-linux-amd64.deb
 ```
 
 En una distribución que use RPM, instala `ramal-linux-x86_64.rpm` con `sudo dnf install ./ramal-linux-x86_64.rpm`. La generación de AppImage está pendiente en el flujo actual.
+
+En WSLg, Ramal usa XWayland para que el doble clic en la barra de título maximice o restaure la ventana y Windows pueda mostrar su icono en la barra de tareas. Para abrirlo con Wayland, ejecuta `RAMAL_WSLG_WAYLAND=1 ramal` desde la distribución.
 
 El flujo de GitHub genera el ejecutable y el instalador de Windows, además de paquetes Debian y RPM. Una etiqueta de versión formada por `v` y la versión de `Cargo.toml` publica una release; una ejecución manual solo genera artefactos descargables.
 

@@ -44,13 +44,46 @@ pub struct RepoGitSettings {
     pub ssh_config: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub(crate) struct MonitorResolution {
+    width: u32,
+    height: u32,
+}
+
+impl MonitorResolution {
+    pub(crate) fn from_viewport(viewport: &egui::ViewportInfo, zoom: f32) -> Option<Self> {
+        // egui-winit reports the monitor size in egui points, including the app zoom.
+        let pixels = viewport.monitor_size? * (viewport.native_pixels_per_point? * zoom);
+        let width = pixels.x.round();
+        let height = pixels.y.round();
+        if !width.is_finite() || !height.is_finite() || width < 1.0 || height < 1.0 {
+            return None;
+        }
+        Some(Self {
+            width: width as u32,
+            height: height as u32,
+        })
+    }
+
+    fn label(self) -> String {
+        format!("{} × {}", self.width, self.height)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct MonitorScale {
+    resolution: MonitorResolution,
+    zoom: f32,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Language used throughout the interface.
     pub language: crate::i18n::Language,
-    /// Interface zoom (1.0 = 100 %).
+    /// Default interface zoom (1.0 = 100 %).
     pub ui_scale: f32,
+    pub(crate) monitor_scales: Vec<MonitorScale>,
     pub terminal_font: f32,
     /// Program of the default shell; empty = the platform's default.
     pub shell: String,
@@ -111,6 +144,7 @@ impl Default for Settings {
         Self {
             language: crate::i18n::Language::default(),
             ui_scale: 1.0,
+            monitor_scales: Vec::new(),
             terminal_font: 12.5,
             shell: String::new(),
             refs_width: 270.0,
@@ -194,12 +228,15 @@ impl SettingsArchive {
             .as_object()
             .cloned()
             .ok_or("Invalid settings")?;
-        let expected = values.len() - NON_PORTABLE.len();
-        if self.settings.len() != expected
-            || self
-                .settings
-                .keys()
-                .any(|key| NON_PORTABLE.contains(&key.as_str()) || !values.contains_key(key))
+        // Archives saved before monitor profiles were added did not have this field.
+        if values.keys().any(|key| {
+            key != "monitor_scales"
+                && !NON_PORTABLE.contains(&key.as_str())
+                && !self.settings.contains_key(key)
+        }) || self
+            .settings
+            .keys()
+            .any(|key| NON_PORTABLE.contains(&key.as_str()) || !values.contains_key(key))
         {
             return Err("Invalid or incomplete settings file".to_owned());
         }
@@ -237,7 +274,24 @@ impl Settings {
     pub fn set(&self, ctx: &egui::Context) {
         crate::i18n::set_language(self.language);
         ctx.data_mut(|d| d.insert_temp(id(), self.clone()));
-        ctx.set_zoom_factor(self.ui_scale.clamp(0.7, 2.0));
+    }
+
+    pub(crate) fn zoom_for_monitor(&self, monitor: Option<MonitorResolution>) -> f32 {
+        let zoom = self
+            .monitor_scales
+            .iter()
+            .find(|scale| Some(scale.resolution) == monitor)
+            .map_or(self.ui_scale, |scale| scale.zoom);
+        if zoom.is_finite() {
+            zoom.clamp(0.7, 2.0)
+        } else {
+            1.0
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn has_monitor_scales(&self) -> bool {
+        !self.monitor_scales.is_empty()
     }
 
     /// The imported VS Code theme chosen, if one is.
@@ -249,7 +303,12 @@ impl Settings {
     }
 
     /// The settings form. Returns true when something changed.
-    pub fn ui(&mut self, ui: &mut Ui, git_config: &mut crate::git_config::Editor) -> bool {
+    pub(crate) fn ui(
+        &mut self,
+        ui: &mut Ui,
+        git_config: &mut crate::git_config::Editor,
+        monitor: Option<MonitorResolution>,
+    ) -> bool {
         let t = Tokens::get(ui.ctx());
         let before = self.clone();
         egui::CollapsingHeader::new(crate::i18n::tr("INTERFACE"))
@@ -268,8 +327,11 @@ impl Settings {
                     ui.selectable_value(&mut self.language, crate::i18n::Language::SpanishSpain, "Español (España)");
                 });
             ui.end_row();
-            ui.label(crate::i18n::tr("Zoom"));
-            self.zoom(ui);
+            ui.label(crate::i18n::tr("Default zoom"));
+            ui.push_id("default-zoom", |ui| Self::zoom(ui, &mut self.ui_scale));
+            ui.end_row();
+            ui.label(crate::i18n::tr("Zoom by resolution"));
+            self.monitor_scale_ui(ui, monitor);
             ui.end_row();
             ui.label(crate::i18n::tr("Branch column width"));
             slider(ui, &mut self.refs_width, 150.0..=2000.0, 10.0, SliderUnit::Suffix(" px"));
@@ -403,6 +465,12 @@ impl Settings {
             .id_salt("settings-section-5")
             .default_open(false)
             .show(ui, |ui| {
+                if crate::enterprise::managed(ui.ctx()) {
+                    ui.label(crate::i18n::tr(
+                        "AI providers and models are defined by the enterprise policy.",
+                    ));
+                    return;
+                }
                 ui.checkbox(
                     &mut self.commit_ai.enabled,
                     crate::i18n::tr("Enable AI commit messages"),
@@ -549,6 +617,40 @@ impl Settings {
                             ui.end_row();
                         });
                 }
+            });
+
+        egui::CollapsingHeader::new(crate::i18n::tr("ENTERPRISE SECURITY"))
+            .id_salt("enterprise-security")
+            .show(ui, |ui| {
+                ui.label(crate::i18n::tr("Machine policy file"));
+                ui.monospace(crate::enterprise::path().display().to_string());
+                match crate::enterprise::mode(ui.ctx()) {
+                    crate::enterprise::Mode::Personal => {
+                        ui.label(crate::i18n::tr(
+                            "Personal mode. No enterprise policy is installed.",
+                        ));
+                    }
+                    crate::enterprise::Mode::Blocked => {
+                        ui.colored_label(
+                            t.danger,
+                            crate::i18n::tr("The enterprise policy is invalid or unreadable."),
+                        );
+                    }
+                    crate::enterprise::Mode::Managed(companies) => {
+                        ui.label(crate::i18n::tr(
+                            "Enterprise mode. Automatic external queries are paused.",
+                        ));
+                        if companies.is_empty() {
+                            ui.label(crate::i18n::tr("No companies are authorised for AI."));
+                        }
+                        for company in companies {
+                            ui.label(company);
+                        }
+                    }
+                }
+                ui.label(crate::i18n::tr(
+                    "Restart Ramal after installing or removing the machine policy.",
+                ));
             });
 
         egui::CollapsingHeader::new(crate::i18n::tr("TERMINAL"))
@@ -788,27 +890,80 @@ impl Settings {
 
     /// The zoom slider and its Apply button: the zoom changes once applied, not while the
     /// slider moves (the slider would move under the pointer as the window rescales).
-    fn zoom(&mut self, ui: &mut Ui) {
+    fn zoom(ui: &mut Ui, value: &mut f32) {
         let id = ui.id().with("zoom-draft");
-        let mut draft = ui.data(|d| d.get_temp::<f32>(id)).unwrap_or(self.ui_scale);
+        let mut draft = ui
+            .data(|d| d.get_temp::<(f32, f32)>(id))
+            .filter(|(saved, _)| saved == value)
+            .map_or(*value, |(_, draft)| draft);
         ui.horizontal(|ui| {
             slider(ui, &mut draft, 0.7..=2.0, 0.05, SliderUnit::Percent);
-            let pending = (draft - self.ui_scale).abs() > 0.001;
+            let pending = (draft - *value).abs() > 0.001;
             if ui
                 .add_enabled(pending, egui::Button::new(crate::i18n::tr("Apply")))
                 .clicked()
             {
-                self.ui_scale = draft;
+                *value = draft;
             }
             if pending
                 && ui
                     .add(egui::Button::new(crate::i18n::tr("Cancel")).frame(false))
                     .clicked()
             {
-                draft = self.ui_scale;
+                draft = *value;
             }
         });
-        ui.data_mut(|d| d.insert_temp(id, draft));
+        ui.data_mut(|d| {
+            if draft == *value {
+                d.remove::<(f32, f32)>(id);
+            } else {
+                d.insert_temp(id, (*value, draft));
+            }
+        });
+    }
+
+    fn monitor_scale_ui(&mut self, ui: &mut Ui, monitor: Option<MonitorResolution>) {
+        ui.vertical(|ui| {
+            if let Some(resolution) = monitor {
+                let label = resolution.label();
+                ui.label(crate::i18n::message(
+                    "Current monitor: {resolution}",
+                    &[("resolution", &label)],
+                ));
+                if !self
+                    .monitor_scales
+                    .iter()
+                    .any(|scale| scale.resolution == resolution)
+                    && ui
+                        .button(crate::i18n::tr("Add current resolution"))
+                        .clicked()
+                {
+                    let zoom = self.zoom_for_monitor(None);
+                    self.monitor_scales.push(MonitorScale { resolution, zoom });
+                    self.monitor_scales.sort_by_key(|scale| scale.resolution);
+                }
+            } else {
+                ui.label(crate::i18n::tr("Current monitor resolution unavailable"));
+            }
+
+            self.monitor_scales.retain_mut(|scale| {
+                let mut remove = false;
+                let id = ui
+                    .id()
+                    .with((scale.resolution.width, scale.resolution.height));
+                ui.push_id(id, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(scale.resolution.label());
+                        Self::zoom(ui, &mut scale.zoom);
+                        remove = ui.button(crate::i18n::tr("Remove")).clicked();
+                    });
+                    if remove {
+                        ui.data_mut(|d| d.remove::<(f32, f32)>(ui.id().with("zoom-draft")));
+                    }
+                });
+                !remove
+            });
+        });
     }
 
     /// ramal's code styles as cards, the VS Code themes imported below them.
@@ -1041,12 +1196,63 @@ fn card_frame(ui: &Ui, rect: egui::Rect, resp: &egui::Response, chosen: bool, fi
 
 #[cfg(test)]
 mod wsl_tests {
-    use super::{RepoGitSettings, Settings, SettingsArchive};
+    use super::{MonitorResolution, MonitorScale, RepoGitSettings, Settings, SettingsArchive};
+
+    #[test]
+    fn monitor_resolution_uses_pixels_across_dpi_and_app_zoom() {
+        let full_hd = MonitorResolution {
+            width: 1920,
+            height: 1080,
+        };
+        let uhd = MonitorResolution {
+            width: 3840,
+            height: 2160,
+        };
+        let mut settings = Settings::default();
+        settings.monitor_scales = vec![
+            MonitorScale {
+                resolution: full_hd,
+                zoom: 0.9,
+            },
+            MonitorScale {
+                resolution: uhd,
+                zoom: 1.4,
+            },
+        ];
+
+        let mut previous_zoom = 1.0;
+        for (physical_size, native_scale, expected) in [
+            (egui::vec2(3840.0, 2160.0), 1.5, 1.4),
+            (egui::vec2(1920.0, 1080.0), 1.5, 0.9),
+            (egui::vec2(3840.0, 2160.0), 1.25, 1.4),
+            (egui::vec2(2560.0, 1440.0), 1.0, 1.0),
+        ] {
+            let viewport = egui::ViewportInfo {
+                monitor_size: Some(physical_size / (native_scale * previous_zoom)),
+                native_pixels_per_point: Some(native_scale),
+                ..Default::default()
+            };
+            previous_zoom = settings
+                .zoom_for_monitor(MonitorResolution::from_viewport(&viewport, previous_zoom));
+            assert_eq!(previous_zoom, expected);
+        }
+        let missing =
+            MonitorResolution::from_viewport(&egui::ViewportInfo::default(), previous_zoom);
+        assert_eq!(missing, None);
+        assert_eq!(settings.zoom_for_monitor(missing), settings.ui_scale);
+    }
 
     #[test]
     fn portable_archive_preserves_machine_settings_and_validates_input()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut source = Settings::default();
+        source.monitor_scales.push(MonitorScale {
+            resolution: MonitorResolution {
+                width: 3840,
+                height: 2160,
+            },
+            zoom: 1.35,
+        });
         source.branch_priorities = vec!["feature/*".into(), "main".into()];
         source.git_program = "secret-path".into();
         source.commit_ai.instructions = "concise".into();
@@ -1059,9 +1265,14 @@ mod wsl_tests {
         target.repository_git.push(RepoGitSettings::default());
         let (imported, _) = serde_json::from_str::<SettingsArchive>(&encoded)?.apply(&target)?;
         assert_eq!(imported.branch_priorities, source.branch_priorities);
+        assert_eq!(imported.monitor_scales, source.monitor_scales);
         assert_eq!(imported.commit_ai.instructions, "concise");
         assert_eq!(imported.git_program, "local-git");
         assert_eq!(imported.repository_git, target.repository_git);
+        let mut legacy: SettingsArchive = serde_json::from_str(&encoded)?;
+        legacy.settings.remove("monitor_scales");
+        let (from_legacy, _) = legacy.apply(&imported)?;
+        assert_eq!(from_legacy.monitor_scales, imported.monitor_scales);
         let mut invalid: SettingsArchive = serde_json::from_str(&encoded)?;
         invalid.version = 2;
         assert!(invalid.apply(&target).is_err());
