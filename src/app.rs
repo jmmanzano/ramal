@@ -172,6 +172,7 @@ impl App {
             .and_then(|s| eframe::get_value(s, eframe::APP_KEY))
             .unwrap_or_default();
         let ctx = &cc.egui_ctx;
+        crate::enterprise::initialize(ctx);
         egui_extras::install_image_loaders(ctx);
         askpass::init(ctx);
         theme::install_fonts(ctx);
@@ -220,7 +221,10 @@ impl App {
             branch_filters: saved.branch_filters,
         };
         app.apply_theme(ctx);
-        if saved.settings.check_updates && git::now() - saved.update_checked > update::INTERVAL {
+        if !crate::enterprise::managed(ctx)
+            && saved.settings.check_updates
+            && git::now() - saved.update_checked > update::INTERVAL
+        {
             let (tx, rx) = channel();
             let ctx2 = ctx.clone();
             std::thread::spawn(move || {
@@ -1102,6 +1106,7 @@ impl App {
             return;
         };
         let t = Tokens::get(ctx);
+        let managed = crate::enterprise::managed(ctx);
         let frame = theme::modal_frame(ctx, t);
         let mut submit = false;
         let mut cancel = false;
@@ -1163,7 +1168,7 @@ impl App {
                         .color(t.text_faint)
                         .small(),
                 );
-                if form.auth {
+                if form.auth && !managed {
                     ui.add_space(6.0);
                     ui.label(
                         RichText::new(crate::i18n::tr("The remote wants to know who you are. Most hosts take a personal access token as the password."))
@@ -1222,9 +1227,11 @@ impl App {
                 return;
             }
             let url = form.url.trim().to_owned();
-            let creds = (form.auth && !form.username.trim().is_empty()).then(|| git::Credentials {
-                username: form.username.trim().to_owned(),
-                password: form.password.clone(),
+            let creds = (!managed && form.auth && !form.username.trim().is_empty()).then(|| {
+                git::Credentials {
+                    username: form.username.trim().to_owned(),
+                    password: form.password.clone(),
+                }
             });
             self.clone_parent = Some(PathBuf::from(form.parent.trim()));
             let (tx, rx) = channel();
@@ -1269,7 +1276,10 @@ impl App {
                 // Show it in a start page tab if one is active, otherwise in a new tab.
                 self.open_repo(&dest, ctx);
                 // The credentials that cloned it also fetch and push in its tab.
-                if let Some(form) = self.cloning_form.take().filter(|f| f.auth)
+                if let Some(form) = self
+                    .cloning_form
+                    .take()
+                    .filter(|f| f.auth && !crate::enterprise::managed(ctx))
                     && let Some(Tab::Repo(repo)) = self.tabs.get_mut(self.active)
                 {
                     repo.set_credentials(git::Credentials {
@@ -1279,19 +1289,23 @@ impl App {
                 }
             }
             // Back to the form, asking for credentials.
-            Err(e) if git::is_auth_error(&e) => match self.cloning_form.take() {
-                Some(mut form) => {
-                    form.error = Some(if form.auth {
-                        "Those credentials were refused.".to_owned()
-                    } else {
-                        "This repository needs you to sign in.".to_owned()
-                    });
-                    form.auth = true;
-                    form.password.clear();
-                    self.clone_form = Some(form);
+            Err(e) if git::is_auth_error(&e) => {
+                match self.cloning_form.take() {
+                    Some(mut form) => {
+                        form.error = Some(if crate::enterprise::managed(ctx) {
+                            crate::i18n::tr("Authenticate using the company's Git credential manager or SSH agent.").to_owned()
+                        } else if form.auth {
+                            "Those credentials were refused.".to_owned()
+                        } else {
+                            "This repository needs you to sign in.".to_owned()
+                        });
+                        form.auth = !crate::enterprise::managed(ctx);
+                        form.password.clear();
+                        self.clone_form = Some(form);
+                    }
+                    None => self.error = Some(format!("Clone failed: {e}")),
                 }
-                None => self.error = Some(format!("Clone failed: {e}")),
-            },
+            }
             Err(e) => self.error = Some(format!("Clone failed: {e}")),
         }
         self.cloning_form = None;

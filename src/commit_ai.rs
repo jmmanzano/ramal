@@ -720,6 +720,9 @@ pub fn generate(
     spanish_ui: bool,
     cancelled: &AtomicBool,
 ) -> Result<GeneratedMessage, String> {
+    if !crate::enterprise::personal_ai_allowed() {
+        return Err("An enterprise policy is active. Restart Ramal to load it.".into());
+    }
     if cancelled.load(Ordering::Relaxed) {
         return Err("Generation cancelled".into());
     }
@@ -737,10 +740,69 @@ pub fn generate(
     }
 }
 
+pub(crate) fn generate_for_company(
+    target: &crate::enterprise::Target,
+    diff: &str,
+    spanish_ui: bool,
+    cancelled: &AtomicBool,
+) -> Result<GeneratedMessage, String> {
+    use crate::enterprise::Destination;
+    if cancelled.load(Ordering::Relaxed) {
+        return Err("Generation cancelled".into());
+    }
+    let model = target.model.clone().unwrap_or_default();
+    let config = Config {
+        ollama_model: model.clone(),
+        cli_model: model,
+        ..Config::default()
+    };
+    match &target.destination {
+        Destination::Ollama(url) => request_ollama(
+            &config,
+            url.as_str(),
+            OllamaAccess::Enterprise,
+            diff,
+            spanish_ui,
+            cancelled,
+        ),
+        Destination::Codex => CliBackend::Codex.generate_message(
+            &config,
+            diff,
+            spanish_ui,
+            cancelled,
+            CliDiagnostics::Private,
+        ),
+        Destination::Copilot => CliBackend::Copilot.generate_message(
+            &config,
+            diff,
+            spanish_ui,
+            cancelled,
+            CliDiagnostics::Private,
+        ),
+        Destination::Gateway(url) => {
+            let token = crate::enterprise::token(target)?;
+            request_ollama(
+                &config,
+                url.as_str(),
+                OllamaAccess::Gateway(&token),
+                diff,
+                spanish_ui,
+                cancelled,
+            )
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum CliBackend {
     Codex,
     Copilot,
+}
+
+#[derive(Clone, Copy)]
+enum CliDiagnostics {
+    Personal,
+    Private,
 }
 
 impl CliBackend {
@@ -797,13 +859,22 @@ impl CliBackend {
 
 fn temporary_dir() -> Result<std::path::PathBuf, String> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    #[cfg(unix)]
+    let directory = {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut directory = std::fs::DirBuilder::new();
+        directory.mode(0o700);
+        directory
+    };
+    #[cfg(not(unix))]
+    let directory = std::fs::DirBuilder::new();
     for _ in 0..10 {
         let path = std::env::temp_dir().join(format!(
             "ramal-commit-ai-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        match std::fs::create_dir(&path) {
+        match directory.create(&path) {
             Ok(()) => return Ok(path),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(_) => return Err("Could not create an isolated temporary directory.".into()),
@@ -935,9 +1006,13 @@ fn run_cli(
     prompt: &str,
     diff: &str,
     cancelled: &AtomicBool,
+    diagnostics: CliDiagnostics,
 ) -> Result<String, String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
+    if cancelled.load(Ordering::Relaxed) {
+        return Err("Generation cancelled".into());
+    }
     let executable = backend.executable();
     if !installed(executable) {
         return Err(crate::i18n::message(
@@ -1033,6 +1108,9 @@ fn run_cli(
                 &[("program", executable)],
             )
         };
+        if matches!(diagnostics, CliDiagnostics::Private) {
+            return Err(summary);
+        }
         let mut details = String::new();
         let mut truncation_reported = false;
         for (stream, contents, truncated) in [
@@ -1112,10 +1190,35 @@ impl Backend for CliBackend {
         spanish_ui: bool,
         cancelled: &AtomicBool,
     ) -> Result<GeneratedMessage, String> {
+        self.generate_message(
+            config,
+            diff,
+            spanish_ui,
+            cancelled,
+            CliDiagnostics::Personal,
+        )
+    }
+}
+
+impl CliBackend {
+    fn generate_message(
+        &self,
+        config: &Config,
+        diff: &str,
+        spanish_ui: bool,
+        cancelled: &AtomicBool,
+        diagnostics: CliDiagnostics,
+    ) -> Result<GeneratedMessage, String> {
         let prompt = prompt(config, diff, spanish_ui);
         let mut effective_config = config.clone();
         if matches!(self, Self::Codex) && effective_config.cli_model.trim().is_empty() {
-            let models = codex_models()?;
+            let models = codex_models().map_err(|error| {
+                if matches!(diagnostics, CliDiagnostics::Private) {
+                    "Could not load models from Codex CLI.".to_owned()
+                } else {
+                    error
+                }
+            })?;
             effective_config.cli_model = models
                 .iter()
                 .find(|model| model.is_default)
@@ -1123,7 +1226,14 @@ impl Backend for CliBackend {
                 .map(|model| model.id.clone())
                 .ok_or("Codex did not return any available models.")?;
         }
-        let response = run_cli(*self, &effective_config, &prompt, diff, cancelled)?;
+        let response = run_cli(
+            *self,
+            &effective_config,
+            &prompt,
+            diff,
+            cancelled,
+            diagnostics,
+        )?;
         parse_generated_message(&response, config.format)
     }
 }
@@ -1136,47 +1246,95 @@ impl Backend for OllamaBackend {
         spanish_ui: bool,
         cancelled: &AtomicBool,
     ) -> Result<GeneratedMessage, String> {
-        if config.ollama_model.trim().is_empty() {
-            return Err("Choose an Ollama model in Settings.".into());
-        }
         let url = endpoint(&config.ollama_url, "generate")?;
-        let payload = serde_json::json!({"model": config.ollama_model.trim(), "prompt": prompt(config, diff, spanish_ui), "stream": false, "think": false});
-        let agent = ureq::AgentBuilder::new()
-            .redirects(0)
-            .timeout(Duration::from_secs(config.timeout_seconds.clamp(1, 600)))
-            .build();
-        let response = agent
-            .post(&url)
-            .set("Content-Type", "application/json")
-            .send_string(&payload.to_string())
-            .map_err(|error| match error {
-                ureq::Error::Status(code, _) => crate::i18n::message(
-                    "Ollama returned HTTP {code}.",
-                    &[("code", &code.to_string())],
-                ),
-                _ => "Could not reach Ollama or the request timed out.".to_owned(),
-            })?;
-        if cancelled.load(Ordering::Relaxed) {
-            return Err("Generation cancelled".into());
-        }
-        let mut body = String::new();
-        response
-            .into_reader()
-            .take(MAX_RESPONSE + 1)
-            .read_to_string(&mut body)
-            .map_err(|_| "Could not read the Ollama response.")?;
-        if body.len() as u64 > MAX_RESPONSE {
-            return Err("AI response is too large.".into());
-        }
-        let json: serde_json::Value =
-            serde_json::from_str(&body).map_err(|_| "Invalid Ollama response.")?;
-        let response = clean_response(
-            json.get("response")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default(),
-        )?;
-        parse_generated_message(&response, config.format)
+        request_ollama(
+            config,
+            &url,
+            OllamaAccess::Personal,
+            diff,
+            spanish_ui,
+            cancelled,
+        )
     }
+}
+
+#[derive(Clone, Copy)]
+enum OllamaAccess<'a> {
+    Personal,
+    Enterprise,
+    Gateway(&'a str),
+}
+
+fn request_ollama(
+    config: &Config,
+    url: &str,
+    access: OllamaAccess<'_>,
+    diff: &str,
+    spanish_ui: bool,
+    cancelled: &AtomicBool,
+) -> Result<GeneratedMessage, String> {
+    if cancelled.load(Ordering::Relaxed) {
+        return Err("Generation cancelled".into());
+    }
+    if config.ollama_model.trim().is_empty() {
+        return Err("Choose an Ollama model in Settings.".into());
+    }
+    let payload = serde_json::json!({"model": config.ollama_model.trim(), "prompt": prompt(config, diff, spanish_ui), "stream": false, "think": false});
+    let mut builder = ureq::AgentBuilder::new()
+        .redirects(0)
+        .timeout(Duration::from_secs(config.timeout_seconds.clamp(1, 600)));
+    if !matches!(access, OllamaAccess::Personal) {
+        builder = builder
+            .https_only(url.starts_with("https://"))
+            .try_proxy_from_env(false);
+    }
+    let agent = builder.build();
+    let mut request = agent.post(url).set("Content-Type", "application/json");
+    if let OllamaAccess::Gateway(token) = access {
+        request = request.set("Authorization", &format!("Bearer {token}"));
+    }
+    let response = request
+        .send_string(&payload.to_string())
+        .map_err(|error| match error {
+            ureq::Error::Status(401 | 403, _) if matches!(access, OllamaAccess::Gateway(_)) => {
+                crate::i18n::tr("Sign in through your company's AI gateway to generate a message.")
+                    .to_owned()
+            }
+            ureq::Error::Status(code, _) if matches!(access, OllamaAccess::Gateway(_)) => {
+                crate::i18n::message(
+                    "The company gateway returned HTTP {code}.",
+                    &[("code", &code.to_string())],
+                )
+            }
+            ureq::Error::Status(code, _) => crate::i18n::message(
+                "Ollama returned HTTP {code}.",
+                &[("code", &code.to_string())],
+            ),
+            _ if matches!(access, OllamaAccess::Gateway(_)) => {
+                "Could not reach the company AI gateway.".to_owned()
+            }
+            _ => "Could not reach Ollama or the request timed out.".to_owned(),
+        })?;
+    if cancelled.load(Ordering::Relaxed) {
+        return Err("Generation cancelled".into());
+    }
+    let mut body = String::new();
+    response
+        .into_reader()
+        .take(MAX_RESPONSE + 1)
+        .read_to_string(&mut body)
+        .map_err(|_| "Could not read the Ollama response.")?;
+    if body.len() as u64 > MAX_RESPONSE {
+        return Err("AI response is too large.".into());
+    }
+    let json: serde_json::Value =
+        serde_json::from_str(&body).map_err(|_| "Invalid Ollama response.")?;
+    let response = clean_response(
+        json.get("response")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default(),
+    )?;
+    parse_generated_message(&response, config.format)
 }
 
 #[cfg(test)]
@@ -1216,7 +1374,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ollama_request_is_non_streaming_and_extracts_only_the_message()
+    fn enterprise_ollama_sends_directly_and_extracts_only_the_message()
     -> Result<(), Box<dyn std::error::Error>> {
         use std::io::{Read, Write};
         let listener = match std::net::TcpListener::bind("127.0.0.1:0") {
@@ -1261,13 +1419,16 @@ mod tests {
             write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).map_err(|e| e.to_string())?;
             Ok(String::from_utf8_lossy(&request).into_owned())
         });
-        let config = Config {
-            ollama_url: format!("http://{address}"),
-            ollama_model: "mock".into(),
-            ..Config::default()
+        let target = crate::enterprise::Target {
+            id: "test-company".into(),
+            company: "Test company".into(),
+            destination: crate::enterprise::Destination::Ollama(url::Url::parse(&format!(
+                "http://{address}/api/generate"
+            ))?),
+            model: Some("mock".into()),
         };
         assert_eq!(
-            generate(&config, "+hello", false, &AtomicBool::new(false))?.summary,
+            generate_for_company(&target, "+hello", false, &AtomicBool::new(false))?.summary,
             "fix: correct the graph"
         );
         let request = server.join().map_err(|_| "mock server failed")??;
@@ -1277,7 +1438,8 @@ mod tests {
                 && request.contains("\"think\":false")
                 && request.contains("+hello")
         );
-        assert!(generate(&config, "diff", false, &AtomicBool::new(true)).is_err());
+        assert!(!request.to_ascii_lowercase().contains("authorization:"));
+        assert!(generate_for_company(&target, "diff", false, &AtomicBool::new(true)).is_err());
         Ok(())
     }
 

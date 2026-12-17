@@ -839,3 +839,30 @@ Discard Git config changes	Descartar cambios de la configuración de Git
 Close Git config	Cerrar configuración de Git
 In Settings › Git, edit the local system's global Git configuration in the integrated editor. Git validates the syntax before saving; external edits are detected. Included files and WSL Git configurations are not edited.	En Ajustes › Git, edita la configuración global de Git del sistema local en el editor integrado. Git valida la sintaxis antes de guardar y se detectan los cambios externos. No se editan los archivos incluidos ni las configuraciones de Git de WSL.
 The folder picker starts at the last location used to open, create or clone a repository, when that folder is available.	El selector de carpetas comienza en la última ubicación utilizada para abrir, crear o clonar un repositorio, si esa carpeta está disponible.
+ENTERPRISE SECURITY	SEGURIDAD EMPRESARIAL
+Machine policy file	Archivo de política del equipo
+Personal mode. No enterprise policy is installed.	Modo personal. No hay ninguna política empresarial instalada.
+Enterprise mode. Automatic external queries are paused.	Modo empresa. Las consultas automáticas externas están desactivadas.
+No companies are authorised for AI.	Ninguna empresa tiene habilitada la IA.
+The enterprise policy is invalid or unreadable.	La política empresarial no es válida o no se puede leer.
+AI providers and models are defined by the enterprise policy.	Los proveedores y modelos de IA se definen en la política empresarial.
+Restart Ramal after installing or removing the machine policy.	Reinicia Ramal después de instalar o retirar la política del equipo.
+The repository remotes do not belong to one authorised company.	Los remotos del repositorio no pertenecen a una única empresa autorizada.
+Use an authorised Git email for this company before generating.	Usa un correo de Git autorizado para esta empresa antes de generar.
+Sign in through your company's AI gateway to generate a message.	Inicia sesión en la pasarela de IA de tu empresa para generar un mensaje.
+The company gateway returned HTTP {code}.	La pasarela de la empresa devolvió el estado HTTP {code}.
+Could not reach the company AI gateway.	No se pudo conectar con la pasarela de IA de la empresa.
+Could not load models from Codex CLI.	No se pudo cargar la lista de modelos de Codex CLI.
+An enterprise policy is active. Restart Ramal to load it.	Hay una política empresarial activa. Reinicia Ramal para cargarla.
+Authenticate using the company's Git credential manager or SSH agent.	Autentícate mediante el gestor Git de credenciales de tu empresa o el agente SSH.
+Review staged changes before sending	Revisar los cambios preparados antes de enviarlos
+Company gateway	Pasarela de la empresa
+Uses the account signed in to this CLI.	Usa la cuenta con sesión iniciada en esta CLI.
+AI model: {model}	Modelo de IA: {model}
+This diff will be sent to the approved AI provider.	Este diff se enviará al proveedor de IA autorizado.
+Send to company AI	Enviar a la IA de la empresa
+Staged changes changed before sending; review them again.	Los cambios preparados se modificaron antes del envío. Revísalos de nuevo.
+The enterprise destination changed; review the request again.	El destino empresarial ha cambiado. Revisa de nuevo la solicitud.
+Preparing or generating the enterprise commit message…	Preparando o generando el mensaje de commit empresarial…
+Enterprise AI checks the company policy and asks before sending the diff.	La IA empresarial comprueba la política de empresa y pide confirmación antes de enviar el diff.
+In enterprise mode, the machine policy defines each company's approved AI provider. Review the provider and staged diff before sending.	En modo empresa, la política del equipo define el proveedor de IA autorizado para cada empresa. Revisa el proveedor y el diff preparado antes de enviarlo.

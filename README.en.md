@@ -104,6 +104,8 @@ Repository settings appear in the central pane and group Git and SSH settings, t
 
 **AI commit messages**
 
+On managed devices, [enterprise mode](docs/modo-empresa.md) defines approved repositories and an AI provider for each company. Choose Codex CLI, GitHub Copilot CLI, or Ollama. Ramal checks Git remotes and identity, and asks for confirmation before sending the diff. The setup guide is in Spanish.
+
 - Enable the feature in Settings → AI commit messages and choose Ollama, Codex CLI or GitHub Copilot CLI. For Ollama, configure the URL and an installed model; the app queries models on that server, or you can enter a model name manually. For Codex and Copilot, install and sign in to the corresponding CLI. Click **Refresh models** to query available models from the Codex or Copilot CLI and choose one in the picker; if no model is configured, Ramal selects the default returned by the CLI. If the list cannot be loaded, you can enter a model manually. Choose a language, format, instructions and timeout.
 - Stage changes first, then click the sparkle icon beside **Commit**. AI generates the summary and description and fills both fields directly; if either contains text, Ramal asks before replacing it. The staged diff is sent to the selected provider, which may be remote. Generation does not commit or change the index. If staged changes change during generation, the result is rejected.
 - Diffs larger than 128 KiB, binary files and paths whose names may indicate secrets or keys are rejected. This detection is limited and does not replace reviewing the content before sending it. Cancellation immediately discards the result; an HTTP request already sent may continue on the server until it completes or times out.
