@@ -13,7 +13,7 @@ use crate::code_theme::{self, CodeColors, SyntaxStyle};
 use crate::git;
 use crate::icons;
 use crate::repo::{BranchFilter, RepoTab};
-use crate::settings::{CodeTheme, Settings};
+use crate::settings::{CodeTheme, MonitorResolution, Settings};
 use crate::tab_look::{self, TabLook};
 use crate::theme::{self, ThemeKind, Tokens};
 use crate::update;
@@ -96,6 +96,8 @@ pub struct App {
     branch_filters: BTreeMap<PathBuf, BranchFilter>,
     settings: Settings,
     settings_notice: Option<(String, bool)>,
+    monitor_resolution: Option<MonitorResolution>,
+    applied_ui_scale: Option<f32>,
     pending_import: Option<(Settings, ThemeKind)>,
     confirm_settings_reset: bool,
     ssh_manager: crate::ssh_manager::SshManager,
@@ -193,6 +195,8 @@ impl App {
             last_repo_folder: saved.last_repo_folder,
             settings: saved.settings.clone(),
             settings_notice: None,
+            monitor_resolution: None,
+            applied_ui_scale: None,
             pending_import: None,
             confirm_settings_reset: false,
             ssh_manager: crate::ssh_manager::SshManager::default(),
@@ -1295,12 +1299,37 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        if input.viewport_id != egui::ViewportId::ROOT {
+            return;
+        }
+        let monitor = input
+            .viewports
+            .get(&egui::ViewportId::ROOT)
+            .and_then(|viewport| MonitorResolution::from_viewport(viewport, ctx.zoom_factor()));
+        let zoom = self.settings.zoom_for_monitor(monitor);
+        if monitor != self.monitor_resolution || self.applied_ui_scale != Some(zoom) {
+            self.monitor_resolution = monitor;
+            self.applied_ui_scale = Some(zoom);
+            ctx.set_zoom_factor(zoom);
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let t = Tokens::get(&ctx);
         // Settings changed outside the Settings tab (the diff view's options, the column widths
         // dragged in a graph header) live in the context; keep them for saving.
         self.settings = Settings::get(&ctx);
+
+        #[cfg(target_os = "linux")]
+        if self.settings.has_monitor_scales()
+            && (std::env::var_os("WAYLAND_DISPLAY").is_some()
+                || std::env::var_os("WAYLAND_SOCKET").is_some())
+        {
+            // Wayland may switch outputs without a move event or a DPI change.
+            ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        }
 
         // eframe shows the window after the first frame; maximize it on the next one.
         if MAXIMIZE_WHEN_SHOWN.load(Ordering::Relaxed) {
@@ -1472,6 +1501,7 @@ impl eframe::App for App {
                             else { let repository_git = std::mem::take(&mut self.settings.repository_git); self.settings = Settings::default(); self.settings.repository_git = repository_git; self.theme = ThemeKind::default(); }
                             self.confirm_settings_reset = false;
                             self.settings.set(&ctx);
+                            ctx.request_repaint();
                             self.apply_theme(&ctx);
                             self.settings_notice = Some((crate::i18n::tr("Settings updated.").to_owned(), false));
                         }
@@ -2032,8 +2062,9 @@ impl App {
                             if let Some((message, error)) = &self.settings_notice { if *error { ui.colored_label(Tokens::get(ui.ctx()).danger, message); } else { ui.label(message); } }
                         });
                         let before = self.settings.clone();
-                        if self.settings.ui(ui, &mut self.git_config) {
+                        if self.settings.ui(ui, &mut self.git_config, self.monitor_resolution) {
                             self.settings.set(ui.ctx());
+                            ui.ctx().request_repaint();
                             if self.settings.theme != before.theme
                                 || self.settings.imported_themes != before.imported_themes
                             {
