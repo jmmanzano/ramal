@@ -3066,6 +3066,7 @@ dependencies = [
  "url",
  "vt100",
  "winresource",
+ "winit",
 ]
 
 [[package]]
