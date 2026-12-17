@@ -95,6 +95,8 @@ In **Settings → Import, export and reset**, export or import a JSON file with 
 
 Repository settings appear in the central pane and group Git and SSH settings, task links, branch styles and author colours into collapsible sections. Global settings also use collapsible sections.
 
+In **Repository author colours**, click an author's colour swatch to choose from the tab palette or set a custom colour.
+
 **Changes and commits** (right)
 
 - File lists for conflicts, unstaged and staged changes, with buttons to stage, unstage, discard and mark resolved, plus *Stage all* and *Unstage all*. Select several files with their checkboxes to stage or unstage them together. *Discard all* asks for confirmation before removing unstaged changes and untracked files. Switch between a path list and folder tree. A file menu can open a file, edit it, show its folder, view its history or blame, or ignore it by file, extension or folder through `.gitignore`; a tracked file is then no longer tracked.
@@ -161,6 +163,8 @@ sudo apt install ./ramal-linux-amd64.deb
 ```
 
 On an RPM-based distribution, install `ramal-linux-x86_64.rpm` with `sudo dnf install ./ramal-linux-x86_64.rpm`. AppImage generation is pending in the current workflow.
+
+On WSLg, Ramal uses XWayland so double-clicking the title bar maximizes or restores the window and Windows can show its taskbar icon. To launch it with Wayland, run `RAMAL_WSLG_WAYLAND=1 ramal` from the distribution.
 
 The GitHub workflow builds the Windows executable and installer, and Linux Debian and RPM packages. A tag made from `v` plus the version in `Cargo.toml` publishes a release; a manual workflow run only creates downloadable artifacts.
 

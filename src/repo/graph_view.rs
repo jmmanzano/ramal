@@ -15,6 +15,7 @@ use super::{
 use crate::git::{self, Refs};
 use crate::icons;
 use crate::settings::Settings;
+use crate::tab_look::TabColor;
 use crate::theme::{self, Tokens};
 
 const ROW_H: f32 = 28.0;
@@ -308,6 +309,52 @@ fn save_drag(next: &mut Settings, bar: Bar, prefs: &Cols, widths: &Cols) {
         }
     }
     next.column_push = widths.push;
+}
+
+fn author_colour_picker(ui: &mut Ui, rgb: &mut [u8; 3], t: &Tokens) -> bool {
+    let original = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+    let label = crate::i18n::tr("Choose author colour");
+    let button = ui.add(
+        egui::Button::new("")
+            .fill(original)
+            .min_size(vec2(24.0, ui.spacing().interact_size.y)),
+    );
+    button.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::ColorButton, ui.is_enabled(), label)
+    });
+    let button = button.on_hover_text(label);
+
+    let mut color = original;
+    egui::Popup::menu(&button)
+        .width(245.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            let current = TabColor::ALL
+                .into_iter()
+                .find(|preset| preset.color(t) == color);
+            if let Some(preset) = TabColor::swatches(ui, current, t) {
+                color = preset.color(t);
+                ui.close();
+            }
+            ui.collapsing(crate::i18n::tr("Custom colour"), |ui| {
+                ui.spacing_mut().slider_width = 220.0;
+                let mut custom = color;
+                if egui::color_picker::color_picker_color32(
+                    ui,
+                    &mut custom,
+                    egui::color_picker::Alpha::Opaque,
+                ) {
+                    color = custom;
+                }
+            });
+        });
+
+    if color == original {
+        return false;
+    }
+    let [r, g, b, _] = color.to_array();
+    *rgb = [r, g, b];
+    true
 }
 
 impl RepoTab {
@@ -1043,6 +1090,7 @@ impl RepoTab {
         for key in self.author_colors.colors.keys() {
             authors.entry(key.clone()).or_insert_with(|| key.clone());
         }
+        let t = Tokens::get(ui.ctx());
         let mut changed = false;
         ui.add_enabled_ui(!self.author_colors_load_failed, |ui| {
             changed |= ui.checkbox(
@@ -1058,12 +1106,16 @@ impl RepoTab {
                     ui.push_id(key, |ui| ui.horizontal(|ui| {
                         let mut active = self.author_colors.colors.contains_key(key);
                         if ui.checkbox(&mut active, label).changed() {
-                            if active { self.author_colors.colors.insert(key.clone(), [230, 160, 65]); }
-                            else { self.author_colors.colors.remove(key); }
+                            if active {
+                                let [r, g, b, _] = TabColor::Orange.color(&t).to_array();
+                                self.author_colors.colors.insert(key.clone(), [r, g, b]);
+                            } else {
+                                self.author_colors.colors.remove(key);
+                            }
                             changed = true;
                         }
                         if let Some(rgb) = self.author_colors.colors.get_mut(key) {
-                            changed |= ui.color_edit_button_srgb(rgb).changed();
+                            changed |= author_colour_picker(ui, rgb, &t);
                         }
                     }));
                 }

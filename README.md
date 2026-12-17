@@ -92,6 +92,8 @@ En **Ajustes → Importar, exportar y restablecer** puedes guardar o importar un
 
 La configuración del repositorio se muestra en el panel central y reúne, en bloques plegables, los ajustes de Git y SSH, los enlaces a tareas, los estilos de ramas y los colores de autores. Los ajustes generales también se organizan en bloques plegables.
 
+En **Colores de autores del repositorio**, pulsa la muestra de un autor para elegir un color de la paleta de las pestañas o definir un color personalizado.
+
 **Cambios y commits** (derecha)
 
 - Listas de archivos con conflictos, sin preparar y preparados, con botones para preparar, retirar de preparación, descartar y marcar como resuelto, además de *Preparar todo* y *Retirar todo*. Selecciona varios archivos con sus casillas para prepararlos o sacarlos de preparación juntos; *Descartar todos* pide confirmación y elimina los cambios sin preparar y los archivos sin seguimiento. El selector permite ver los archivos como lista o árbol de carpetas. El menú de un archivo permite abrirlo, abrirlo en el editor, mostrar su carpeta, consultar su historial o blame e ignorarlo por archivo, extensión o carpeta mediante `.gitignore`; un archivo rastreado deja de estarlo.
@@ -158,6 +160,8 @@ sudo apt install ./ramal-linux-amd64.deb
 ```
 
 En una distribución que use RPM, instala `ramal-linux-x86_64.rpm` con `sudo dnf install ./ramal-linux-x86_64.rpm`. La generación de AppImage está pendiente en el flujo actual.
+
+En WSLg, Ramal usa XWayland para que el doble clic en la barra de título maximice o restaure la ventana y Windows pueda mostrar su icono en la barra de tareas. Para abrirlo con Wayland, ejecuta `RAMAL_WSLG_WAYLAND=1 ramal` desde la distribución.
 
 El flujo de GitHub genera el ejecutable y el instalador de Windows, además de paquetes Debian y RPM. Una etiqueta de versión formada por `v` y la versión de `Cargo.toml` publica una release; una ejecución manual solo genera artefactos descargables.
 

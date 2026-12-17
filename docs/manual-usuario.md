@@ -27,6 +27,8 @@ Ramal es un cliente gráfico de Git. Utiliza el Git instalado en tu equipo y res
 
 En Debian y derivados, instala el paquete descargado con `sudo apt install ./ramal-linux-amd64.deb`. En una distribución que utilice RPM puedes usar `sudo dnf install ./ramal-linux-x86_64.rpm`.
 
+Si ejecutas la aplicación Linux en WSLg, Ramal usa XWayland para el doble clic en la barra de título y el icono en la barra de tareas de Windows. Puedes abrirla con Wayland desde la distribución mediante `RAMAL_WSLG_WAYLAND=1 ramal`.
+
 Para trabajar con repositorios de GitHub o GitLab mediante pull requests o merge requests, instala respectivamente `gh` o `glab` e inicia sesión en la herramienta correspondiente. Para las operaciones Git normales se usa la configuración de Git y SSH del entorno elegido.
 
 ## Orientarse en la ventana
@@ -68,7 +70,7 @@ Activa **Ajustes → Interfaz → Vista de ramas** y selecciona la vista **Ramas
 
 Esta vista es experimental. Git no registra una rama propietaria para cada commit: Ramal asigna visualmente el historial compartido siguiendo primeros padres, con prioridad para `main`/`master`, `develop`/`development` y `release/`. Las líneas de merge representan padres adicionales cuando están cargados. La separación horizontal entre commits es uniforme, no una escala de tiempo. El fondo y la línea diferencian los commits alcanzables desde referencias remotas cargadas de los demás commits locales. La indicación depende del historial y las referencias disponibles tras el último fetch; si falta historia no puede determinarse toda la presencia remota. No cambia el upstream ni el remoto. En el panel izquierdo, las ramas de cada remoto aparecen plegadas por defecto.
 
-Los estilos de ramas pueden configurarse globalmente en Ajustes o para cada repositorio desde su configuración. La vista de ramas también permite configurar colores por autor. Estas preferencias específicas del repositorio se guardan en el directorio Git común y no se sincronizan con `push` o `fetch`.
+Los estilos de ramas pueden configurarse globalmente en Ajustes o para cada repositorio desde su configuración. Para colorear los commits por autor en la vista de ramas, abre **Configuración del repositorio → Colores de autores del repositorio**, activa la opción y marca un autor. Pulsa su muestra para elegir un color de la paleta de las pestañas o abrir **Color personalizado**. Estas preferencias específicas del repositorio se guardan en el directorio Git común y no se sincronizan con `push` o `fetch`.
 
 Los stash cuya base está cargada aparecen en carriles propios; selecciónalos o usa su menú contextual para aplicarlos, recuperarlos o eliminarlos. Las líneas discontinuas del color de acento conectan cherry-picks con su origen y las del color de error conectan reverts con el commit revertido. Estas conexiones requieren la referencia original en el mensaje y que ambos commits estén cargados y visibles; no se deducen a partir del contenido.
 
