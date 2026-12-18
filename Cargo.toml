@@ -1,6 +1,6 @@
 [package]
 name = "ramal"
-version = "1.4.0"
+version = "1.4.1"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
@@ -63,7 +63,6 @@ assets = [
     ["README.en.md", "usr/share/doc/ramal/", "644"],
     ["docs/manual-usuario.md", "usr/share/doc/ramal/docs/", "644"],
     ["docs/modo-empresa.md", "usr/share/doc/ramal/docs/", "644"],
-    ["docs/generador-empresa.html", "usr/share/doc/ramal/docs/", "644"],
     ["ATTRIBUTION.md", "usr/share/doc/ramal/", "644"],
     ["LICENSE-MIT", "usr/share/doc/ramal/", "644"],
     ["LICENSE-APACHE", "usr/share/doc/ramal/", "644"],
@@ -81,7 +80,6 @@ assets = [
     { source = "README.en.md", dest = "/usr/share/doc/ramal/README.en.md", mode = "644", doc = true },
     { source = "docs/manual-usuario.md", dest = "/usr/share/doc/ramal/docs/manual-usuario.md", mode = "644", doc = true },
     { source = "docs/modo-empresa.md", dest = "/usr/share/doc/ramal/docs/modo-empresa.md", mode = "644", doc = true },
-    { source = "docs/generador-empresa.html", dest = "/usr/share/doc/ramal/docs/generador-empresa.html", mode = "644", doc = true },
     { source = "ATTRIBUTION.md", dest = "/usr/share/doc/ramal/ATTRIBUTION.md", mode = "644", doc = true },
     { source = "LICENSE-MIT", dest = "/usr/share/licenses/ramal/LICENSE-MIT", mode = "644", doc = true },
     { source = "LICENSE-APACHE", dest = "/usr/share/licenses/ramal/LICENSE-APACHE", mode = "644", doc = true },
