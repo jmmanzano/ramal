@@ -73,6 +73,7 @@ struct CloneForm {
 pub struct App {
     git_version: Result<String, String>,
     tabs: Vec<Tab>,
+    diff_windows: Vec<Box<crate::repo::RepoTab>>,
     active: usize,
     recent: Vec<PathBuf>,
     repository_tags: BTreeMap<PathBuf, String>,
@@ -187,6 +188,7 @@ impl App {
         let mut app = Self {
             git_version: git::version(),
             tabs: Vec::new(),
+            diff_windows: Vec::new(),
             active: 0,
             recent: saved.recent,
             repository_tags: saved.repository_tags,
@@ -1466,6 +1468,9 @@ impl eframe::App for App {
                     || self.clone_form.is_some()
                     || self.askpass.is_some();
                 repo.ui(ui);
+                if let Some(window) = repo.detached_request.take() {
+                    self.diff_windows.push(window);
+                }
                 // A worktree asked to be opened in its own tab.
                 if let Some(path) = repo.open_request.take() {
                     self.open_repo(&path, &ctx);
@@ -1482,6 +1487,8 @@ impl eframe::App for App {
                     .show(ui, |ui| self.home(ui));
             }
         }
+        self.diff_windows
+            .retain_mut(|window| window.detached_ui(&ctx));
         self.clone_dialog(&ctx);
         self.palette_ui(&ctx);
         self.manual_ui(&ctx);

@@ -36,8 +36,121 @@ const HANDLE_WIDTH: f32 = 2.0;
 const HANDLE_GAP: f32 = 5.0;
 const AVATAR_D: f32 = 20.0;
 
+/// A high-contrast marker for the checked-out commit, independent of branch decorations.
+fn paint_head(p: &egui::Painter, point: Pos2, t: Tokens) {
+    p.circle_filled(point, 10.0, t.accent);
+    p.circle_stroke(point, 10.0, Stroke::new(1.5, t.accent_text));
+    let color = t.accent_text;
+    let stroke = Stroke::new(1.6, color);
+    p.add(egui::Shape::line(
+        vec![
+            point + vec2(-6.0, -1.0),
+            point + vec2(0.0, -6.0),
+            point + vec2(6.0, -1.0),
+        ],
+        stroke,
+    ));
+    p.add(egui::Shape::line(
+        vec![
+            point + vec2(-4.0, -1.0),
+            point + vec2(-4.0, 5.0),
+            point + vec2(4.0, 5.0),
+            point + vec2(4.0, -1.0),
+        ],
+        stroke,
+    ));
+    p.line_segment([point + vec2(0.0, 2.0), point + vec2(0.0, 5.0)], stroke);
+}
+
+fn head_button(ui: &Ui, enabled: bool, id: &str) -> bool {
+    let bounds = ui.available_rect_before_wrap();
+    let mut clicked = false;
+    egui::Area::new(ui.id().with(id))
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos2(
+            (bounds.right() - 55.0).max(bounds.left()),
+            (bounds.bottom() - 55.0).max(bounds.top()),
+        ))
+        .show(ui.ctx(), |ui| {
+            let t = Tokens::get(ui.ctx());
+            let response = ui
+                .add_enabled(
+                    enabled,
+                    egui::Button::image(icons::image("house", 19.0, t.accent_text))
+                        .fill(t.accent)
+                        .min_size(vec2(38.0, 38.0)),
+                )
+                .on_hover_text(crate::i18n::tr("Go to current commit"));
+            clicked = response.clicked();
+        });
+    clicked
+}
+
+/// Controls for the branch timeline. Zoom changes graph spacing without changing the app scale.
+fn timeline_controls(ui: &Ui, head_available: bool) -> (f32, bool, bool) {
+    let zoom_id = ui.id().with("timeline-zoom");
+    let hand_id = ui.id().with("timeline-hand");
+    let mut zoom = ui.data(|data| data.get_temp::<f32>(zoom_id)).unwrap_or(1.0);
+    let mut hand = ui
+        .data(|data| data.get_temp::<bool>(hand_id))
+        .unwrap_or(false);
+    let mut home = false;
+    let bounds = ui.available_rect_before_wrap();
+    egui::Area::new(ui.id().with("timeline-controls"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos2(
+            (bounds.right() - 181.0).max(bounds.left()),
+            (bounds.bottom() - 55.0).max(bounds.top()),
+        ))
+        .show(ui.ctx(), |ui| {
+            let t = Tokens::get(ui.ctx());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let button = |icon: &str, fill: Color32| {
+                    egui::Button::image(icons::image(icon, 19.0, t.accent_text))
+                        .fill(fill)
+                        .min_size(vec2(38.0, 38.0))
+                };
+                if ui
+                    .add_enabled(zoom > 0.85, button("minus", t.accent))
+                    .on_hover_text(crate::i18n::tr("Zoom out branch graph"))
+                    .clicked()
+                {
+                    zoom = (zoom - 0.15).max(0.85);
+                }
+                if ui
+                    .add_enabled(zoom < 2.2, button("plus", t.accent))
+                    .on_hover_text(crate::i18n::tr("Zoom in branch graph"))
+                    .clicked()
+                {
+                    zoom = (zoom + 0.15).min(2.2);
+                }
+                if ui
+                    .add(button("hand", if hand { t.warning } else { t.accent }))
+                    .on_hover_text(crate::i18n::tr("Drag to move the branch graph"))
+                    .clicked()
+                {
+                    hand = !hand;
+                }
+                if ui
+                    .add_enabled(head_available, button("house", t.accent))
+                    .on_hover_text(crate::i18n::tr("Go to current commit"))
+                    .clicked()
+                {
+                    home = true;
+                }
+            });
+        });
+    ui.data_mut(|data| {
+        data.insert_temp(zoom_id, zoom);
+        data.insert_temp(hand_id, hand);
+    });
+    (zoom, hand, home)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TimelineLinkKind {
+    Parent,
     Merge,
     CherryPick,
     Revert,
@@ -49,6 +162,29 @@ struct TimelineLink {
     source: usize,
     kind: TimelineLinkKind,
     points: Vec<Pos2>,
+}
+
+/// Pack unrelated, non-overlapping branches together, keeping connected lanes apart.
+fn pack_timeline_lanes(bounds: &[(f32, f32)], connected: &[Vec<bool>]) -> (Vec<usize>, usize) {
+    let mut occupied: Vec<Vec<usize>> = Vec::new();
+    let mut lanes = Vec::with_capacity(bounds.len());
+    for (lane, &(lo, hi)) in bounds.iter().enumerate() {
+        let row = occupied
+            .iter()
+            .position(|members| {
+                members.iter().all(|&other| {
+                    !connected[lane][other]
+                        && (hi + 12.0 < bounds[other].0 || lo > bounds[other].1 + 12.0)
+                })
+            })
+            .unwrap_or(occupied.len());
+        if row == occupied.len() {
+            occupied.push(Vec::new());
+        }
+        occupied[row].push(lane);
+        lanes.push(row);
+    }
+    (lanes, occupied.len())
 }
 
 /// Distance to the actual curve, rather than its bounding box, so crossing links and nodes
@@ -965,6 +1101,16 @@ impl RepoTab {
         }
         self.column_handles(ui, header, &prefs, &cols, &settings);
 
+        let head_row = self
+            .commits
+            .iter()
+            .position(|c| !self.refs.head.is_empty() && c.hash == self.refs.head);
+        if head_button(ui, head_row.is_some(), "graph-head-button") {
+            if let Some(row) = head_row {
+                self.scroll_to = Some(row);
+                acts.push(Action::Select(row));
+            }
+        }
         let mut scroll = egui::ScrollArea::vertical()
             .id_salt("graph_scroll")
             .auto_shrink(false);
@@ -1138,6 +1284,9 @@ impl RepoTab {
             .enumerate()
             .map(|(i, c)| (c.hash.as_str(), i))
             .collect();
+        let head_available =
+            !self.refs.head.is_empty() && index.contains_key(self.refs.head.as_str());
+        let (zoom, hand, go_home) = timeline_controls(ui, head_available);
         let visible_refs = timeline_visible_refs(&self.refs, &self.graph_filter);
         let remote_rows = timeline_remote_rows(&self.commits, &index, &self.refs);
         let visual_remotes: Vec<_> = visible_refs
@@ -1282,16 +1431,16 @@ impl RepoTab {
         let mut slot = 0usize;
         for (row, commit) in self.commits.iter().enumerate().rev() {
             if commit.hash != WIP_HASH {
-                positions[row] = slot as f32 * 36.0;
+                positions[row] = slot as f32 * 36.0 * zoom;
                 slot += 1;
             }
         }
         if let Some(&row) = index.get(WIP_HASH) {
-            positions[row] = slot as f32 * 36.0;
+            positions[row] = slot as f32 * 36.0 * zoom;
             slot += 1;
         }
         let left = 96.0_f32;
-        let timeline_w = (slot.saturating_sub(1) as f32 * 36.0).max(0.0);
+        let timeline_w = (slot.saturating_sub(1) as f32 * 36.0 * zoom).max(0.0);
         let canvas_w = (left + timeline_w + 160.0).max(ui.available_width());
         // Pack non-overlapping visual bounds (including labels) into the same row.
         let bounds: Vec<(f32, f32)> = branches
@@ -1321,20 +1470,47 @@ impl RepoTab {
                 (lo - 20.0, hi + 20.0)
             })
             .collect();
-        let mut occupied: Vec<Vec<(f32, f32)>> = Vec::new();
-        let mut visual_lane = Vec::new();
-        for (lane, &(lo, end)) in bounds.iter().enumerate() {
-            let hi = end.max(lo + branches[lane].0.chars().count() as f32 * 8.0 + 16.0);
-            let row = occupied
-                .iter()
-                .position(|spans| spans.iter().all(|&(a, b)| hi + 12.0 < a || lo > b + 12.0))
-                .unwrap_or(occupied.len());
-            if row == occupied.len() {
-                occupied.push(Vec::new());
+        let mut connected = vec![vec![false; branches.len()]; branches.len()];
+        let mut connect = |a: usize, b: usize| {
+            if a != b {
+                connected[a][b] = true;
+                connected[b][a] = true;
             }
-            occupied[row].push((lo, hi));
-            visual_lane.push(row);
+        };
+        for (row, commit) in self.commits.iter().enumerate() {
+            if let Some(lane) = owner[row] {
+                for hash in commit
+                    .parents
+                    .iter()
+                    .chain(commit.references.iter().map(|reference| match reference {
+                        git::CommitReference::CherryPick(hash)
+                        | git::CommitReference::Revert(hash) => hash,
+                    }))
+                {
+                    if let Some(other) = index.get(hash.as_str()).and_then(|&r| owner[r]) {
+                        connect(lane, other);
+                    }
+                }
+            }
         }
+        for (lane, (_, tip, remote_tips)) in branches.iter().enumerate() {
+            for hash in std::iter::once(tip).chain(remote_tips.iter()) {
+                if let Some(other) = index.get(hash.as_str()).and_then(|&r| owner[r]) {
+                    connect(lane, other);
+                }
+            }
+        }
+        let packing_bounds: Vec<_> = bounds
+            .iter()
+            .enumerate()
+            .map(|(lane, &(lo, end))| {
+                (
+                    lo,
+                    end.max(lo + branches[lane].0.chars().count() as f32 * 8.0 + 16.0),
+                )
+            })
+            .collect();
+        let (visual_lane, lane_count) = pack_timeline_lanes(&packing_bounds, &connected);
         let local_ahead: Vec<Vec<usize>> = branches
             .iter()
             .map(|(name, tip, _)| {
@@ -1351,7 +1527,7 @@ impl RepoTab {
                 timeline_ahead_rows(&self.commits, &index, tip, &remote.target)
             })
             .collect();
-        let lane_h = 78.0_f32;
+        let lane_h = 78.0_f32 * zoom;
         let lane_id = ui.id().with("timeline-selected-lane");
         let link_navigation_id = ui.id().with("timeline-link-navigation");
         let mut selected_lane = ui.data(|d| d.get_temp::<String>(lane_id));
@@ -1481,12 +1657,28 @@ impl RepoTab {
                 }
             }
         }
+        let head_target = index.get(self.refs.head.as_str()).copied().and_then(|row| {
+            let lane = self
+                .refs
+                .current
+                .as_ref()
+                .and_then(|name| {
+                    branches.iter().enumerate().find_map(|(lane, b)| {
+                        (&b.0 == name && membership[lane][row]).then_some(lane)
+                    })
+                })
+                .or(owner[row])?;
+            Some((row, lane))
+        });
+        if go_home {
+            navigation_target = head_target;
+        }
         if let Some((row, lane)) = navigation_target {
             selected_lane = Some(branches[lane].0.clone());
             acts.push(Action::Select(row));
         }
         ui.data_mut(|d| d.insert_temp(lane_id, selected_lane.clone()));
-        let canvas_h = 46.0 + occupied.len() as f32 * lane_h;
+        let canvas_h = 46.0 + lane_count as f32 * lane_h;
         let origins = crate::branch_history::load(&self.path);
         let scroll_id = ui.id().with("branch-timeline-initialized-v2");
         let initialized = ui.data(|data| data.get_temp::<bool>(scroll_id).unwrap_or(false));
@@ -1497,6 +1689,11 @@ impl RepoTab {
             (ui.available_height() - if self.has_more { 34.0 } else { 0.0 }).max(32.0);
         let mut scroll = egui::ScrollArea::both()
             .id_salt("branch-timeline-v2")
+            .scroll_source(if hand {
+                egui::scroll_area::ScrollSource::ALL
+            } else {
+                egui::scroll_area::ScrollSource::default()
+            })
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
             .max_width(available_width)
             .max_height(available_height)
@@ -1508,6 +1705,9 @@ impl RepoTab {
         // A wheel over the graph follows the timeline; the vertical bar remains available.
         let viewport = ui.available_rect_before_wrap();
         if ui.input(|i| i.pointer.hover_pos().is_some_and(|p| viewport.contains(p))) {
+            if hand {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+            }
             ui.input_mut(|i| {
                 i.smooth_scroll_delta.x += i.smooth_scroll_delta.y;
                 i.smooth_scroll_delta.y = 0.0;
@@ -1538,7 +1738,7 @@ impl RepoTab {
                         egui::pos2(left_x, y - 16.0),
                         egui::pos2(right_x, y + 16.0),
                     ),
-                    8.0,
+                    12.0,
                     t.warning.gamma_multiply(0.20),
                 );
                 // Fill adjacent intervals continuously, including gaps between commits.
@@ -1565,7 +1765,12 @@ impl RepoTab {
                                 egui::pos2(start, y - 16.0),
                                 egui::pos2(end, y + 16.0),
                             ),
-                            0.0,
+                            CornerRadius {
+                                nw: if i == 0 { 8 } else { 0 },
+                                sw: if i == 0 { 8 } else { 0 },
+                                ne: if i + 1 == lane_rows.len() { 8 } else { 0 },
+                                se: if i + 1 == lane_rows.len() { 8 } else { 0 },
+                            },
                             t.accent.gamma_multiply(0.30),
                         );
                     }
@@ -1648,6 +1853,14 @@ impl RepoTab {
                                 t.warning
                             };
                             p.line_segment([point, end], egui::Stroke::new(2.0, color));
+                            if target_lane != lane {
+                                links.push(TimelineLink {
+                                    row,
+                                    source: to,
+                                    kind: TimelineLinkKind::Parent,
+                                    points: vec![point, end],
+                                });
+                            }
                         } else {
                             // Sample a cubic curve and draw alternating segments for merge edges.
                             let control1 = egui::pos2(point.x + (end.x - point.x) * 0.55, point.y);
@@ -1693,7 +1906,51 @@ impl RepoTab {
                             x_of(row),
                             rect.top() + 46.0 + visual_lane[other] as f32 * lane_h + lane_h * 0.5,
                         );
-                        p.line_segment([point, end], egui::Stroke::new(1.0, t.text_dim));
+                        // Two parallel lines and a diamond identify one commit shown on two
+                        // lanes; unlike a merge, this does not represent a parent relationship.
+                        let middle = point.lerp(end, 0.5);
+                        let shared_selection_id = ui.id().with("timeline-selected-shared-tip");
+                        let selected = ui
+                            .data(|data| data.get_temp::<(String, String)>(shared_selection_id))
+                            .is_some_and(|(branch, hash)| {
+                                branch == *name && hash == self.commits[row].hash
+                            });
+                        let color = if selected { t.warning } else { t.text_dim };
+                        let stroke = Stroke::new(if selected { 2.5 } else { 1.5 }, color);
+                        for dx in [-2.5, 2.5] {
+                            p.line_segment([point + vec2(dx, 0.0), end + vec2(dx, 0.0)], stroke);
+                        }
+                        p.add(egui::Shape::convex_polygon(
+                            vec![
+                                middle + vec2(0.0, -6.0),
+                                middle + vec2(6.0, 0.0),
+                                middle + vec2(0.0, 6.0),
+                                middle + vec2(-6.0, 0.0),
+                            ],
+                            t.dock,
+                            stroke,
+                        ));
+                        let response = ui
+                            .interact(
+                                Rect::from_center_size(middle, vec2(18.0, 18.0)),
+                                ui.id().with(("shared-tip-link", lane, other)),
+                                Sense::click(),
+                            )
+                            .on_hover_text(format!(
+                                "{}: {} ↔ {}",
+                                crate::i18n::tr("Same commit on both branches"),
+                                name,
+                                branches[other].0
+                            ));
+                        if response.clicked() {
+                            ui.data_mut(|data| {
+                                data.insert_temp(
+                                    shared_selection_id,
+                                    (name.clone(), self.commits[row].hash.clone()),
+                                )
+                            });
+                            acts.push(Action::Select(row));
+                        }
                     }
                     let c = &self.commits[row];
                     let color = if self.author_colors.enabled {
@@ -1728,12 +1985,27 @@ impl RepoTab {
                     if let Some(&row) = index.get(tip.as_str()) {
                         let point = egui::pos2(x_of(row), y);
                         p.circle_stroke(point, 8.0, egui::Stroke::new(1.5, t.text_dim));
-                        ui.interact(
-                            egui::Rect::from_center_size(point, egui::vec2(20.0, 20.0)),
-                            ui.id().with(("remote-tip", lane, remote_number)),
-                            egui::Sense::hover(),
-                        )
-                        .on_hover_text(format!("Remote: {}", &tip[..tip.len().min(8)]));
+                        // A grouped remote can point to a commit outside this lane. Give
+                        // that marker the same commit menu as an ordinary timeline node.
+                        if !membership[lane][row]
+                            && branches[lane].1 != *tip
+                            && branches[lane].2[..remote_number]
+                                .iter()
+                                .all(|other| other != tip)
+                        {
+                            let response = ui
+                                .interact(
+                                    egui::Rect::from_center_size(point, egui::vec2(20.0, 20.0)),
+                                    ui.id().with(("remote-tip", lane, remote_number)),
+                                    egui::Sense::click(),
+                                )
+                                .on_hover_text(format!("Remote: {}", &tip[..tip.len().min(8)]));
+                            if response.clicked() || response.secondary_clicked() {
+                                ui.data_mut(|d| d.insert_temp(lane_id, Some(name.clone())));
+                                acts.push(Action::Select(row));
+                            }
+                            self.commit_menu(&response, row, !self.is_busy(), acts);
+                        }
                     }
                 }
                 for (row, c) in self.commits.iter().enumerate() {
@@ -1854,6 +2126,9 @@ impl RepoTab {
                     if c.parents.len() > 1 {
                         p.circle_filled(point, 2.0, color);
                     }
+                    if c.hash == self.refs.head && !self.refs.head.is_empty() {
+                        paint_head(&p, point, t);
+                    }
                     let tags: Vec<&str> = c
                         .refs
                         .iter()
@@ -1973,6 +2248,23 @@ impl RepoTab {
                         .min_by(|a, b| a.1.total_cmp(&b.1))
                         .map(|(link, _)| link)
                 });
+            let selected_link_id = ui.id().with("timeline-selected-link");
+            let selected_link = ui
+                .data(|data| data.get_temp::<(String, String, TimelineLinkKind)>(selected_link_id));
+            if let Some((commit, source, kind)) = selected_link.as_ref()
+                && let Some(link) = links.iter().find(|link| {
+                    self.commits[link.row].hash == *commit
+                        && self.commits[link.source].hash == *source
+                        && link.kind == *kind
+                })
+            {
+                let stroke = Stroke::new(3.0, t.warning);
+                if link.kind == TimelineLinkKind::Parent {
+                    p.add(egui::Shape::line(link.points.clone(), stroke));
+                } else {
+                    p.add(egui::Shape::dashed_line(&link.points, stroke, 5.0, 4.0));
+                }
+            }
             let active_link = if popup_open {
                 active.as_ref().and_then(|(commit, source, kind)| {
                     links.iter().find(|link| {
@@ -2005,7 +2297,18 @@ impl RepoTab {
                     link_widget_id,
                     egui::Sense::click(),
                 );
+                if response.clicked() {
+                    ui.data_mut(|data| {
+                        data.insert_temp(
+                            selected_link_id,
+                            (commit.hash.clone(), source.hash.clone(), link.kind),
+                        )
+                    });
+                    acts.push(Action::Select(link.row));
+                    ui.ctx().request_repaint();
+                }
                 let label = match link.kind {
+                    TimelineLinkKind::Parent => "First parent",
                     TimelineLinkKind::Merge => "Merge",
                     TimelineLinkKind::CherryPick => "Cherry-pick",
                     TimelineLinkKind::Revert => "Revert",
@@ -2023,7 +2326,10 @@ impl RepoTab {
                     crate::i18n::tr("Destination commit"),
                     describe(&commit.hash)
                 );
-                if link.kind == TimelineLinkKind::Merge {
+                if matches!(
+                    link.kind,
+                    TimelineLinkKind::Merge | TimelineLinkKind::Parent
+                ) {
                     for (number, parent) in commit.parents.iter().enumerate() {
                         tooltip.push_str(&format!(
                             "\n{} {}: {}",
@@ -2068,7 +2374,10 @@ impl RepoTab {
                                 &commit.hash[..commit.hash.len().min(8)]
                             ),
                         );
-                        if link.kind == TimelineLinkKind::Merge {
+                        if matches!(
+                            link.kind,
+                            TimelineLinkKind::Merge | TimelineLinkKind::Parent
+                        ) {
                             for (number, parent) in commit.parents.iter().enumerate() {
                                 destination(
                                     parent,
@@ -2315,7 +2624,36 @@ impl RepoTab {
                 },
             );
         }
-        if !here.is_empty() {
+        // Preserve the full remote name: several remotes can point to the same commit.
+        let remotes: Vec<&git::Branch> = self
+            .refs
+            .remotes
+            .iter()
+            .flat_map(|(_, branches)| branches)
+            .filter(|branch| {
+                branch.target == hash && self.graph_filter.shows(&remote_ref(&branch.name))
+            })
+            .collect();
+        if !remotes.is_empty() {
+            ui.menu_button(crate::i18n::tr("Remote branches"), |ui| {
+                for branch in &remotes {
+                    if ui
+                        .add_enabled(
+                            idle,
+                            egui::Button::new(crate::i18n::message(
+                                "Check out {branch} as local branch",
+                                &[("branch", &branch.name)],
+                            )),
+                        )
+                        .clicked()
+                    {
+                        acts.push(Action::CheckoutRemote(branch.name.clone()));
+                        ui.close();
+                    }
+                }
+            });
+        }
+        if !here.is_empty() || !remotes.is_empty() {
             ui.separator();
         }
         if widgets::context_menu_item(ui, crate::i18n::tr("Create branch here…"), Key::N, true) {
@@ -3017,6 +3355,8 @@ impl RepoTab {
                     2.5,
                     2.0,
                 ));
+            } else if commit.hash == self.refs.head && !self.refs.head.is_empty() {
+                paint_head(&painter, node, t);
             } else if commit.parents.len() > 1 {
                 gp.circle_filled(node, 3.5, row_color);
             } else {
@@ -3488,6 +3828,28 @@ fn edge(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn connected_short_branches_do_not_share_a_visual_lane() {
+        let bounds = [(0.0, 40.0), (100.0, 140.0), (200.0, 240.0)];
+        let connected = vec![
+            vec![false, true, false],
+            vec![true, false, false],
+            vec![false, false, false],
+        ];
+        let (lanes, count) = super::pack_timeline_lanes(&bounds, &connected);
+        assert_ne!(lanes[0], lanes[1]);
+        assert_eq!(lanes[0], lanes[2]);
+        assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn overlapping_unrelated_branches_do_not_share_a_visual_lane() {
+        let bounds = [(0.0, 40.0), (30.0, 70.0)];
+        let connected = vec![vec![false; 2]; 2];
+        let (lanes, _) = super::pack_timeline_lanes(&bounds, &connected);
+        assert_ne!(lanes[0], lanes[1]);
+    }
+
     #[test]
     fn link_hit_testing_follows_the_curve_and_leaves_nodes_clickable() {
         use super::{pos2, timeline_link_distance};

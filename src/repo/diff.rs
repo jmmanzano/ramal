@@ -737,12 +737,14 @@ impl RepoTab {
                     if icons::small_button(ui, "x", "Close (Esc)").clicked() {
                         acts.push(Action::CloseDiff);
                     }
-                    let window_tip = if self.diff_window {
-                        "Move differences back to the main window"
-                    } else {
-                        "Open differences in a new window"
-                    };
-                    if icons::small_button(ui, "external-link", window_tip).clicked() {
+                    if !self.diff_window
+                        && icons::small_button(
+                            ui,
+                            "external-link",
+                            "Open differences in a new window",
+                        )
+                        .clicked()
+                    {
                         acts.push(Action::ToggleDiffWindow);
                     }
                     if let DiffKey::Range { from, to, .. } = &view.key {
