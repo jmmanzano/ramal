@@ -3065,8 +3065,8 @@ dependencies = [
  "ureq",
  "url",
  "vt100",
- "winresource",
  "winit",
+ "winresource",
 ]
 
 [[package]]

@@ -41,6 +41,8 @@ External diff window, with file history on the left, the selected revision compa
 
 Stashes whose base is loaded have their own lanes and context menu. Dashed accent-coloured lines connect cherry-picks to their sources and error-coloured lines connect reverts to the reverted commits when their messages contain the reference and both commits are loaded and visible. Hover over a merge, cherry-pick or revert connection to see its commits; its context menu navigates to the destination and available parents or source.
 
+The commit context menu offers visible remote branches pointing to it for checkout as local branches. If a local branch with the same name already exists, it is checked out. Connected branches use separate rows, and clicking a connection selects it and its destination commit. A double line with a diamond connects branches pointing to the same commit; hover over the diamond to see their names. The + and − buttons adjust branch graph spacing; enable the hand to drag its background. A house marks the current commit; the floating house button returns to it in either graph view when it is loaded.
+
 ### Limits of the experimental branch view
 
 - Assigning commits to lanes is a visual representation: Git does not record an owning branch for each commit. The view follows first parents and applies the configured visual priority; inferred origins can be ambiguous.
@@ -130,7 +132,7 @@ On managed devices, [enterprise mode](docs/modo-empresa.md) defines approved rep
 - A merge, rebase, cherry-pick or revert paused by conflicts shows a banner with an abort option. The commit box finishes the operation or continues the rebase.
 - File history lists every commit that changed the file, following renames; select one to see its diff. Blame shows who last changed each line, highlights newer changes and lets you open the commit.
 - In a diff opened from file history, use the header arrows to move to the previous or next commit that changed the file without returning to the list. The counter shows its position in the history.
-- The diff view can also open in an external window, with file history, comparison and commit details in separate panes. Select a commit in the history to see its changes.
+- The diff view can also open in an external window, with file history, comparison and commit details in separate panes. You can open multiple independent comparisons and keep them open when switching or closing tabs. Select a commit in the history to see its changes.
 
 **Toolbar, terminal and app**
 
