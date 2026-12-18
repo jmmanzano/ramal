@@ -46,8 +46,13 @@ const FEATURES: &[(&str, &[&str])] = &[
         &[
             "In the branch timeline, background and line colours distinguish commits reachable from loaded remote-tracking refs from other local commits. This depends on the available history and the last fetch. Remote branches in the sidebar are collapsed by default.",
             "In Settings › Global branch priorities, order branch name patterns to choose which branch owns shared history in the branch timeline. In Repository settings › Repository branch priorities, enable and save a separate list to override the global one.",
+            "A double line with a diamond connects branches pointing to the same commit; hover over the diamond to see the branch names.",
+            "In the commit context menu, use Remote branches to check out a visible remote branch as a local branch.",
+            "Use + and − to adjust branch graph spacing, and enable the hand to drag its background.",
+            "A house marks the current commit. Use the floating house button to return to it when it is loaded.",
             "In the branch timeline, an extra ring marks commits with Git tags. Hover to see the tags and use the context menu to check one out. Branch names stay visible while scrolling along their lanes.",
             "In the branch timeline, loaded stashes appear in their own lanes; select one or use its context menu to apply, pop or drop it. Dashed accent-coloured lines mark recorded cherry-pick sources and error-coloured lines mark recorded reverts. These links require the original Git message reference and both commits to be loaded and visible.",
+            "Click a connection to select it and its destination commit. Connected branches use separate rows.",
             "Hover over a merge, cherry-pick or revert connection to see its commits. Right-click the connection to navigate to the destination or a loaded and visible parent or source.",
             "In Repository settings › Repository author colours, enable Colour commits by author and choose colours for authors in the loaded history. Authors without a configured colour use the graph colour.",
             "Every branch with its pill on its latest commit: solid for the checked-out one, a laptop when it is local, a cloud when a remote has it.",
@@ -78,7 +83,7 @@ const FEATURES: &[(&str, &[&str])] = &[
             "Stage, unstage or discard whole files from the right pane. Select several files to stage or unstage them together, or confirm Discard all to discard unstaged changes and untracked files. Double-click a file to stage or unstage it.",
             "In a file's diff, stage, unstage or discard one hunk, or click the lines you want and act on only those.",
             "A diff shows only the changes or the whole file, unified or side by side, and remembers both. Drag over its lines to select text and Ctrl+C to copy it; the strip by the scrollbar marks where the changes are, and the arrows (Alt+Up / Alt+Down) jump between them.",
-            "Use the open-in-new-window button in a diff to see the file history on the left and the commit's files on the right. Click a commit to see its changes to the file. Close the window or use the same button to return it to the main window.",
+            "Use the open-in-new-window button in a diff to open an independent comparison, with file history on the left and commit files on the right. Open multiple windows and switch tabs without losing their selections. Close each window when finished.",
             "View changed files as a list of paths or a tree of folders using the switch above them.",
             "The editor uses the selected code theme. Ctrl+F focuses search, Ctrl+H focuses replacement, F3 finds the next match and Shift+F3 the previous one (use Cmd on macOS).",
             "In All files, click a file to see its changes in the selected commit. Use its context menu to edit the current working-tree version; saving leaves the change unstaged.",
@@ -237,7 +242,7 @@ pub fn ui(ui: &mut Ui) {
                 for (combo, what) in *keys {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
-                        for (n, part) in combo.split(" / ").enumerate() {
+                        for (n, part) in crate::i18n::tr(combo).split(" / ").enumerate() {
                             if n > 0 {
                                 ui.label(RichText::new("/").color(t.text_faint));
                             }
@@ -262,4 +267,35 @@ fn key_chip(ui: &mut Ui, keys: &str) {
         .show(ui, |ui| {
             ui.label(RichText::new(keys).font(theme::mono(11.5)).color(t.text));
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FEATURES, SHORTCUTS};
+
+    #[test]
+    fn spanish_catalog_covers_the_manual() {
+        let catalog: std::collections::HashSet<&str> = include_str!("i18n/es-ES.tsv")
+            .lines()
+            .filter_map(|line| line.split_once('\t').map(|(key, _)| key))
+            .collect();
+        for (title, points) in FEATURES {
+            assert!(catalog.contains(title), "Missing manual section: {title}");
+            for point in *points {
+                assert!(
+                    catalog.contains(point),
+                    "Missing manual translation: {point}"
+                );
+            }
+        }
+        for (title, shortcuts) in SHORTCUTS {
+            assert!(catalog.contains(title), "Missing shortcut section: {title}");
+            for (_, description) in *shortcuts {
+                assert!(
+                    catalog.contains(description),
+                    "Missing shortcut translation: {description}"
+                );
+            }
+        }
+    }
 }

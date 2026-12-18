@@ -607,6 +607,8 @@ pub struct RepoTab {
     diff_cache: VecDeque<(DiffKey, git::DiffOptions, diff::DiffData)>,
     diff_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
     diff_window: bool,
+    diff_window_id: Option<egui::ViewportId>,
+    pub(crate) detached_request: Option<Box<RepoTab>>,
     /// Keyboard navigation in the file list and its diff.
     work_keys: bool,
     work_key_file: Option<StatusFile>,
@@ -820,6 +822,8 @@ impl RepoTab {
             diff_cache: VecDeque::new(),
             diff_generation: Default::default(),
             diff_window: false,
+            diff_window_id: None,
+            detached_request: None,
             work_keys: false,
             work_key_file: None,
             work_scroll_to: None,
@@ -1056,6 +1060,19 @@ impl RepoTab {
 
         // Keep the selection; otherwise start on the changes, or HEAD.
         let mut keep = previous.as_ref().and_then(|h| self.index.get(h).copied());
+        // A newly detached view already has a diff before its history finishes loading.
+        // Establish its selection without calling `select`, which would close that diff.
+        if keep.is_none() && self.diff_window && self.diff.is_some() {
+            let hash = match self.diff.as_ref().map(|view| &view.key) {
+                Some(DiffKey::Commit { hash, .. }) => Some(hash.as_str()),
+                Some(DiffKey::Work(_)) => Some(WIP_HASH),
+                Some(DiffKey::Range { to, .. }) => to.as_deref().or(Some(WIP_HASH)),
+                None => None,
+            };
+            keep = hash
+                .and_then(|hash| self.index.get(hash).copied())
+                .or_else(|| self.index.get(&self.refs.head).copied());
+        }
         if std::mem::take(&mut self.focus_wip) && self.index.contains_key(WIP_HASH) {
             keep = None;
             self.stash_view = None;
@@ -1470,8 +1487,7 @@ impl RepoTab {
     }
 
     fn diff_viewport(&self) -> Option<egui::ViewportId> {
-        self.diff_window
-            .then(|| egui::ViewportId::from_hash_of(("diff_window", &self.path)))
+        self.diff_window_id.filter(|_| self.diff_window)
     }
 
     fn reopen_diff(&mut self, ctx: &egui::Context) {
@@ -2740,7 +2756,41 @@ impl RepoTab {
                 self.diff_window = false;
                 self.conflict = None;
             }
-            Action::ToggleDiffWindow => self.diff_window = !self.diff_window,
+            Action::ToggleDiffWindow => {
+                if self.diff_window {
+                    self.diff_window = false;
+                } else if let Some(key) = self.diff.as_ref().map(|view| view.key.clone()) {
+                    static WINDOW_IDS: std::sync::atomic::AtomicU64 =
+                        std::sync::atomic::AtomicU64::new(1);
+                    let id = WINDOW_IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let mut window = Box::new(Self::with_filter(
+                        self.path.clone(),
+                        BranchFilter::default(),
+                        ctx,
+                    ));
+                    window.diff_window = true;
+                    window.diff_window_id =
+                        Some(egui::ViewportId::from_hash_of(("diff_window", id)));
+                    window.diff_ignore_ws = self.diff_ignore_ws;
+                    if let Some(compare) = &self.compare {
+                        window.apply(
+                            Action::Compare {
+                                base: compare.base.clone(),
+                                base_label: compare.base_label.clone(),
+                                target: compare.target.clone(),
+                                target_label: compare.target_label.clone(),
+                                since_fork: compare.since_fork,
+                            },
+                            ctx,
+                        );
+                    }
+                    if let DiffKey::Commit { hash, .. } = &key {
+                        window.load_detail(hash.clone(), ctx);
+                    }
+                    window.open_diff(key, ctx);
+                    self.detached_request = Some(window);
+                }
+            }
             Action::Ops {
                 label,
                 ops,
@@ -3221,21 +3271,32 @@ impl RepoTab {
 
     pub fn ui(&mut self, ui: &mut Ui) {
         self.ui_inner(ui, false);
+    }
+
+    pub(crate) fn detached_ui(&mut self, ctx: &egui::Context) -> bool {
         if self.diff_window
-            && !self.editor.open
             && self.diff.is_some()
             && let Some(id) = self.diff_viewport()
         {
-            let ctx = ui.ctx().clone();
-            self.ensure_window_history(&ctx);
+            self.ensure_window_history(ctx);
+            let file = self
+                .diff
+                .as_ref()
+                .map(|view| match &view.key {
+                    DiffKey::Commit { path, .. } | DiffKey::Range { path, .. } => path.as_str(),
+                    DiffKey::Work(file) => file.path.as_str(),
+                })
+                .unwrap_or_default();
+            let title = format!(
+                "Ramal — {} — {} — {}",
+                self.name,
+                crate::i18n::tr("Differences"),
+                file
+            );
             ctx.show_viewport_immediate(
                 id,
                 egui::ViewportBuilder::default()
-                    .with_title(format!(
-                        "Ramal — {} — {}",
-                        self.name,
-                        crate::i18n::tr("Differences")
-                    ))
+                    .with_title(title)
                     .with_inner_size([1100.0, 750.0])
                     .with_min_inner_size([900.0, 400.0]),
                 |ctx, _class| {
@@ -3249,6 +3310,7 @@ impl RepoTab {
         } else if self.diff.is_none() {
             self.diff_window = false;
         }
+        self.diff_window
     }
 
     fn ui_inner(&mut self, ui: &mut Ui, detached: bool) {
@@ -4292,6 +4354,46 @@ impl RepaintTargets {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn detached_diffs_keep_independent_selections_and_viewports()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use super::{Action, BranchFilter, Commit, DiffKey, DiffView, RepoTab};
+        let path = std::env::temp_dir().join(format!("ramal-detached-test-{}", std::process::id()));
+        std::fs::create_dir_all(&path)?;
+        let ctx = egui::Context::default();
+        let mut repo = RepoTab::with_filter(path.clone(), BranchFilter::default(), &ctx);
+        let key = DiffKey::Commit {
+            hash: "first".into(),
+            path: "a.txt".into(),
+        };
+        repo.diff = Some(DiffView::new(key.clone()));
+        repo.apply(Action::ToggleDiffWindow, &ctx);
+        let mut first = repo.detached_request.take().ok_or("missing first window")?;
+        repo.apply(Action::ToggleDiffWindow, &ctx);
+        let second = repo
+            .detached_request
+            .take()
+            .ok_or("missing second window")?;
+        assert_ne!(first.diff_viewport(), second.diff_viewport());
+        assert_eq!(repo.diff.as_ref().map(|view| &view.key), Some(&key));
+        first.refs.head = "first".into();
+        first.history = vec![Commit {
+            hash: "first".into(),
+            ..Default::default()
+        }];
+        first.rebuild(&ctx);
+        assert_eq!(first.diff.as_ref().map(|view| &view.key), Some(&key));
+        first.apply(Action::CloseDiff, &ctx);
+        assert!(first.diff.is_none());
+        assert_eq!(second.diff.as_ref().map(|view| &view.key), Some(&key));
+        assert_eq!(repo.diff.as_ref().map(|view| &view.key), Some(&key));
+        drop(first);
+        drop(second);
+        drop(repo);
+        std::fs::remove_dir_all(path)?;
+        Ok(())
+    }
+
     #[test]
     fn branch_shortcut_uses_the_selected_commit_or_head_for_changes() {
         use super::{Commit, WIP_HASH, shortcut_branch_base};

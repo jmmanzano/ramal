@@ -40,6 +40,8 @@ Ventana externa de diferencias: muestra el historial del archivo a la izquierda,
 - **Enlaces a tareas:** define plantillas de URL y navegadores, asígnalos por repositorio y abre desde una rama una tarea como `NPH-12536`.
 - **Repositorios organizados:** asigna etiquetas a los repositorios recientes para agruparlos en la pantalla de inicio.
 
+El menú contextual de un commit ofrece las ramas remotas visibles que apuntan a él para cambiarlas como ramas locales. Si ya existe una rama local del mismo nombre, se cambia a ella. Las ramas conectadas usan alturas distintas y puedes seleccionar una conexión y su commit de destino con un clic. Una línea doble con un rombo conecta las ramas que apuntan al mismo commit; al pasar el puntero por el rombo se muestran sus nombres. Los botones + y − ajustan el espaciado del gráfico de ramas; activa la mano para desplazarlo arrastrando el fondo. La casa marca el commit actual; el botón flotante con el mismo icono permite volver a él en el gráfico y en la vista de ramas, siempre que esté cargado.
+
 ### Limitaciones de la vista de ramas experimental
 
 - La asignación de commits a carriles es una representación: Git no conserva una rama propietaria de cada commit. Se sigue el primer padre y se aplica la prioridad visual configurada; los orígenes deducidos pueden ser ambiguos.
@@ -127,7 +129,7 @@ En equipos de trabajo, el [modo empresa](docs/modo-empresa.md) permite definir l
 - Un merge, rebase, cherry-pick o revert detenido por conflictos muestra un aviso con la opción de abortar. El cuadro de commit permite finalizar la operación o continuar el rebase.
 - Historial de archivo con todos los commits que lo modificaron, incluidos renombres; selecciona uno para ver su diff. La vista blame muestra quién modificó cada línea por última vez, destaca los cambios más recientes y permite ir al commit.
 - Desde el diff abierto a partir del historial de un archivo, usa las flechas de la cabecera para navegar al commit anterior o siguiente que modificó ese archivo, sin volver a la lista. El contador indica la posición en su historial.
-- La vista de diferencias también se puede abrir en una ventana externa, con el historial del archivo, la comparación y el detalle del commit en paneles independientes. Selecciona un commit del historial para ver sus cambios.
+- La vista de diferencias también se puede abrir en una ventana externa, con el historial del archivo, la comparación y el detalle del commit en paneles independientes. Puedes abrir varias comparaciones independientes y mantenerlas abiertas al cambiar o cerrar pestañas. Selecciona un commit del historial para ver sus cambios.
 
 **Barra de herramientas, terminal y aplicación**
 
