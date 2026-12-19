@@ -674,6 +674,8 @@ pub struct RepoTab {
     terminals: Vec<Terminal>,
     active_terminal: usize,
     terminal_open: bool,
+    git_log_open: bool,
+    git_log_level: crate::git::CommandLevel,
     terminal_error: Option<String>,
 
     watcher: Option<notify::RecommendedWatcher>,
@@ -872,6 +874,8 @@ impl RepoTab {
             terminals: Vec::new(),
             active_terminal: 0,
             terminal_open: false,
+            git_log_open: false,
+            git_log_level: crate::git::CommandLevel::Operations,
             terminal_error: None,
             watcher: None,
             fs_rx: None,
@@ -2162,6 +2166,7 @@ impl RepoTab {
         cwd: Option<PathBuf>,
         ctx: &egui::Context,
     ) {
+        self.git_log_open = false;
         let shell = shell.unwrap_or_else(|| crate::terminal::default_shell(ctx));
         let cwd = cwd.unwrap_or_else(|| self.path.clone());
         match Terminal::spawn(&cwd, &shell, ctx) {
@@ -2874,6 +2879,10 @@ impl RepoTab {
             } => self.stash_push(&message, &paths, &snapshot, ctx),
             Action::OpenTab(path) => self.open_request = Some(path),
             Action::ToggleTerminal => {
+                if self.git_log_open {
+                    self.git_log_open = false;
+                    self.terminal_open = false;
+                }
                 self.terminal_open = !self.terminal_open;
                 if self.terminal_open && self.terminals.is_empty() {
                     self.start_terminal(None, None, ctx);
@@ -3579,13 +3588,19 @@ impl RepoTab {
         .size_range(280.0..=900.0)
         .frame(side)
         .show(ui, |ui| self.detail_panel(ui, &mut acts));
-        if self.terminal_open && !detached {
+        if (self.terminal_open || self.git_log_open) && !detached {
             egui::Panel::bottom("repo_terminal")
                 .resizable(true)
                 .default_size(260.0)
                 .size_range(90.0..=900.0)
                 .frame(egui::Frame::new().fill(t.card))
-                .show(ui, |ui| self.terminal_panel(ui, &mut acts));
+                .show(ui, |ui| {
+                    if self.git_log_open {
+                        self.git_log_panel(ui);
+                    } else {
+                        self.terminal_panel(ui, &mut acts);
+                    }
+                });
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(t.dock))
@@ -3756,12 +3771,32 @@ impl RepoTab {
             }
             let terminal = icons::tool_button(ui, "square-terminal", "Terminal", true)
                 .on_hover_text(crate::i18n::tr("Terminal in the repository folder"));
-            if self.terminal_open {
+            if self.terminal_open && !self.git_log_open {
                 widgets::active_underline(ui, terminal.rect, t.accent);
             }
             if terminal.clicked() {
-                acts.push(Action::ToggleTerminal);
+                if self.git_log_open {
+                    self.git_log_open = false;
+                    self.terminal_open = true;
+                    if self.terminals.is_empty() {
+                        self.start_terminal(None, None, ui.ctx());
+                    }
+                } else {
+                    acts.push(Action::ToggleTerminal);
+                }
             }
+            let git_log = icons::tool_button(ui, "list", "Git log", true)
+                .on_hover_text(crate::i18n::tr("Show Git commands"));
+            if self.git_log_open {
+                widgets::active_underline(ui, git_log.rect, t.accent);
+            }
+            if git_log.clicked() {
+                self.git_log_open = !self.git_log_open;
+                if self.git_log_open {
+                    self.terminal_open = false;
+                }
+            }
+
             let patch_label = format!("{}   ", crate::i18n::tr("Patches"));
             let patch = icons::tool_button(ui, "file-diff", &patch_label, idle)
                 .on_hover_text(crate::i18n::tr("Patches"));
@@ -3918,6 +3953,57 @@ impl RepoTab {
                 }
             });
         });
+    }
+
+    fn git_log_panel(&mut self, ui: &mut Ui) {
+        let t = Tokens::get(ui.ctx());
+        ui.horizontal(|ui| {
+            ui.strong(crate::i18n::tr("Git commands"));
+            let level_name = |level| {
+                crate::i18n::tr(match level {
+                    crate::git::CommandLevel::Operations => "Operations",
+                    crate::git::CommandLevel::Queries => "Operations and queries",
+                    crate::git::CommandLevel::Detailed => "All commands",
+                })
+            };
+            egui::ComboBox::from_id_salt("git_log_level")
+                .selected_text(level_name(self.git_log_level))
+                .show_ui(ui, |ui| {
+                    for level in [
+                        crate::git::CommandLevel::Operations,
+                        crate::git::CommandLevel::Queries,
+                        crate::git::CommandLevel::Detailed,
+                    ] {
+                        ui.selectable_value(&mut self.git_log_level, level, level_name(level));
+                    }
+                });
+            if ui.button(crate::i18n::tr("Clear")).clicked() {
+                crate::git::clear_command_log();
+            }
+            if ui.button(crate::i18n::tr("Close")).clicked() {
+                self.git_log_open = false;
+            }
+        });
+        let commands: Vec<_> = crate::git::recent_commands()
+            .into_iter()
+            .filter(|command| command.level <= self.git_log_level)
+            .collect();
+        if commands.is_empty() {
+            ui.colored_label(t.text_dim, crate::i18n::tr("No commands at this level."));
+        }
+        egui::ScrollArea::both()
+            .id_salt("git_command_log")
+            .stick_to_bottom(true)
+            .show(ui, |ui| {
+                for command in commands {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(command.text).monospace())
+                            .selectable(true),
+                    );
+                }
+            });
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(500));
     }
 
     /// The bottom panel: terminal tabs and the active shell.

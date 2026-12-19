@@ -884,3 +884,14 @@ Use + and − to adjust branch graph spacing, and enable the hand to drag its ba
 Terminal	Terminal
 In Repository settings › Repository author colours, enable Colour commits by author and choose colours for authors in the loaded history. Authors without a configured colour use the graph colour.	En Configuración del repositorio › Colores de autores del repositorio, activa Colorear commits por autor y selecciona los colores de los autores del historial cargado. Los autores sin color configurado utilizan el color del gráfico.
 Cmd+click	Cmd+clic
+
+Git log	Registro Git
+Show Git commands	Mostrar comandos Git
+Git commands	Comandos Git
+No Git commands yet.	Todavía no hay comandos Git.
+The Git log button shows recent commands issued by Ramal across repositories; clear the temporary history with Clear.	El botón Registro Git muestra los comandos recientes ejecutados por Ramal en todos los repositorios; usa Limpiar para borrar el historial temporal.
+Operations	Operaciones
+Operations and queries	Operaciones y consultas
+All commands	Todos los comandos
+The Git log button shows recent commands across repositories. Choose operations, queries or all commands; use Clear to empty the temporary history.	El botón Registro Git muestra los comandos recientes de todos los repositorios. Elige operaciones, consultas o todos los comandos; usa Limpiar para vaciar el historial temporal.
+No commands at this level.	No hay comandos en este nivel.

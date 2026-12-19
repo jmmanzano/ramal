@@ -104,6 +104,7 @@ const FEATURES: &[(&str, &[&str])] = &[
             "Right-click a file for its history and blame.",
             "Context menu shortcuts act on the item whose menu is open.",
             "A terminal panel with tabs, in the repository's folder.",
+            "The Git log button shows recent commands across repositories. Choose operations, queries or all commands; use Clear to empty the temporary history.",
             "When ssh needs a password, a key's passphrase or to trust a new host, ramal asks in a dialog (macOS and Linux).",
         ],
     ),
