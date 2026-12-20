@@ -868,12 +868,40 @@ impl RepoTab {
     ) {
         for (name, folder) in &tree.folders {
             let path = format!("{parent}/{name}");
-            egui::CollapsingHeader::new(name)
-                .id_salt(("work-folder", staged, &path))
-                .default_open(true)
-                .show(ui, |ui| {
-                    self.work_tree(ui, acts, folder, selected, staged, head, &path);
-                });
+            let paths = folder.paths();
+            let count = paths
+                .iter()
+                .filter(|path| selected.contains(**path))
+                .count();
+            let mut checked = count == paths.len();
+            let mut toggle = false;
+            let id = ui.make_persistent_id(("work-folder", staged, &path));
+            let mut header = egui::collapsing_header::CollapsingState::load_with_default_open(
+                ui.ctx(),
+                id,
+                true,
+            )
+            .show_header(ui, |ui| {
+                if ui
+                    .add(
+                        egui::Checkbox::without_text(&mut checked)
+                            .indeterminate(count > 0 && count < paths.len()),
+                    )
+                    .on_hover_text(crate::i18n::tr("Select all files in folder"))
+                    .changed()
+                {
+                    set_folder_selection(&paths, selected, checked);
+                }
+                toggle = ui
+                    .add(egui::Label::new(name).sense(Sense::click()))
+                    .clicked();
+            });
+            if toggle {
+                header.toggle();
+            }
+            header.body(|ui| {
+                self.work_tree(ui, acts, folder, selected, staged, head, &path);
+            });
         }
         for f in &tree.files {
             self.selectable_work_row(ui, acts, f, selected, staged, head, true);
@@ -1482,6 +1510,28 @@ impl<'a> WorkTree<'a> {
         }
         root
     }
+
+    fn paths(&self) -> Vec<&'a str> {
+        let mut paths: Vec<_> = self.files.iter().map(|file| file.path.as_str()).collect();
+        for folder in self.folders.values() {
+            paths.extend(folder.paths());
+        }
+        paths
+    }
+}
+
+fn set_folder_selection(
+    paths: &[&str],
+    selected: &mut std::collections::BTreeSet<String>,
+    checked: bool,
+) {
+    for path in paths {
+        if checked {
+            selected.insert((*path).to_owned());
+        } else {
+            selected.remove(*path);
+        }
+    }
 }
 
 fn literal_stage_action(label: &str, steps: Vec<Vec<&str>>) -> Action {
@@ -1880,6 +1930,32 @@ mod filename_search_tests {
 #[cfg(test)]
 mod work_selection_tests {
     use super::*;
+
+    #[test]
+    fn folder_selection_includes_descendants_and_preserves_other_files() -> Result<(), &'static str>
+    {
+        let files: Vec<_> = ["src/a.rs", "src/sub/b.rs", "other/c.rs"]
+            .into_iter()
+            .map(|path| StatusFile {
+                path: path.to_owned(),
+                old_path: None,
+                code: 'M',
+                area: Area::Unstaged,
+            })
+            .collect();
+        let tree = WorkTree::build(&files);
+        let folder = tree.folders.get("src").ok_or("missing folder")?;
+        let mut selected = std::collections::BTreeSet::from(["other/c.rs".to_owned()]);
+        let paths = folder.paths();
+        set_folder_selection(&paths, &mut selected, true);
+        assert_eq!(selected.len(), 3);
+        set_folder_selection(&paths, &mut selected, false);
+        assert_eq!(
+            selected,
+            std::collections::BTreeSet::from(["other/c.rs".to_owned()])
+        );
+        Ok(())
+    }
 
     #[test]
     fn selected_and_discard_operations_use_literal_paths() -> Result<(), Box<dyn std::error::Error>>

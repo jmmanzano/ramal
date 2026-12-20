@@ -85,6 +85,7 @@ const FEATURES: &[(&str, &[&str])] = &[
             "A diff shows only the changes or the whole file, unified or side by side, and remembers both. Drag over its lines to select text and Ctrl+C to copy it; the strip by the scrollbar marks where the changes are, and the arrows (Alt+Up / Alt+Down) jump between them.",
             "Use the open-in-new-window button in a diff to open an independent comparison, with file history on the left and commit files on the right. Open multiple windows and switch tabs without losing their selections. Close each window when finished.",
             "View changed files as a list of paths or a tree of folders using the switch above them.",
+            "In the folder tree, use a folder's checkbox to select or clear all its files, including subfolders. Then use Stage selected or Unstage selected.",
             "The editor uses the selected code theme. Ctrl+F focuses search, Ctrl+H focuses replacement, F3 finds the next match and Shift+F3 the previous one (use Cmd on macOS).",
             "In All files, click a file to see its changes in the selected commit. Use its context menu to edit the current working-tree version; saving leaves the change unstaged.",
             "Choose Edit in Ramal from a working-tree file's menu to edit UTF-8 text. Use Find next, Replace next or Replace all in file, then save with Ctrl+S (Cmd+S on macOS).",
