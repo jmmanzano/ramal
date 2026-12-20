@@ -609,6 +609,12 @@ impl Settings {
                                 ui.horizontal_wrapped(|ui| self.ollama_models(ui, url_changed));
                                 ui.end_row();
                             }
+                            ui.label(crate::i18n::tr("Maximum diff size (KiB)"));
+                            ui.add(
+                                egui::DragValue::new(&mut self.commit_ai.max_diff_kib)
+                                    .range(1..=16384),
+                            );
+                            ui.end_row();
                             ui.label(crate::i18n::tr("Timeout (seconds)"));
                             ui.add(
                                 egui::DragValue::new(&mut self.commit_ai.timeout_seconds)

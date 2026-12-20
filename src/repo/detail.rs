@@ -978,6 +978,55 @@ impl RepoTab {
         }
     }
 
+    fn ai_split_preview(ui: &mut egui::Ui, diff: &str) {
+        use super::diff::{Kind, pair_lines, parse};
+        let tokens = crate::theme::Tokens::get(ui.ctx());
+        let width = ((ui.available_width() - 12.0) / 2.0).max(80.0);
+        let render = |ui: &mut egui::Ui, file: &str| {
+            ui.colored_label(tokens.accent, file.lines().next().unwrap_or_default());
+            let lines = parse(file);
+            let (_, rows) = pair_lines(&lines);
+            for (left, right) in rows {
+                ui.horizontal(|ui| {
+                    for (index, left_side) in [(left, true), (right, false)] {
+                        let (text, color) = match index.and_then(|i| lines.get(i)) {
+                            Some(l) => match l.kind {
+                                Kind::Hunk => (l.text.as_str(), tokens.accent),
+                                Kind::Del if left_side => (l.text.as_str(), tokens.danger),
+                                Kind::Add if !left_side => (l.text.as_str(), tokens.success),
+                                Kind::Context | Kind::Meta => (l.text.as_str(), tokens.text),
+                                _ => ("", tokens.text),
+                            },
+                            None => ("", tokens.text),
+                        };
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(width, 19.0), egui::Sense::hover());
+                        ui.painter()
+                            .with_clip_rect(rect.intersect(ui.clip_rect()))
+                            .text(
+                                rect.left_center(),
+                                egui::Align2::LEFT_CENTER,
+                                text,
+                                egui::FontId::monospace(13.0),
+                                color,
+                            );
+                    }
+                });
+            }
+        };
+        let mut file = String::new();
+        for line in diff.split_inclusive('\n') {
+            if line.starts_with("diff --git ") && !file.is_empty() {
+                render(ui, &file);
+                file.clear();
+            }
+            file.push_str(line);
+        }
+        if !file.is_empty() {
+            render(ui, &file);
+        }
+    }
+
     fn enterprise_review_ui(&mut self, ctx: &egui::Context) {
         let Some(review) = self.ai_review.as_ref() else {
             return;
@@ -985,31 +1034,92 @@ impl RepoTab {
         let mut send = false;
         let mut cancel = false;
         let dialog = egui::Modal::new(egui::Id::new("enterprise-ai-review")).show(ctx, |ui| {
-            ui.set_width((ctx.content_rect().width() - 48.0).clamp(240.0, 720.0));
+            ui.set_width((ctx.content_rect().width() - 48.0).max(200.0));
             ui.heading(crate::i18n::tr("Review staged changes before sending"));
-            ui.label(&review.target.company);
-            ui.label(crate::i18n::tr(review.target.destination.label()));
-            if let Some(url) = review.target.destination.endpoint() {
-                ui.monospace(url.as_str());
+            if let Some(target) = &review.target {
+                ui.label(&target.company);
+                ui.label(crate::i18n::tr(target.destination.label()));
+                if let Some(url) = target.destination.endpoint() {
+                    ui.monospace(url.as_str());
+                } else {
+                    ui.label(crate::i18n::tr("Uses the account signed in to this CLI."));
+                }
+                if let Some(model) = &target.model {
+                    ui.label(crate::i18n::message(
+                        "AI model: {model}",
+                        &[("model", model)],
+                    ));
+                }
             } else {
-                ui.label(crate::i18n::tr("Uses the account signed in to this CLI."));
-            }
-            if let Some(model) = &review.target.model {
-                ui.label(crate::i18n::message(
-                    "AI model: {model}",
-                    &[("model", model)],
-                ));
+                ui.label(format!("{:?}", review.config.provider));
             }
             ui.label(crate::i18n::tr(
-                "This diff will be sent to the approved AI provider.",
+                "Review the diff that will be sent to the AI provider.",
             ));
-            egui::ScrollArea::both()
-                .max_height((ctx.content_rect().height() * 0.5).clamp(100.0, 420.0))
-                .show(ui, |ui| {
-                    ui.add(egui::TextEdit::multiline(&mut review.diff.as_str()).code_editor());
-                });
+            if !review.prepared.excluded.is_empty() {
+                ui.label(crate::i18n::tr("Binary files excluded from the request:"));
+                for path in &review.prepared.excluded {
+                    ui.monospace(path);
+                }
+            }
+            let view_id = egui::Id::new("ai-review-split");
+            let mut split = ui
+                .ctx()
+                .data(|d| d.get_temp::<bool>(view_id))
+                .unwrap_or(false);
             ui.horizontal(|ui| {
-                send = ui.button(crate::i18n::tr("Send to company AI")).clicked();
+                ui.selectable_value(&mut split, false, crate::i18n::tr("Unified"));
+                ui.selectable_value(&mut split, true, crate::i18n::tr("Side by side"));
+            });
+            ui.ctx().data_mut(|d| d.insert_temp(view_id, split));
+            if split {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .max_height((ctx.content_rect().height() * 0.6).clamp(100.0, 700.0))
+                    .show(ui, |ui| Self::ai_split_preview(ui, &review.prepared.diff));
+            } else {
+                let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, _width: f32| {
+                    let mut job = egui::text::LayoutJob::default();
+                    let font_id = egui::FontId::monospace(13.0);
+                    let tokens = crate::theme::Tokens::get(ui.ctx());
+                    for line in buffer.as_str().split_inclusive('\n') {
+                        let color = if line.starts_with("diff ") || line.starts_with("@@") {
+                            tokens.accent
+                        } else if line.starts_with('+') {
+                            tokens.success
+                        } else if line.starts_with('-') {
+                            tokens.danger
+                        } else {
+                            tokens.text
+                        };
+                        job.append(
+                            line,
+                            0.0,
+                            egui::TextFormat {
+                                font_id: font_id.clone(),
+                                color,
+                                ..Default::default()
+                            },
+                        );
+                    }
+                    ui.fonts_mut(|fonts| fonts.layout_job(job))
+                };
+                let editor_width = ui.available_width();
+                egui::ScrollArea::both()
+                    .auto_shrink([false, false])
+                    .max_height((ctx.content_rect().height() * 0.6).clamp(100.0, 700.0))
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut review.prepared.diff.as_str())
+                                .code_editor()
+                                .desired_width(editor_width)
+                                .desired_rows(16)
+                                .layouter(&mut layouter),
+                        );
+                    });
+            }
+            ui.horizontal(|ui| {
+                send = ui.button(crate::i18n::tr("Send to AI")).clicked();
                 cancel = ui.button(crate::i18n::tr("Cancel")).clicked();
             });
         });
@@ -1022,24 +1132,39 @@ impl RepoTab {
             let spanish = crate::i18n::is_spanish();
             super::spawn(&self.tx, ctx, move || {
                 let result = (|| {
-                    if crate::commit_ai::staged_diff(&repo)? != review.diff {
+                    let limit = if review.target.is_some() {
+                        crate::commit_ai::MAX_DIFF
+                    } else {
+                        review.config.max_diff_kib.clamp(1, 16384) * 1024
+                    };
+                    if crate::commit_ai::prepare_diff(&repo, limit)? != review.prepared {
                         return Err(
                             "Staged changes changed before sending; review them again.".into()
                         );
                     }
-                    let target = crate::enterprise::authorize(&repo)?;
-                    if target != review.target {
-                        return Err(
-                            "The enterprise destination changed; review the request again.".into(),
-                        );
-                    }
-                    let message = crate::commit_ai::generate_for_company(
-                        &target,
-                        &review.diff,
-                        spanish,
-                        &cancel,
-                    )?;
-                    if crate::commit_ai::staged_diff(&repo)? != review.diff {
+                    let message = if let Some(expected) = &review.target {
+                        let target = crate::enterprise::authorize(&repo)?;
+                        if &target != expected {
+                            return Err(
+                                "The enterprise destination changed; review the request again."
+                                    .into(),
+                            );
+                        }
+                        crate::commit_ai::generate_for_company(
+                            &target,
+                            &review.prepared.diff,
+                            spanish,
+                            &cancel,
+                        )?
+                    } else {
+                        crate::commit_ai::generate(
+                            &review.config,
+                            &review.prepared.diff,
+                            spanish,
+                            &cancel,
+                        )?
+                    };
+                    if crate::commit_ai::prepare_diff(&repo, limit)? != review.prepared {
                         return Err("Staged changes changed during generation; try again.".into());
                     }
                     Ok(message)
@@ -1112,33 +1237,51 @@ impl RepoTab {
             self.ai_generation = self.ai_generation.wrapping_add(1);
             let generation = self.ai_generation;
             let config = ai_config;
-            let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            self.ai_cancel = Some(cancel.clone());
+            // No provider is contacted until the preview is confirmed.
+            self.ai_cancel = Some(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
+                false,
+            )));
             self.ai_result = None;
             self.ai_confirm_apply = false;
             let repo = self.path.clone();
-            let spanish = crate::i18n::is_spanish();
             super::spawn(&self.tx, ui.ctx(), move || {
-                if enterprise {
-                    let result = (|| {
-                        let target = crate::enterprise::authorize(&repo)?;
-                        let diff = crate::commit_ai::staged_diff(&repo)?;
-                        Ok(crate::enterprise::Review { target, diff })
-                    })();
-                    return super::Msg::CommitAiReview(generation, result);
-                }
                 let result = (|| {
-                    let diff = crate::commit_ai::staged_diff(&repo)?;
-                    let message = crate::commit_ai::generate(&config, &diff, spanish, &cancel)?;
-                    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-                        return Err("Generation cancelled".into());
+                    let target = if enterprise {
+                        Some(crate::enterprise::authorize(&repo)?)
+                    } else {
+                        None
+                    };
+                    let limit = if enterprise {
+                        crate::commit_ai::MAX_DIFF
+                    } else {
+                        config.max_diff_kib.clamp(1, 16384) * 1024
+                    };
+                    let prepared = crate::commit_ai::prepare_diff(&repo, limit)?;
+                    let codex = target.as_ref().map_or(
+                        config.provider == crate::commit_ai::Provider::Codex,
+                        |target| {
+                            matches!(target.destination, crate::enterprise::Destination::Codex)
+                        },
+                    );
+                    if codex {
+                        let effective = if enterprise {
+                            crate::commit_ai::Config::default()
+                        } else {
+                            config.clone()
+                        };
+                        crate::commit_ai::check_codex_input(
+                            &effective,
+                            &prepared.diff,
+                            crate::i18n::is_spanish(),
+                        )?;
                     }
-                    if crate::commit_ai::staged_diff(&repo)? != diff {
-                        return Err("Staged changes changed during generation; try again.".into());
-                    }
-                    Ok(message)
+                    Ok(super::AiReview {
+                        target,
+                        config,
+                        prepared,
+                    })
                 })();
-                super::Msg::CommitAi(generation, result)
+                super::Msg::CommitAiReview(generation, result)
             });
         }
         self.enterprise_review_ui(ui.ctx());

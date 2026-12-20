@@ -915,3 +915,9 @@ Distribution packages may be older; check the official instructions for other op
 Download the appropriate Linux package from the official Gitea instructions and install it with your package manager.	Descarga el paquete Linux adecuado desde las instrucciones oficiales de Gitea e instálalo con tu gestor de paquetes.
 Use the official instructions for your Linux distribution.	Usa las instrucciones oficiales para tu distribución Linux.
 1. Install the CLI using the instructions for your system:	1. Instala la CLI siguiendo las instrucciones para tu sistema:
+Maximum diff size (KiB)	Tamaño máximo del diff (KiB)
+Review the diff that will be sent to the AI provider.	Revisa el diff que se enviará al proveedor de IA.
+Binary files excluded from the request:	Archivos binarios excluidos de la solicitud:
+Send to AI	Enviar a la IA
+Before sending, review the diff and the list of excluded binary files. Confirm to send or cancel. In personal AI settings, set the maximum diff size in KiB; the default is 128.	Antes de enviar, revisa el diff y la lista de binarios excluidos. Confirma el envío o cancela. En los ajustes de IA personal, define el tamaño máximo del diff en KiB. El valor predeterminado es 128.
+Codex accepts up to {limit} characters per request. This prompt contains {count}. Reduce the staged changes or instructions.	Codex admite hasta {limit} caracteres por solicitud. Este mensaje contiene {count}. Reduce los cambios preparados o las instrucciones.

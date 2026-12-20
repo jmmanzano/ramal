@@ -82,11 +82,6 @@ pub(crate) struct Target {
     pub model: Option<String>,
 }
 
-pub(crate) struct Review {
-    pub target: Target,
-    pub diff: String,
-}
-
 #[derive(PartialEq, Eq)]
 struct Repository {
     scheme: String,
