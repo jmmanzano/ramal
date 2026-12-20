@@ -86,6 +86,7 @@ const FEATURES: &[(&str, &[&str])] = &[
             "Use the open-in-new-window button in a diff to open an independent comparison, with file history on the left and commit files on the right. Open multiple windows and switch tabs without losing their selections. Close each window when finished.",
             "View changed files as a list of paths or a tree of folders using the switch above them.",
             "In the folder tree, use a folder's checkbox to select or clear all its files, including subfolders. Then use Stage selected or Unstage selected.",
+            "Use the arrow beside Push or right-click Push to choose a remote and force-push the current branch to the same name. The confirmation defaults to force-with-lease. Forcing without the lease can overwrite others’ changes.",
             "The editor uses the selected code theme. Ctrl+F focuses search, Ctrl+H focuses replacement, F3 finds the next match and Shift+F3 the previous one (use Cmd on macOS).",
             "In All files, click a file to see its changes in the selected commit. Use its context menu to edit the current working-tree version; saving leaves the change unstaged.",
             "Choose Edit in Ramal from a working-tree file's menu to edit UTF-8 text. Use Find next, Replace next or Replace all in file, then save with Ctrl+S (Cmd+S on macOS).",

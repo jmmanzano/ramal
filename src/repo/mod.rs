@@ -2023,6 +2023,54 @@ impl RepoTab {
         }
     }
 
+    fn push_options(&self, ui: &mut egui::Ui, acts: &mut Vec<Action>, idle: bool) {
+        let Some(current) = &self.refs.current else {
+            return;
+        };
+        let upstream_exists = self
+            .refs
+            .local
+            .iter()
+            .any(|b| &b.name == current && !b.upstream.is_empty() && !b.upstream_gone());
+        for remote in &self.remotes {
+            ui.label(egui::RichText::new(&remote.name).strong());
+            if ui
+                .add_enabled(
+                    idle,
+                    egui::Button::new(crate::i18n::message(
+                        "Push to {remote}",
+                        &[("remote", &remote.name)],
+                    )),
+                )
+                .clicked()
+            {
+                let mut args = vec![
+                    "push".to_owned(),
+                    "--".to_owned(),
+                    remote.name.clone(),
+                    format!("refs/heads/{current}:refs/heads/{current}"),
+                ];
+                if !upstream_exists {
+                    args.insert(1, "-u".to_owned());
+                }
+                acts.push(Action::Ops {
+                    label: format!("Push {current} to {}", remote.name),
+                    ops: vec![args],
+                    refresh: Refresh::All,
+                });
+                ui.close();
+            }
+            if ui
+                .add_enabled(idle, egui::Button::new(crate::i18n::tr("Force push…")))
+                .clicked()
+            {
+                acts.push(Action::Dialog(force_push_dialog(current, &remote.name)));
+                ui.close();
+            }
+            ui.separator();
+        }
+    }
+
     fn commit(&mut self, ctx: &egui::Context) {
         let summary = self.commit_summary.trim();
         if summary.is_empty() {
@@ -3737,41 +3785,18 @@ impl RepoTab {
             if push.clicked() {
                 acts.push(Action::Push);
             }
+            push.clone()
+                .on_hover_text(crate::i18n::tr("Right-click for push options"));
             egui::Popup::context_menu(&push)
                 .style(crate::theme::menu_style)
                 .show(|ui| {
-                    if let Some(current) = &self.refs.current {
-                        let upstream_exists = self.refs.local.iter().any(|b| {
-                            &b.name == current && !b.upstream.is_empty() && !b.upstream_gone()
-                        });
-                        for remote in &self.remotes {
-                            if ui
-                                .add_enabled(
-                                    idle,
-                                    egui::Button::new(crate::i18n::message(
-                                        "Push to {remote}",
-                                        &[("remote", &remote.name)],
-                                    )),
-                                )
-                                .clicked()
-                            {
-                                let mut args = vec![
-                                    "push".to_owned(),
-                                    remote.name.clone(),
-                                    format!("refs/heads/{current}:refs/heads/{current}"),
-                                ];
-                                if !upstream_exists {
-                                    args.insert(1, "-u".to_owned());
-                                }
-                                acts.push(Action::Ops {
-                                    label: format!("Push {current} to {}", remote.name),
-                                    ops: vec![args],
-                                    refresh: Refresh::All,
-                                });
-                            }
-                        }
-                    }
+                    self.push_options(ui, acts, idle);
                 });
+            let push_menu = icons::tool_button(ui, "chevron-down", "", idle && has_remote)
+                .on_hover_text(crate::i18n::tr("Push options"));
+            egui::Popup::menu(&push_menu)
+                .style(crate::theme::menu_style)
+                .show(|ui| self.push_options(ui, acts, idle));
             widgets::toolbar_separator(ui);
             let head = self.refs.head.clone();
             if icons::tool_button(ui, "git-branch-plus", "Branch", idle && !head.is_empty())
@@ -4406,6 +4431,23 @@ pub(crate) fn short(hash: &str) -> &str {
     hash.get(..8).unwrap_or(hash)
 }
 
+fn force_push_dialog(branch: &str, remote: &str) -> Dialog {
+    let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+    Dialog::confirm(
+        "Force push",
+        crate::i18n::message(
+            "Rewrite branch “{branch}” on “{remote}”? The default uses --force-with-lease to reject the push if the remote differs from the locally tracked version. This can overwrite published commits.",
+            &[("branch", branch), ("remote", remote)],
+        ),
+        "Force push",
+        ops(&[&["push", "--force-with-lease", "--", remote, &refspec]]),
+        Some((
+            "Force without lease (may overwrite others’ changes)".to_owned(),
+            ops(&[&["push", "--force", "--", remote, &refspec]]),
+        )),
+    )
+}
+
 /// `&[&["checkout", "main"]]` → owned argument lists.
 pub(crate) fn ops(list: &[&[&str]]) -> Vec<Vec<String>> {
     list.iter()
@@ -4460,6 +4502,31 @@ impl RepaintTargets {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn force_push_requires_confirmation_and_defaults_to_lease() -> Result<(), &'static str> {
+        let super::Dialog::Confirm {
+            ops,
+            alternative: Some((_, force)),
+            use_alternative,
+            ..
+        } = super::force_push_dialog("feature/test", "upstream")
+        else {
+            return Err("expected force push confirmation");
+        };
+        assert!(!use_alternative);
+        assert_eq!(
+            ops[0],
+            [
+                "push",
+                "--force-with-lease",
+                "--",
+                "upstream",
+                "refs/heads/feature/test:refs/heads/feature/test"
+            ]
+        );
+        assert_eq!(force[0][1], "--force");
+        Ok(())
+    }
     #[test]
     fn detached_diffs_keep_independent_selections_and_viewports()
     -> Result<(), Box<dyn std::error::Error>> {

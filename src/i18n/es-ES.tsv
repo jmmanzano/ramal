@@ -408,6 +408,14 @@ Delete new file	Eliminar archivo nuevo
 Delete file	Eliminar archivo
 Discard changes	Descartar cambios
 Push to {remote}	Push a {remote}
+Push options	Opciones de push
+Use the arrow beside Push or right-click Push to choose a remote and force-push the current branch to the same name. The confirmation defaults to force-with-lease. Forcing without the lease can overwrite others’ changes.	Usa la flecha junto a Push o haz clic derecho en Push para elegir un remoto y forzar el envío de la rama actual a una rama del mismo nombre. La confirmación usa force-with-lease por defecto. Forzar sin protección puede sobrescribir cambios ajenos.
+Right-click for push options	Haz clic derecho para ver las opciones de push
+Force push…	Forzar push…
+Force push to {remote}…	Forzar push a {remote}…
+Force push	Forzar push
+Force without lease (may overwrite others’ changes)	Forzar sin protección (puede sobrescribir cambios ajenos)
+Rewrite branch “{branch}” on “{remote}”? The default uses --force-with-lease to reject the push if the remote differs from the locally tracked version. This can overwrite published commits.	¿Reescribir la rama «{branch}» en «{remote}»? Por defecto se usa --force-with-lease para rechazar el push si la rama remota difiere de la versión registrada localmente. Esto puede sobrescribir commits publicados.
 Delete from {remote}…	Eliminar de {remote}…
 Check out {branch}	Hacer checkout de {branch}
 Fast-forward {current} to {branch}	Fast-forward de {current} a {branch}
