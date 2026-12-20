@@ -911,7 +911,7 @@ impl RepoTab {
         let Some(forge) = self.forge else { return };
         let t = Tokens::get(ui.ctx());
         let title = match forge {
-            crate::forge::Forge::GitHub => "PULL REQUESTS",
+            crate::forge::Forge::GitHub | crate::forge::Forge::Gitea => "PULL REQUESTS",
             crate::forge::Forge::GitLab => "MERGE REQUESTS",
         };
         if !widgets::section(ui, "prs", "git-pull-request", title, self.prs.len(), true) {

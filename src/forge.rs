@@ -1,5 +1,5 @@
 //! Pull requests through the forges' own command-line tools: `gh` for GitHub, `glab` for
-//! GitLab. They hold the user's login, so ramal never stores a token.
+//! GitLab and `gt` for Gitea. They hold the user's login, so ramal never stores a token.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -11,6 +11,7 @@ use crate::git::Remote;
 pub enum Forge {
     GitHub,
     GitLab,
+    Gitea,
 }
 
 impl Forge {
@@ -18,13 +19,14 @@ impl Forge {
         match self {
             Forge::GitHub => "gh",
             Forge::GitLab => "glab",
+            Forge::Gitea => "gt",
         }
     }
 
     /// "pull request" or "merge request".
     pub fn noun(self) -> &'static str {
         match self {
-            Forge::GitHub => "pull request",
+            Forge::GitHub | Forge::Gitea => "pull request",
             Forge::GitLab => "merge request",
         }
     }
@@ -41,9 +43,40 @@ pub fn detect(remotes: &[Remote]) -> Option<Forge> {
         Some(Forge::GitHub)
     } else if url.contains("gitlab") {
         Some(Forge::GitLab)
+    } else if location(&remote.url).is_some_and(|(host, _)| host.contains("gitea")) {
+        Some(Forge::Gitea)
     } else {
         None
     }
+}
+
+/// Identify custom Gitea hosts using locally configured gt accounts, without network access.
+pub fn detect_with_gt(repo: &Path, remotes: &[Remote]) -> Option<Forge> {
+    if let Some(forge) = detect(remotes) {
+        return Some(forge);
+    }
+    let remote = remotes
+        .iter()
+        .find(|r| r.name == "origin")
+        .or_else(|| remotes.first())?;
+    let (host, _) = location(&remote.url)?;
+    let output = tool(Forge::Gitea, repo, &["auth", "status", "--json", "host"]).ok()?;
+    let accounts: serde_json::Value = serde_json::from_str(&output).ok()?;
+    matches_gt_host(&host, &accounts).then_some(Forge::Gitea)
+}
+
+fn matches_gt_host(host: &str, accounts: &serde_json::Value) -> bool {
+    accounts.as_array().is_some_and(|accounts| {
+        accounts.iter().any(|account| {
+            account
+                .get("host")
+                .and_then(|v| v.as_str())
+                .and_then(|instance| {
+                    location(&format!("{}/owner/repo", instance.trim_end_matches('/')))
+                })
+                .is_some_and(|(configured, _)| configured.eq_ignore_ascii_case(host))
+        })
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,6 +94,9 @@ fn tool(forge: Forge, repo: &Path, args: &[&str]) -> Result<String, String> {
     let mut cmd = Command::new(forge.tool());
     cmd.current_dir(repo).args(args);
     cmd.env("GH_PROMPT_DISABLED", "1").env("NO_PROMPT", "1");
+    if forge == Forge::Gitea {
+        cmd.arg("--no-input");
+    }
     crate::shell_path::apply(&mut cmd);
     #[cfg(windows)]
     {
@@ -81,7 +117,7 @@ fn tool(forge: Forge, repo: &Path, args: &[&str]) -> Result<String, String> {
     }
 }
 
-pub fn list(repo: &Path, forge: Forge) -> Result<Vec<PullRequest>, String> {
+pub fn list(repo: &Path, forge: Forge, remote: &str) -> Result<Vec<PullRequest>, String> {
     let out = match forge {
         Forge::GitHub => tool(
             forge,
@@ -98,6 +134,22 @@ pub fn list(repo: &Path, forge: Forge) -> Result<Vec<PullRequest>, String> {
             ],
         )?,
         Forge::GitLab => tool(forge, repo, &["mr", "list", "--output", "json"])?,
+        Forge::Gitea => tool(
+            forge,
+            repo,
+            &[
+                "pr",
+                "list",
+                "--remote",
+                remote,
+                "--state",
+                "open",
+                "--limit",
+                "100",
+                "--json",
+                "number,title,head,author,url,draft",
+            ],
+        )?,
     };
     parse(forge, &out)
 }
@@ -130,6 +182,14 @@ fn parse(forge: Forge, json: &str) -> Result<Vec<PullRequest>, String> {
                     .and_then(|d| d.as_bool())
                     .unwrap_or(false),
             },
+            Forge::Gitea => PullRequest {
+                number: item.get("number").and_then(|n| n.as_u64()).unwrap_or(0),
+                title: s(item, &["title"]),
+                branch: s(item, &["head"]),
+                author: s(item, &["author"]),
+                url: s(item, &["url"]),
+                draft: item.get("draft").and_then(|d| d.as_bool()).unwrap_or(false),
+            },
             Forge::GitLab => PullRequest {
                 number: item.get("iid").and_then(|n| n.as_u64()).unwrap_or(0),
                 title: s(item, &["title"]),
@@ -146,6 +206,7 @@ fn parse(forge: Forge, json: &str) -> Result<Vec<PullRequest>, String> {
 pub fn create(
     repo: &Path,
     forge: Forge,
+    remote: &str,
     branch: &str,
     base: &str,
     title: &str,
@@ -155,6 +216,10 @@ pub fn create(
     let mut args: Vec<&str> = match forge {
         Forge::GitHub => vec![
             "pr", "create", "--head", branch, "--base", base, "--title", title, "--body", body,
+        ],
+        Forge::Gitea => vec![
+            "pr", "create", "--remote", remote, "--head", branch, "--base", base, "--title", title,
+            "--body", body,
         ],
         Forge::GitLab => vec![
             "mr",
@@ -296,7 +361,23 @@ mod tests {
             ]),
             Some(Forge::GitLab)
         );
+        assert_eq!(
+            detect(&[r("origin", "https://gitea.example.org/a/b")]),
+            Some(Forge::Gitea)
+        );
+        assert_eq!(
+            detect(&[r("origin", "https://example.org/gitea/project")]),
+            None
+        );
         assert_eq!(detect(&[r("origin", "C:/repos/bare.git")]), None);
+    }
+
+    #[test]
+    fn detects_configured_gt_hosts() {
+        let accounts = serde_json::json!([{ "host": "https://git.example.org:3000" }]);
+        assert!(matches_gt_host("git.example.org", &accounts));
+        assert!(!matches_gt_host("other.example.org", &accounts));
+        assert!(!matches_gt_host("example.org", &accounts));
     }
 
     #[test]
@@ -307,6 +388,17 @@ mod tests {
         assert_eq!(
             (prs[0].number, prs[0].branch.as_str(), prs[0].draft),
             (7, "fix/x", true)
+        );
+        let gt = r#"[{"number":9,"title":"Fix","head":"fix/x","author":"ana","url":"https://g/9","draft":true}]"#;
+        let prs = parse(Forge::Gitea, gt).unwrap_or_default();
+        assert_eq!(
+            (
+                prs[0].number,
+                prs[0].branch.as_str(),
+                prs[0].author.as_str(),
+                prs[0].draft
+            ),
+            (9, "fix/x", "ana", true)
         );
         let gl = r#"[{"iid":3,"title":"Add","source_branch":"feat","author":{"username":"bo"},"web_url":"u","draft":false}]"#;
         let mrs = parse(Forge::GitLab, gl).unwrap_or_default();

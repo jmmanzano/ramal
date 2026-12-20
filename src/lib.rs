@@ -12,6 +12,7 @@ mod desktop_entry;
 mod desktop_integration;
 mod enterprise;
 mod forge;
+mod forge_cli_setup;
 mod git;
 mod git_config;
 mod graph;

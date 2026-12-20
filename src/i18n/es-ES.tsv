@@ -884,7 +884,6 @@ Use + and − to adjust branch graph spacing, and enable the hand to drag its ba
 Terminal	Terminal
 In Repository settings › Repository author colours, enable Colour commits by author and choose colours for authors in the loaded history. Authors without a configured colour use the graph colour.	En Configuración del repositorio › Colores de autores del repositorio, activa Colorear commits por autor y selecciona los colores de los autores del historial cargado. Los autores sin color configurado utilizan el color del gráfico.
 Cmd+click	Cmd+clic
-
 Git log	Registro Git
 Show Git commands	Mostrar comandos Git
 Git commands	Comandos Git
@@ -895,3 +894,24 @@ Operations and queries	Operaciones y consultas
 All commands	Todos los comandos
 The Git log button shows recent commands across repositories. Choose operations, queries or all commands; use Clear to empty the temporary history.	El botón Registro Git muestra los comandos recientes de todos los repositorios. Elige operaciones, consultas o todos los comandos; usa Limpiar para vaciar el historial temporal.
 No commands at this level.	No hay comandos en este nivel.
+Pull requests use gh for GitHub, glab for GitLab and gt for Gitea. Install and sign in to the corresponding CLI. For a custom Gitea host, sign in with gt auth login so Ramal can identify it. gt requires Gitea 28 or later. The origin remote is used, or the first remote if origin is absent.	Las pull requests usan gh para GitHub, glab para GitLab y gt para Gitea. Instala la CLI correspondiente e inicia sesión. Para un servidor Gitea con dominio propio, inicia sesión con gt auth login para que Ramal pueda identificarlo. gt requiere Gitea 28 o posterior. Se usa el remoto origin o el primero si no existe origin.
+FORGE CLI SETUP	CONFIGURACIÓN DE CLI DE FORGES
+Install and sign in to the CLI for your hosting service. Run these commands in a terminal in the same environment as Ramal.	Instala la CLI de tu servicio e inicia sesión. Ejecuta estos comandos en una terminal del mismo entorno que Ramal.
+On Windows using WSL repositories, these CLIs run on Windows; when Ramal runs inside WSL, install them in that Linux distribution.	En Windows, aunque uses repositorios de WSL, estas CLI se ejecutan en Windows; si Ramal se ejecuta dentro de WSL, instálalas en esa distribución Linux.
+Checking availability…	Comprobando disponibilidad…
+Available	Disponible
+Not found or could not run	No se encuentra o no se puede ejecutar
+1. Install using the official instructions, or use this command if the package manager is installed:	1. Instala con las instrucciones oficiales o usa este comando si tienes instalado el gestor de paquetes:
+Use the official installation instructions for Windows.	Usa las instrucciones oficiales de instalación para Windows.
+Homebrew is required for this command; the official instructions list other installation methods.	Este comando requiere Homebrew; las instrucciones oficiales muestran otros métodos de instalación.
+Open installation instructions	Abrir instrucciones de instalación
+2. Sign in interactively in the terminal:	2. Inicia sesión de forma interactiva en la terminal:
+Gitea CLI requires Gitea 28 or later.	Gitea CLI requiere Gitea 28 o posterior.
+3. Check again after installation. If Ramal cannot find the CLI after PATH changes, restart Ramal.	3. Comprueba de nuevo tras la instalación. Si Ramal no encuentra la CLI después de cambiar PATH, reinicia Ramal.
+Copy command	Copiar comando
+In Settings, open Forge CLI setup to check the tools, open official installation instructions and copy installation and sign-in commands. Run them in a terminal in the same environment as Ramal; restart Ramal if a newly installed CLI is not found.	En Ajustes, abre Configuración de CLI de forges para comprobar las herramientas, abrir las instrucciones oficiales y copiar los comandos de instalación e inicio de sesión. Ejecútalos en una terminal del mismo entorno que Ramal; reinicia Ramal si no encuentra una CLI recién instalada.
+On Debian or Ubuntu, if the package is available in your repositories:	En Debian o Ubuntu, si el paquete está disponible en tus repositorios:
+Distribution packages may be older; check the official instructions for other options.	Los paquetes de la distribución pueden ser antiguos; consulta las instrucciones oficiales para ver otras opciones.
+Download the appropriate Linux package from the official Gitea instructions and install it with your package manager.	Descarga el paquete Linux adecuado desde las instrucciones oficiales de Gitea e instálalo con tu gestor de paquetes.
+Use the official instructions for your Linux distribution.	Usa las instrucciones oficiales para tu distribución Linux.
+1. Install the CLI using the instructions for your system:	1. Instala la CLI siguiendo las instrucciones para tu sistema:
