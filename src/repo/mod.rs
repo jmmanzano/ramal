@@ -104,7 +104,7 @@ const PR_REFRESH_DELAY: Duration = Duration::from_secs(3);
 enum Msg {
     Editor(editor::Reply),
     CommitAi(u64, Result<crate::commit_ai::GeneratedMessage, String>),
-    CommitAiReview(u64, Result<crate::enterprise::Review, String>),
+    CommitAiReview(u64, Result<AiReview, String>),
     Loaded(Result<Box<Loaded>, String>),
     More(Result<Vec<Commit>, String>),
     Status(Result<WorkStatus, String>),
@@ -140,6 +140,12 @@ enum Msg {
         kind: OpKind,
         quiet: bool,
     },
+}
+
+struct AiReview {
+    target: Option<crate::enterprise::Target>,
+    config: crate::commit_ai::Config,
+    prepared: crate::commit_ai::PreparedDiff,
 }
 
 struct Loaded {
@@ -641,7 +647,7 @@ pub struct RepoTab {
     ai_generation: u64,
     ai_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     ai_result: Option<Result<crate::commit_ai::GeneratedMessage, String>>,
-    ai_review: Option<crate::enterprise::Review>,
+    ai_review: Option<AiReview>,
     ai_confirm_apply: bool,
     amend: bool,
     dialog: Option<Dialog>,

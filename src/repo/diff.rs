@@ -247,7 +247,7 @@ type Split = Vec<(Option<usize>, Option<usize>)>;
 
 /// Pairs each run of removed lines with the added lines after it: marks what changed inside
 /// each pair, and lays out side-by-side rows.
-fn pair_lines(lines: &[DiffLine]) -> (Vec<Option<(usize, usize)>>, Split) {
+pub(super) fn pair_lines(lines: &[DiffLine]) -> (Vec<Option<(usize, usize)>>, Split) {
     let mut changed = vec![None; lines.len()];
     let mut split = Vec::new();
     let mut i = 0;
