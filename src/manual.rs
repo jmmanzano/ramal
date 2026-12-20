@@ -100,6 +100,8 @@ const FEATURES: &[(&str, &[&str])] = &[
         "Branches, remotes and more",
         &[
             "Left pane: local branches with ahead / behind counts, remotes, worktrees, stashes, pull requests and tags.",
+            "Pull requests use gh for GitHub, glab for GitLab and gt for Gitea. Install and sign in to the corresponding CLI. For a custom Gitea host, sign in with gt auth login so Ramal can identify it. gt requires Gitea 28 or later. The origin remote is used, or the first remote if origin is absent.",
+            "In Settings, open Forge CLI setup to check the tools, open official installation instructions and copy installation and sign-in commands. Run them in a terminal in the same environment as Ramal; restart Ramal if a newly installed CLI is not found.",
             "Conflicts open in a three-pane editor with Ours, Theirs and Both for each conflict.",
             "Right-click a file for its history and blame.",
             "Context menu shortcuts act on the item whose menu is open.",

@@ -83,7 +83,7 @@ El menú contextual de un commit ofrece las ramas remotas visibles que apuntan a
 - Remotos: añadir, editar nombre y URL, hacer fetch de uno o eliminarlo; debajo aparecen sus ramas, plegadas por defecto para cada remoto. El menú de cada rama permite elegir el remoto de push. El botón Push conserva su comportamiento habitual y, si aún no hay upstream y existen varios remotos, permite elegirlo; su menú contextual también ofrece todos los destinos. Enviar a otro remoto conserva el upstream existente.
 - Worktrees: añadir uno con una rama existente o nueva, abrirlo en una pestaña o terminal, bloquearlo, eliminarlo o limpiar sus referencias.
 - Stashes: guardar todos los archivos o una selección, con mensaje e incluidos los no rastreados; ver su contenido, aplicar, hacer pop o eliminar. Git incluye todos los archivos preparados en un stash parcial, por lo que la selección debe incluirlos; guardar un archivo renombrado requiere actualmente seleccionar todos los archivos.
-- Pull requests de GitHub mediante `gh` o merge requests de GitLab mediante `glab`: listarlas, abrirlas en el navegador, hacer checkout o crearlas desde una rama. Este flujo utiliza el remoto predeterminado (origin, o el primero si no existe origin); la selección de un remoto para pull requests aún no está disponible.
+- Pull requests de GitHub mediante `gh`, de Gitea mediante `gt` o merge requests de GitLab mediante `glab`: listarlas, abrirlas en el navegador, hacer checkout o crearlas desde una rama. Este flujo utiliza el remoto predeterminado (origin, o el primero si no existe origin); la selección de un remoto para pull requests aún no está disponible.
 - Tags: crear ligeros o anotados, elegir el remoto al publicarlos y enviarlos o eliminarlos en cualquiera de los remotos desde su menú.
 
 **Parches**
@@ -176,7 +176,7 @@ cargo run --release -- path/to/repo   # abrir directamente un repositorio
 cargo test
 ```
 
-Linux necesita los paquetes de sistema habituales de eframe, por ejemplo `libxkbcommon-dev`, `libgtk-3-dev` para los diálogos de archivos y `libdbus-1-dev` para las notificaciones. Para las pull requests se necesita la CLI de GitHub (`gh`) o GitLab (`glab`) con una sesión iniciada.
+Linux necesita los paquetes de sistema habituales de eframe, por ejemplo `libxkbcommon-dev`, `libgtk-3-dev` para los diálogos de archivos y `libdbus-1-dev` para las notificaciones. Para las pull requests se necesita la CLI de GitHub (`gh`), GitLab (`glab`) o Gitea (`gt`) con una sesión iniciada. `gt` requiere Gitea 28 o posterior. Para servidores Gitea con dominio propio, inicia sesión con `gt auth login`: Ramal identifica el servidor por las cuentas configuradas en `gt`. En Ajustes → Configuración de CLI de forges hay un asistente para comprobar las herramientas, abrir sus instrucciones oficiales y copiar los comandos de instalación e inicio de sesión. Ejecuta los comandos en una terminal del mismo entorno que Ramal; si instalas una CLI y no se detecta, reinicia la aplicación.
 
 Al ejecutar la aplicación Linux dentro de WSL, activa **Ajustes → WSL → Usar integración de escritorio Linux en WSL** si el selector de carpetas o los enlaces no utilizan el escritorio Linux. Esta opción usa `zenity` para seleccionar carpetas y `xdg-open` para abrir enlaces; instálalos dentro de la distribución Linux y configura su navegador predeterminado. Está desactivada por defecto. Si la asociación del navegador Linux apunta a un lanzador de Windows como `wslview`, cambia también el navegador predeterminado de Linux.
 
@@ -197,7 +197,7 @@ Pasos disponibles: `click:x,y`, `dclick:x,y`, `rclick:x,y`, `cclick:x,y` —con 
 | `src/git.rs` | Adaptador de la CLI de `git` y análisis de referencias, historial, estado, stashes, remotos y búsquedas. |
 | `src/branch_styles.rs` | Reglas de color, grosor y patrones de línea para las ramas del gráfico. |
 | `src/graph.rs` | Disposición de los carriles del gráfico de commits. |
-| `src/forge.rs` | Pull y merge requests mediante `gh` y `glab`. |
+| `src/forge.rs` | Pull y merge requests mediante `gh`, `glab` y `gt`. |
 | `src/avatars.rs` | Avatares de GitHub, GitLab o Gravatar, con caché en disco. |
 | `src/update.rs` | Comprobación de nuevas versiones. |
 | `src/desktop_entry.rs` | Entrada del menú de aplicaciones para el AppImage. |

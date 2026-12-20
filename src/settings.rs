@@ -461,6 +461,13 @@ impl Settings {
         git_config.ui(ui);
             });
 
+        egui::CollapsingHeader::new(crate::i18n::tr("FORGE CLI SETUP"))
+            .id_salt("settings-forge-cli-setup")
+            .default_open(false)
+            .show(ui, |ui| {
+                crate::forge_cli_setup::ui(ui, self.wsl_integration)
+            });
+
         egui::CollapsingHeader::new(crate::i18n::tr("AI COMMIT MESSAGES"))
             .id_salt("settings-section-5")
             .default_open(false)

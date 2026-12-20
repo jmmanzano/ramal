@@ -86,7 +86,7 @@ Branches are grouped by their first name component (such as `feature/` or `relea
 - Remotes: add one, edit its name or URL, fetch one remote or remove it. Remote branches appear underneath, collapsed by default for each remote. A branch menu lets you choose its push remote. The Push button behaves as usual; if there is no upstream and several remotes exist, it lets you choose one. Its context menu also lists all destinations. Pushing to another remote keeps the existing upstream.
 - Worktrees: add one with an existing or new branch, open it in a tab or terminal, lock it, remove it or prune its references.
 - Stashes: save all files or a selection, with a message and optional untracked files; inspect, apply, pop or delete a stash. Git includes all staged files in a partial stash, so the selection must include them. Saving one side of a renamed file currently requires selecting all files.
-- GitHub pull requests through `gh` and GitLab merge requests through `glab`: list, open in a browser, check out or create one from a branch. This flow uses the default remote (`origin`, or the first remote if there is no `origin`); choosing a remote for pull requests is not yet available.
+- GitHub pull requests through `gh`, Gitea pull requests through `gt`, and GitLab merge requests through `glab`: list, open in a browser, check out or create one from a branch. This flow uses the default remote (`origin`, or the first remote if there is no `origin`); choosing a remote for pull requests is not yet available.
 - Tags: create lightweight or annotated tags, choose a remote when publishing, and push or delete them on any remote from their menu.
 
 **Patches**
@@ -179,7 +179,7 @@ cargo run --release -- path/to/repo   # open a repository directly
 cargo test
 ```
 
-Linux needs the usual eframe system packages, such as `libxkbcommon-dev`, `libgtk-3-dev` for file dialogs and `libdbus-1-dev` for notifications. Pull requests require the GitHub CLI (`gh`) or GitLab CLI (`glab`) with an active session.
+Linux needs the usual eframe system packages, such as `libxkbcommon-dev`, `libgtk-3-dev` for file dialogs and `libdbus-1-dev` for notifications. Pull requests require the GitHub CLI (`gh`), GitLab CLI (`glab`) or Gitea CLI (`gt`) with an active session. `gt` requires Gitea 28 or later. For Gitea servers on custom domains, sign in with `gt auth login`: Ramal identifies the server from the accounts configured in `gt`. Settings → Forge CLI setup offers a guide to check the tools, open the official instructions, and copy installation and sign-in commands. Run the commands in a terminal in the same environment as Ramal; restart the application if a newly installed CLI is not detected.
 
 When running the Linux app inside WSL, enable **Settings → WSL → Use Linux desktop integration in WSL** if the folder picker or links do not use the Linux desktop. This option uses `zenity` to select folders and `xdg-open` to open links; install them inside the Linux distribution and configure its default browser. It is disabled by default. If the Linux browser association points to a Windows launcher such as `wslview`, also change the Linux default browser.
 
@@ -200,7 +200,7 @@ Available steps: `click:x,y`, `dclick:x,y`, `rclick:x,y`, `cclick:x,y` (Ctrl/Cmd
 | `src/git.rs` | `git` CLI adapter and parsing for references, history, status, stashes, remotes and searches. |
 | `src/branch_styles.rs` | Graph branch colour, width and line pattern rules. |
 | `src/graph.rs` | Commit graph lane layout. |
-| `src/forge.rs` | Pull and merge requests through `gh` and `glab`. |
+| `src/forge.rs` | Pull and merge requests through `gh`, `glab` and `gt`. |
 | `src/avatars.rs` | GitHub, GitLab or Gravatar avatars, cached on disk. |
 | `src/update.rs` | New version checks. |
 | `src/desktop_entry.rs` | AppImage applications menu entry. |

@@ -149,6 +149,7 @@ struct Loaded {
     worktrees: Vec<Worktree>,
     stashes: Vec<Stash>,
     remotes: Vec<Remote>,
+    forge: Option<Forge>,
     identity: Identity,
     /// How many commits were asked for (more exist when that many came back).
     requested: usize,
@@ -910,6 +911,7 @@ impl RepoTab {
         // Keep the pages already loaded.
         let count = self.history.len().clamp(git::LOG_PAGE, MAX_HISTORY);
         let revs = self.graph_filter.revs();
+        let managed = crate::enterprise::managed(ctx);
         spawn(&self.tx, ctx, move || {
             Msg::Loaded((|| {
                 let refs = git::refs(&path)?;
@@ -920,6 +922,11 @@ impl RepoTab {
                 let stashes = git::stashes(&path).unwrap_or_default();
                 let remotes = git::remotes(&path).unwrap_or_default();
                 let identity = git::identity(&path);
+                let forge = if managed {
+                    forge::detect(&remotes)
+                } else {
+                    forge::detect_with_gt(&path, &remotes)
+                };
                 Ok(Box::new(Loaded {
                     refs,
                     history,
@@ -927,6 +934,7 @@ impl RepoTab {
                     worktrees,
                     stashes,
                     remotes,
+                    forge,
                     identity,
                     requested: count,
                 }))
@@ -959,7 +967,12 @@ impl RepoTab {
         let Some(forge) = self.forge else { return };
         self.prs_loaded = Some(Instant::now());
         let path = self.path.clone();
-        spawn(&self.tx, ctx, move || Msg::Prs(forge::list(&path, forge)));
+        let Some(remote) = self.default_remote() else {
+            return;
+        };
+        spawn(&self.tx, ctx, move || {
+            Msg::Prs(forge::list(&path, forge, &remote))
+        });
     }
 
     /// Watches the folder so changes made elsewhere (editor, terminal) show up by themselves.
@@ -1914,6 +1927,7 @@ impl RepoTab {
                         crate::avatars::hint(&email, crate::avatars::Hint::Url(url));
                     }
                 }
+                Forge::Gitea => {}
                 Forge::GitLab => {
                     for email in emails {
                         crate::avatars::hint(&email, crate::avatars::Hint::GitLab(host.clone()));
@@ -2311,7 +2325,7 @@ impl RepoTab {
                         self.stash_view =
                             viewed.and_then(|h| self.stashes.iter().position(|s| s.hash == h));
                         self.identity = loaded.identity;
-                        let forge = forge::detect(&loaded.remotes);
+                        let forge = loaded.forge;
                         self.remotes = loaded.remotes;
                         if forge != self.forge {
                             self.forge = forge;
@@ -2943,7 +2957,7 @@ impl RepoTab {
                         ],
                     );
                     let result = pushed.and_then(|_| {
-                        forge::create(&path, forge, &branch, &base, &title, &body, draft)
+                        forge::create(&path, forge, &remote, &branch, &base, &title, &body, draft)
                     });
                     Msg::OpDone {
                         label,
