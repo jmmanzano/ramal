@@ -502,6 +502,22 @@ impl RepoTab {
                     refresh: Refresh::All,
                 });
             }
+            if ui
+                .add_enabled(
+                    idle,
+                    egui::Button::new(crate::i18n::message(
+                        "Force push to {remote}…",
+                        &[("remote", &remote.name)],
+                    )),
+                )
+                .clicked()
+            {
+                acts.push(Action::Dialog(super::force_push_dialog(
+                    &b.name,
+                    &remote.name,
+                )));
+                ui.close();
+            }
         }
         if let Some(forge) = self.forge {
             let existing = self.prs.iter().find(|p| p.branch == b.name);
