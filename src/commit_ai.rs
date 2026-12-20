@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 pub const MAX_DIFF: usize = 128 * 1024;
+const CODEX_MAX_INPUT_CHARS: usize = 1_048_576;
 const MAX_RESPONSE: u64 = 64 * 1024;
 const MAX_CLI_DIAGNOSTIC: usize = 64 * 1024;
 
@@ -74,6 +75,7 @@ pub struct Config {
     pub format: Format,
     pub instructions: String,
     pub timeout_seconds: u64,
+    pub max_diff_kib: usize,
     pub ollama_url: String,
     pub ollama_model: String,
     pub cli_model: String,
@@ -88,6 +90,7 @@ impl Default for Config {
             format: Format::Conventional,
             instructions: String::new(),
             timeout_seconds: 120,
+            max_diff_kib: 128,
             ollama_url: "http://127.0.0.1:11434".into(),
             ollama_model: String::new(),
             cli_model: String::new(),
@@ -119,7 +122,14 @@ fn sensitive(path: &str) -> bool {
         || name.ends_with(".jks")
 }
 
-pub fn staged_diff(repo: &std::path::Path) -> Result<String, String> {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PreparedDiff {
+    pub diff: String,
+    pub excluded: Vec<String>,
+    pub fingerprint: String,
+}
+
+pub(crate) fn prepare_diff(repo: &std::path::Path, limit: usize) -> Result<PreparedDiff, String> {
     let work = crate::git::status(repo)?;
     if work.staged.is_empty() {
         return Err("No staged changes".into());
@@ -134,26 +144,46 @@ pub fn staged_diff(repo: &std::path::Path) -> Result<String, String> {
     {
         return Err("A staged file may contain secrets; generation was stopped.".into());
     }
-    let paths: Vec<&str> = work
-        .staged
-        .iter()
-        .flat_map(|file| std::iter::once(file.path.as_str()).chain(file.old_path.as_deref()))
-        .collect();
-    let mut args = vec![
-        "--literal-pathspecs",
-        "diff",
-        "--cached",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--no-renames",
-        "--numstat",
-        "-z",
-        "--",
-    ];
-    args.extend(paths.iter().copied());
-    let stats = crate::git::run(Some(repo), &args)?;
-    if stats.split('\0').any(|entry| entry.starts_with("-\t-\t")) {
-        return Err("Staged binary files cannot be sent to AI.".into());
+    let fingerprint = crate::git::run(
+        Some(repo),
+        &[
+            "diff",
+            "--cached",
+            "--raw",
+            "--no-abbrev",
+            "--no-renames",
+            "-z",
+            "--no-ext-diff",
+            "--no-textconv",
+        ],
+    )?;
+    let mut paths = Vec::new();
+    let mut excluded = Vec::new();
+    for file in &work.staged {
+        let file_paths: Vec<&str> = std::iter::once(file.path.as_str())
+            .chain(file.old_path.as_deref())
+            .collect();
+        let mut args = vec![
+            "--literal-pathspecs",
+            "diff",
+            "--cached",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--numstat",
+            "-z",
+            "--",
+        ];
+        args.extend(file_paths.iter().copied());
+        let stats = crate::git::run(Some(repo), &args)?;
+        if stats.split('\0').any(|entry| entry.starts_with("-	-	")) {
+            excluded.push(file.path.clone());
+        } else {
+            paths.extend(file_paths);
+        }
+    }
+    if paths.is_empty() {
+        return Err("No text changes remain after excluding binary files.".into());
     }
     let mut args = vec![
         "--literal-pathspecs",
@@ -170,8 +200,11 @@ pub fn staged_diff(repo: &std::path::Path) -> Result<String, String> {
     if diff.trim().is_empty() {
         return Err("No staged changes".into());
     }
-    if diff.len() > MAX_DIFF {
-        return Err("The staged diff exceeds the 128 KiB limit.".into());
+    if diff.len() > limit {
+        return Err(format!(
+            "The staged diff exceeds the configured limit of {} KiB.",
+            limit / 1024
+        ));
     }
     if diff
         .lines()
@@ -182,7 +215,20 @@ pub fn staged_diff(repo: &std::path::Path) -> Result<String, String> {
     if diff.lines().any(is_private_key_header) {
         return Err("The staged diff may contain a private key; generation was stopped.".into());
     }
-    Ok(diff)
+    Ok(PreparedDiff {
+        diff,
+        excluded,
+        fingerprint,
+    })
+}
+
+#[cfg(test)]
+pub fn staged_diff(repo: &std::path::Path) -> Result<String, String> {
+    let prepared = prepare_diff(repo, MAX_DIFF)?;
+    if !prepared.excluded.is_empty() {
+        return Err("Staged binary files cannot be sent to AI.".into());
+    }
+    Ok(prepared.diff)
 }
 
 fn is_private_key_header(diff_line: &str) -> bool {
@@ -729,8 +775,8 @@ pub fn generate(
     if diff.trim().is_empty() {
         return Err("No staged changes".into());
     }
-    if diff.len() > MAX_DIFF {
-        return Err("The staged diff exceeds the 128 KiB limit.".into());
+    if diff.len() > config.max_diff_kib.clamp(1, 16384) * 1024 {
+        return Err("The staged diff exceeds the configured limit.".into());
     }
     match config.provider {
         Provider::Ollama => OllamaBackend.generate(config, diff, spanish_ui, cancelled),
@@ -1200,6 +1246,24 @@ impl Backend for CliBackend {
     }
 }
 
+pub(crate) fn check_codex_input(
+    config: &Config,
+    diff: &str,
+    spanish_ui: bool,
+) -> Result<(), String> {
+    let count = prompt(config, diff, spanish_ui).chars().count();
+    if count > CODEX_MAX_INPUT_CHARS {
+        return Err(crate::i18n::message(
+            "Codex accepts up to {limit} characters per request. This prompt contains {count}. Reduce the staged changes or instructions.",
+            &[
+                ("limit", &CODEX_MAX_INPUT_CHARS.to_string()),
+                ("count", &count.to_string()),
+            ],
+        ));
+    }
+    Ok(())
+}
+
 impl CliBackend {
     fn generate_message(
         &self,
@@ -1209,6 +1273,9 @@ impl CliBackend {
         cancelled: &AtomicBool,
         diagnostics: CliDiagnostics,
     ) -> Result<GeneratedMessage, String> {
+        if matches!(self, Self::Codex) {
+            check_codex_input(config, diff, spanish_ui)?;
+        }
         let prompt = prompt(config, diff, spanish_ui);
         let mut effective_config = config.clone();
         if matches!(self, Self::Codex) && effective_config.cli_model.trim().is_empty() {
@@ -1469,9 +1536,29 @@ mod tests {
         std::fs::write(dir.join("source.txt"), "unstaged secret\n")?;
         let diff = staged_diff(&dir)?;
         assert!(diff.contains("staged version") && !diff.contains("unstaged secret"));
+        git(&["add", "--", "data.bin"])?;
+        let prepared = prepare_diff(&dir, MAX_DIFF)?;
+        assert_eq!(prepared.excluded, vec!["data.bin".to_owned()]);
+        assert!(
+            prepared.diff.contains("staged version") && !prepared.diff.contains("GIT binary patch")
+        );
+        assert!(prepare_diff(&dir, 1).is_err());
+        std::fs::write(dir.join("data.bin"), b"\0changed")?;
+        git(&["add", "--", "data.bin"])?;
+        assert_ne!(prepared, prepare_diff(&dir, MAX_DIFF)?);
         std::fs::remove_dir_all(dir)?;
         Ok(())
     }
+    #[test]
+    fn codex_limit_counts_the_complete_prompt_in_characters() {
+        let config = Config::default();
+        assert!(check_codex_input(&config, "cambio", true).is_ok());
+        let overhead = prompt(&config, "", true).chars().count();
+        let fitting = "ñ".repeat(CODEX_MAX_INPUT_CHARS - overhead);
+        assert!(check_codex_input(&config, &fitting, true).is_ok());
+        assert!(check_codex_input(&config, &(fitting + "x"), true).is_err());
+    }
+
     #[test]
     fn defaults_and_prompts_are_stable() -> Result<(), Box<dyn std::error::Error>> {
         let config: Config = serde_json::from_str("{}")?;

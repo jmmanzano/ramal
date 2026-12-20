@@ -316,6 +316,8 @@ In a file's diff, stage, unstage or discard one hunk, or click the lines you wan
 A diff shows only the changes or the whole file, unified or side by side, and remembers both. Drag over its lines to select text and Ctrl+C to copy it; the strip by the scrollbar marks where the changes are, and the arrows (Alt+Up / Alt+Down) jump between them.	El diff muestra los cambios o el archivo completo, unificado o en paralelo, y recuerda ambas opciones. Arrastra para seleccionar texto y usa Ctrl+C para copiarlo; la barra de desplazamiento marca los cambios y las flechas (Alt+Arriba / Alt+Abajo) permiten saltar entre ellos.
 Use the open-in-new-window button in a diff to open an independent comparison, with file history on the left and commit files on the right. Open multiple windows and switch tabs without losing their selections. Close each window when finished.	Usa el botón de abrir en una ventana nueva para crear una comparación independiente, con el historial del archivo a la izquierda y los archivos del commit a la derecha. Puedes abrir varias ventanas y cambiar de pestaña sin perder sus selecciones. Cierra cada ventana al terminar.
 View changed files as a list of paths or a tree of folders using the switch above them.	Usa el selector sobre los archivos modificados para verlos como lista de rutas o árbol de carpetas.
+In the folder tree, use a folder's checkbox to select or clear all its files, including subfolders. Then use Stage selected or Unstage selected.	En el árbol, usa la casilla de una carpeta para seleccionar o deseleccionar todos sus archivos, incluidos los de las subcarpetas. Después usa Preparar seleccionados o Sacar seleccionados de preparación.
+Select all files in folder	Seleccionar todos los archivos de la carpeta
 Double-click a line of a diff (or right-click it) to open the file in your editor at that line; the <> button opens it at the first change. The editor is set in Settings.	Haz doble clic o clic derecho en una línea del diff para abrir el archivo en el editor en esa línea; el botón <> lo abre en el primer cambio. El editor se elige en Configuración.
 Write the summary and description and commit; amend the last commit; pick the identity you commit as.	Escribe el resumen y la descripción para hacer commit; modifica el último commit o elige la identidad que lo firma.
 Double-click a commit's message in the right pane to edit it (any commit of the checked-out branch with no merges after it).	Haz doble clic en el mensaje de un commit del panel derecho para editarlo (si pertenece a la rama extraída y no tiene merges posteriores).
@@ -406,6 +408,14 @@ Delete new file	Eliminar archivo nuevo
 Delete file	Eliminar archivo
 Discard changes	Descartar cambios
 Push to {remote}	Push a {remote}
+Push options	Opciones de push
+Use the arrow beside Push or right-click Push to choose a remote and force-push the current branch to the same name. The confirmation defaults to force-with-lease. Forcing without the lease can overwrite others’ changes.	Usa la flecha junto a Push o haz clic derecho en Push para elegir un remoto y forzar el envío de la rama actual a una rama del mismo nombre. La confirmación usa force-with-lease por defecto. Forzar sin protección puede sobrescribir cambios ajenos.
+Right-click for push options	Haz clic derecho para ver las opciones de push
+Force push…	Forzar push…
+Force push to {remote}…	Forzar push a {remote}…
+Force push	Forzar push
+Force without lease (may overwrite others’ changes)	Forzar sin protección (puede sobrescribir cambios ajenos)
+Rewrite branch “{branch}” on “{remote}”? The default uses --force-with-lease to reject the push if the remote differs from the locally tracked version. This can overwrite published commits.	¿Reescribir la rama «{branch}» en «{remote}»? Por defecto se usa --force-with-lease para rechazar el push si la rama remota difiere de la versión registrada localmente. Esto puede sobrescribir commits publicados.
 Delete from {remote}…	Eliminar de {remote}…
 Check out {branch}	Hacer checkout de {branch}
 Fast-forward {current} to {branch}	Fast-forward de {current} a {branch}
@@ -884,3 +894,40 @@ Use + and − to adjust branch graph spacing, and enable the hand to drag its ba
 Terminal	Terminal
 In Repository settings › Repository author colours, enable Colour commits by author and choose colours for authors in the loaded history. Authors without a configured colour use the graph colour.	En Configuración del repositorio › Colores de autores del repositorio, activa Colorear commits por autor y selecciona los colores de los autores del historial cargado. Los autores sin color configurado utilizan el color del gráfico.
 Cmd+click	Cmd+clic
+Git log	Registro Git
+Show Git commands	Mostrar comandos Git
+Git commands	Comandos Git
+No Git commands yet.	Todavía no hay comandos Git.
+The Git log button shows recent commands issued by Ramal across repositories; clear the temporary history with Clear.	El botón Registro Git muestra los comandos recientes ejecutados por Ramal en todos los repositorios; usa Limpiar para borrar el historial temporal.
+Operations	Operaciones
+Operations and queries	Operaciones y consultas
+All commands	Todos los comandos
+The Git log button shows recent commands across repositories. Choose operations, queries or all commands; use Clear to empty the temporary history.	El botón Registro Git muestra los comandos recientes de todos los repositorios. Elige operaciones, consultas o todos los comandos; usa Limpiar para vaciar el historial temporal.
+No commands at this level.	No hay comandos en este nivel.
+Pull requests use gh for GitHub, glab for GitLab and gt for Gitea. Install and sign in to the corresponding CLI. For a custom Gitea host, sign in with gt auth login so Ramal can identify it. gt requires Gitea 28 or later. The origin remote is used, or the first remote if origin is absent.	Las pull requests usan gh para GitHub, glab para GitLab y gt para Gitea. Instala la CLI correspondiente e inicia sesión. Para un servidor Gitea con dominio propio, inicia sesión con gt auth login para que Ramal pueda identificarlo. gt requiere Gitea 28 o posterior. Se usa el remoto origin o el primero si no existe origin.
+FORGE CLI SETUP	CONFIGURACIÓN DE CLI DE FORGES
+Install and sign in to the CLI for your hosting service. Run these commands in a terminal in the same environment as Ramal.	Instala la CLI de tu servicio e inicia sesión. Ejecuta estos comandos en una terminal del mismo entorno que Ramal.
+On Windows using WSL repositories, these CLIs run on Windows; when Ramal runs inside WSL, install them in that Linux distribution.	En Windows, aunque uses repositorios de WSL, estas CLI se ejecutan en Windows; si Ramal se ejecuta dentro de WSL, instálalas en esa distribución Linux.
+Checking availability…	Comprobando disponibilidad…
+Available	Disponible
+Not found or could not run	No se encuentra o no se puede ejecutar
+1. Install using the official instructions, or use this command if the package manager is installed:	1. Instala con las instrucciones oficiales o usa este comando si tienes instalado el gestor de paquetes:
+Use the official installation instructions for Windows.	Usa las instrucciones oficiales de instalación para Windows.
+Homebrew is required for this command; the official instructions list other installation methods.	Este comando requiere Homebrew; las instrucciones oficiales muestran otros métodos de instalación.
+Open installation instructions	Abrir instrucciones de instalación
+2. Sign in interactively in the terminal:	2. Inicia sesión de forma interactiva en la terminal:
+Gitea CLI requires Gitea 28 or later.	Gitea CLI requiere Gitea 28 o posterior.
+3. Check again after installation. If Ramal cannot find the CLI after PATH changes, restart Ramal.	3. Comprueba de nuevo tras la instalación. Si Ramal no encuentra la CLI después de cambiar PATH, reinicia Ramal.
+Copy command	Copiar comando
+In Settings, open Forge CLI setup to check the tools, open official installation instructions and copy installation and sign-in commands. Run them in a terminal in the same environment as Ramal; restart Ramal if a newly installed CLI is not found.	En Ajustes, abre Configuración de CLI de forges para comprobar las herramientas, abrir las instrucciones oficiales y copiar los comandos de instalación e inicio de sesión. Ejecútalos en una terminal del mismo entorno que Ramal; reinicia Ramal si no encuentra una CLI recién instalada.
+On Debian or Ubuntu, if the package is available in your repositories:	En Debian o Ubuntu, si el paquete está disponible en tus repositorios:
+Distribution packages may be older; check the official instructions for other options.	Los paquetes de la distribución pueden ser antiguos; consulta las instrucciones oficiales para ver otras opciones.
+Download the appropriate Linux package from the official Gitea instructions and install it with your package manager.	Descarga el paquete Linux adecuado desde las instrucciones oficiales de Gitea e instálalo con tu gestor de paquetes.
+Use the official instructions for your Linux distribution.	Usa las instrucciones oficiales para tu distribución Linux.
+1. Install the CLI using the instructions for your system:	1. Instala la CLI siguiendo las instrucciones para tu sistema:
+Maximum diff size (KiB)	Tamaño máximo del diff (KiB)
+Review the diff that will be sent to the AI provider.	Revisa el diff que se enviará al proveedor de IA.
+Binary files excluded from the request:	Archivos binarios excluidos de la solicitud:
+Send to AI	Enviar a la IA
+Before sending, review the diff and the list of excluded binary files. Confirm to send or cancel. In personal AI settings, set the maximum diff size in KiB; the default is 128.	Antes de enviar, revisa el diff y la lista de binarios excluidos. Confirma el envío o cancela. En los ajustes de IA personal, define el tamaño máximo del diff en KiB. El valor predeterminado es 128.
+Codex accepts up to {limit} characters per request. This prompt contains {count}. Reduce the staged changes or instructions.	Codex admite hasta {limit} caracteres por solicitud. Este mensaje contiene {count}. Reduce los cambios preparados o las instrucciones.

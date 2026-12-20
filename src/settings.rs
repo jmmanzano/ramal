@@ -461,6 +461,13 @@ impl Settings {
         git_config.ui(ui);
             });
 
+        egui::CollapsingHeader::new(crate::i18n::tr("FORGE CLI SETUP"))
+            .id_salt("settings-forge-cli-setup")
+            .default_open(false)
+            .show(ui, |ui| {
+                crate::forge_cli_setup::ui(ui, self.wsl_integration)
+            });
+
         egui::CollapsingHeader::new(crate::i18n::tr("AI COMMIT MESSAGES"))
             .id_salt("settings-section-5")
             .default_open(false)
@@ -602,6 +609,12 @@ impl Settings {
                                 ui.horizontal_wrapped(|ui| self.ollama_models(ui, url_changed));
                                 ui.end_row();
                             }
+                            ui.label(crate::i18n::tr("Maximum diff size (KiB)"));
+                            ui.add(
+                                egui::DragValue::new(&mut self.commit_ai.max_diff_kib)
+                                    .range(1..=16384),
+                            );
+                            ui.end_row();
                             ui.label(crate::i18n::tr("Timeout (seconds)"));
                             ui.add(
                                 egui::DragValue::new(&mut self.commit_ai.timeout_seconds)

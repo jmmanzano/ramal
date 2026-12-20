@@ -104,7 +104,7 @@ const PR_REFRESH_DELAY: Duration = Duration::from_secs(3);
 enum Msg {
     Editor(editor::Reply),
     CommitAi(u64, Result<crate::commit_ai::GeneratedMessage, String>),
-    CommitAiReview(u64, Result<crate::enterprise::Review, String>),
+    CommitAiReview(u64, Result<AiReview, String>),
     Loaded(Result<Box<Loaded>, String>),
     More(Result<Vec<Commit>, String>),
     Status(Result<WorkStatus, String>),
@@ -142,6 +142,12 @@ enum Msg {
     },
 }
 
+struct AiReview {
+    target: Option<crate::enterprise::Target>,
+    config: crate::commit_ai::Config,
+    prepared: crate::commit_ai::PreparedDiff,
+}
+
 struct Loaded {
     refs: Refs,
     history: Vec<Commit>,
@@ -149,6 +155,7 @@ struct Loaded {
     worktrees: Vec<Worktree>,
     stashes: Vec<Stash>,
     remotes: Vec<Remote>,
+    forge: Option<Forge>,
     identity: Identity,
     /// How many commits were asked for (more exist when that many came back).
     requested: usize,
@@ -640,7 +647,7 @@ pub struct RepoTab {
     ai_generation: u64,
     ai_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     ai_result: Option<Result<crate::commit_ai::GeneratedMessage, String>>,
-    ai_review: Option<crate::enterprise::Review>,
+    ai_review: Option<AiReview>,
     ai_confirm_apply: bool,
     amend: bool,
     dialog: Option<Dialog>,
@@ -674,6 +681,8 @@ pub struct RepoTab {
     terminals: Vec<Terminal>,
     active_terminal: usize,
     terminal_open: bool,
+    git_log_open: bool,
+    git_log_level: crate::git::CommandLevel,
     terminal_error: Option<String>,
 
     watcher: Option<notify::RecommendedWatcher>,
@@ -872,6 +881,8 @@ impl RepoTab {
             terminals: Vec::new(),
             active_terminal: 0,
             terminal_open: false,
+            git_log_open: false,
+            git_log_level: crate::git::CommandLevel::Operations,
             terminal_error: None,
             watcher: None,
             fs_rx: None,
@@ -906,6 +917,7 @@ impl RepoTab {
         // Keep the pages already loaded.
         let count = self.history.len().clamp(git::LOG_PAGE, MAX_HISTORY);
         let revs = self.graph_filter.revs();
+        let managed = crate::enterprise::managed(ctx);
         spawn(&self.tx, ctx, move || {
             Msg::Loaded((|| {
                 let refs = git::refs(&path)?;
@@ -916,6 +928,11 @@ impl RepoTab {
                 let stashes = git::stashes(&path).unwrap_or_default();
                 let remotes = git::remotes(&path).unwrap_or_default();
                 let identity = git::identity(&path);
+                let forge = if managed {
+                    forge::detect(&remotes)
+                } else {
+                    forge::detect_with_gt(&path, &remotes)
+                };
                 Ok(Box::new(Loaded {
                     refs,
                     history,
@@ -923,6 +940,7 @@ impl RepoTab {
                     worktrees,
                     stashes,
                     remotes,
+                    forge,
                     identity,
                     requested: count,
                 }))
@@ -955,7 +973,12 @@ impl RepoTab {
         let Some(forge) = self.forge else { return };
         self.prs_loaded = Some(Instant::now());
         let path = self.path.clone();
-        spawn(&self.tx, ctx, move || Msg::Prs(forge::list(&path, forge)));
+        let Some(remote) = self.default_remote() else {
+            return;
+        };
+        spawn(&self.tx, ctx, move || {
+            Msg::Prs(forge::list(&path, forge, &remote))
+        });
     }
 
     /// Watches the folder so changes made elsewhere (editor, terminal) show up by themselves.
@@ -1910,6 +1933,7 @@ impl RepoTab {
                         crate::avatars::hint(&email, crate::avatars::Hint::Url(url));
                     }
                 }
+                Forge::Gitea => {}
                 Forge::GitLab => {
                     for email in emails {
                         crate::avatars::hint(&email, crate::avatars::Hint::GitLab(host.clone()));
@@ -1996,6 +2020,54 @@ impl RepoTab {
                     true,
                 ))
             }
+        }
+    }
+
+    fn push_options(&self, ui: &mut egui::Ui, acts: &mut Vec<Action>, idle: bool) {
+        let Some(current) = &self.refs.current else {
+            return;
+        };
+        let upstream_exists = self
+            .refs
+            .local
+            .iter()
+            .any(|b| &b.name == current && !b.upstream.is_empty() && !b.upstream_gone());
+        for remote in &self.remotes {
+            ui.label(egui::RichText::new(&remote.name).strong());
+            if ui
+                .add_enabled(
+                    idle,
+                    egui::Button::new(crate::i18n::message(
+                        "Push to {remote}",
+                        &[("remote", &remote.name)],
+                    )),
+                )
+                .clicked()
+            {
+                let mut args = vec![
+                    "push".to_owned(),
+                    "--".to_owned(),
+                    remote.name.clone(),
+                    format!("refs/heads/{current}:refs/heads/{current}"),
+                ];
+                if !upstream_exists {
+                    args.insert(1, "-u".to_owned());
+                }
+                acts.push(Action::Ops {
+                    label: format!("Push {current} to {}", remote.name),
+                    ops: vec![args],
+                    refresh: Refresh::All,
+                });
+                ui.close();
+            }
+            if ui
+                .add_enabled(idle, egui::Button::new(crate::i18n::tr("Force push…")))
+                .clicked()
+            {
+                acts.push(Action::Dialog(force_push_dialog(current, &remote.name)));
+                ui.close();
+            }
+            ui.separator();
         }
     }
 
@@ -2162,6 +2234,7 @@ impl RepoTab {
         cwd: Option<PathBuf>,
         ctx: &egui::Context,
     ) {
+        self.git_log_open = false;
         let shell = shell.unwrap_or_else(|| crate::terminal::default_shell(ctx));
         let cwd = cwd.unwrap_or_else(|| self.path.clone());
         match Terminal::spawn(&cwd, &shell, ctx) {
@@ -2306,7 +2379,7 @@ impl RepoTab {
                         self.stash_view =
                             viewed.and_then(|h| self.stashes.iter().position(|s| s.hash == h));
                         self.identity = loaded.identity;
-                        let forge = forge::detect(&loaded.remotes);
+                        let forge = loaded.forge;
                         self.remotes = loaded.remotes;
                         if forge != self.forge {
                             self.forge = forge;
@@ -2874,6 +2947,10 @@ impl RepoTab {
             } => self.stash_push(&message, &paths, &snapshot, ctx),
             Action::OpenTab(path) => self.open_request = Some(path),
             Action::ToggleTerminal => {
+                if self.git_log_open {
+                    self.git_log_open = false;
+                    self.terminal_open = false;
+                }
                 self.terminal_open = !self.terminal_open;
                 if self.terminal_open && self.terminals.is_empty() {
                     self.start_terminal(None, None, ctx);
@@ -2934,7 +3011,7 @@ impl RepoTab {
                         ],
                     );
                     let result = pushed.and_then(|_| {
-                        forge::create(&path, forge, &branch, &base, &title, &body, draft)
+                        forge::create(&path, forge, &remote, &branch, &base, &title, &body, draft)
                     });
                     Msg::OpDone {
                         label,
@@ -3579,13 +3656,19 @@ impl RepoTab {
         .size_range(280.0..=900.0)
         .frame(side)
         .show(ui, |ui| self.detail_panel(ui, &mut acts));
-        if self.terminal_open && !detached {
+        if (self.terminal_open || self.git_log_open) && !detached {
             egui::Panel::bottom("repo_terminal")
                 .resizable(true)
                 .default_size(260.0)
                 .size_range(90.0..=900.0)
                 .frame(egui::Frame::new().fill(t.card))
-                .show(ui, |ui| self.terminal_panel(ui, &mut acts));
+                .show(ui, |ui| {
+                    if self.git_log_open {
+                        self.git_log_panel(ui);
+                    } else {
+                        self.terminal_panel(ui, &mut acts);
+                    }
+                });
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(t.dock))
@@ -3702,41 +3785,18 @@ impl RepoTab {
             if push.clicked() {
                 acts.push(Action::Push);
             }
+            push.clone()
+                .on_hover_text(crate::i18n::tr("Right-click for push options"));
             egui::Popup::context_menu(&push)
                 .style(crate::theme::menu_style)
                 .show(|ui| {
-                    if let Some(current) = &self.refs.current {
-                        let upstream_exists = self.refs.local.iter().any(|b| {
-                            &b.name == current && !b.upstream.is_empty() && !b.upstream_gone()
-                        });
-                        for remote in &self.remotes {
-                            if ui
-                                .add_enabled(
-                                    idle,
-                                    egui::Button::new(crate::i18n::message(
-                                        "Push to {remote}",
-                                        &[("remote", &remote.name)],
-                                    )),
-                                )
-                                .clicked()
-                            {
-                                let mut args = vec![
-                                    "push".to_owned(),
-                                    remote.name.clone(),
-                                    format!("refs/heads/{current}:refs/heads/{current}"),
-                                ];
-                                if !upstream_exists {
-                                    args.insert(1, "-u".to_owned());
-                                }
-                                acts.push(Action::Ops {
-                                    label: format!("Push {current} to {}", remote.name),
-                                    ops: vec![args],
-                                    refresh: Refresh::All,
-                                });
-                            }
-                        }
-                    }
+                    self.push_options(ui, acts, idle);
                 });
+            let push_menu = icons::tool_button(ui, "chevron-down", "", idle && has_remote)
+                .on_hover_text(crate::i18n::tr("Push options"));
+            egui::Popup::menu(&push_menu)
+                .style(crate::theme::menu_style)
+                .show(|ui| self.push_options(ui, acts, idle));
             widgets::toolbar_separator(ui);
             let head = self.refs.head.clone();
             if icons::tool_button(ui, "git-branch-plus", "Branch", idle && !head.is_empty())
@@ -3756,12 +3816,32 @@ impl RepoTab {
             }
             let terminal = icons::tool_button(ui, "square-terminal", "Terminal", true)
                 .on_hover_text(crate::i18n::tr("Terminal in the repository folder"));
-            if self.terminal_open {
+            if self.terminal_open && !self.git_log_open {
                 widgets::active_underline(ui, terminal.rect, t.accent);
             }
             if terminal.clicked() {
-                acts.push(Action::ToggleTerminal);
+                if self.git_log_open {
+                    self.git_log_open = false;
+                    self.terminal_open = true;
+                    if self.terminals.is_empty() {
+                        self.start_terminal(None, None, ui.ctx());
+                    }
+                } else {
+                    acts.push(Action::ToggleTerminal);
+                }
             }
+            let git_log = icons::tool_button(ui, "list", "Git log", true)
+                .on_hover_text(crate::i18n::tr("Show Git commands"));
+            if self.git_log_open {
+                widgets::active_underline(ui, git_log.rect, t.accent);
+            }
+            if git_log.clicked() {
+                self.git_log_open = !self.git_log_open;
+                if self.git_log_open {
+                    self.terminal_open = false;
+                }
+            }
+
             let patch_label = format!("{}   ", crate::i18n::tr("Patches"));
             let patch = icons::tool_button(ui, "file-diff", &patch_label, idle)
                 .on_hover_text(crate::i18n::tr("Patches"));
@@ -3918,6 +3998,57 @@ impl RepoTab {
                 }
             });
         });
+    }
+
+    fn git_log_panel(&mut self, ui: &mut Ui) {
+        let t = Tokens::get(ui.ctx());
+        ui.horizontal(|ui| {
+            ui.strong(crate::i18n::tr("Git commands"));
+            let level_name = |level| {
+                crate::i18n::tr(match level {
+                    crate::git::CommandLevel::Operations => "Operations",
+                    crate::git::CommandLevel::Queries => "Operations and queries",
+                    crate::git::CommandLevel::Detailed => "All commands",
+                })
+            };
+            egui::ComboBox::from_id_salt("git_log_level")
+                .selected_text(level_name(self.git_log_level))
+                .show_ui(ui, |ui| {
+                    for level in [
+                        crate::git::CommandLevel::Operations,
+                        crate::git::CommandLevel::Queries,
+                        crate::git::CommandLevel::Detailed,
+                    ] {
+                        ui.selectable_value(&mut self.git_log_level, level, level_name(level));
+                    }
+                });
+            if ui.button(crate::i18n::tr("Clear")).clicked() {
+                crate::git::clear_command_log();
+            }
+            if ui.button(crate::i18n::tr("Close")).clicked() {
+                self.git_log_open = false;
+            }
+        });
+        let commands: Vec<_> = crate::git::recent_commands()
+            .into_iter()
+            .filter(|command| command.level <= self.git_log_level)
+            .collect();
+        if commands.is_empty() {
+            ui.colored_label(t.text_dim, crate::i18n::tr("No commands at this level."));
+        }
+        egui::ScrollArea::both()
+            .id_salt("git_command_log")
+            .stick_to_bottom(true)
+            .show(ui, |ui| {
+                for command in commands {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(command.text).monospace())
+                            .selectable(true),
+                    );
+                }
+            });
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(500));
     }
 
     /// The bottom panel: terminal tabs and the active shell.
@@ -4300,6 +4431,23 @@ pub(crate) fn short(hash: &str) -> &str {
     hash.get(..8).unwrap_or(hash)
 }
 
+fn force_push_dialog(branch: &str, remote: &str) -> Dialog {
+    let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+    Dialog::confirm(
+        "Force push",
+        crate::i18n::message(
+            "Rewrite branch “{branch}” on “{remote}”? The default uses --force-with-lease to reject the push if the remote differs from the locally tracked version. This can overwrite published commits.",
+            &[("branch", branch), ("remote", remote)],
+        ),
+        "Force push",
+        ops(&[&["push", "--force-with-lease", "--", remote, &refspec]]),
+        Some((
+            "Force without lease (may overwrite others’ changes)".to_owned(),
+            ops(&[&["push", "--force", "--", remote, &refspec]]),
+        )),
+    )
+}
+
 /// `&[&["checkout", "main"]]` → owned argument lists.
 pub(crate) fn ops(list: &[&[&str]]) -> Vec<Vec<String>> {
     list.iter()
@@ -4354,6 +4502,31 @@ impl RepaintTargets {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn force_push_requires_confirmation_and_defaults_to_lease() -> Result<(), &'static str> {
+        let super::Dialog::Confirm {
+            ops,
+            alternative: Some((_, force)),
+            use_alternative,
+            ..
+        } = super::force_push_dialog("feature/test", "upstream")
+        else {
+            return Err("expected force push confirmation");
+        };
+        assert!(!use_alternative);
+        assert_eq!(
+            ops[0],
+            [
+                "push",
+                "--force-with-lease",
+                "--",
+                "upstream",
+                "refs/heads/feature/test:refs/heads/feature/test"
+            ]
+        );
+        assert_eq!(force[0][1], "--force");
+        Ok(())
+    }
     #[test]
     fn detached_diffs_keep_independent_selections_and_viewports()
     -> Result<(), Box<dyn std::error::Error>> {

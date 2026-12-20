@@ -1,9 +1,344 @@
 //! Thin wrapper over the `git` command line. Every call shells out to the installed git, so
 //! ramal behaves exactly like the user's own git (config, credentials, hooks).
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
+
+/// Recent Git invocations, kept in memory only. Never record the credential environment.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CommandLevel {
+    #[default]
+    Operations,
+    Queries,
+    Detailed,
+}
+
+#[derive(Clone)]
+pub struct LoggedCommand {
+    pub level: CommandLevel,
+    pub text: String,
+}
+
+static COMMAND_LOG: OnceLock<Mutex<VecDeque<LoggedCommand>>> = OnceLock::new();
+const COMMAND_LOG_LIMIT: usize = 2000;
+
+fn command_log() -> &'static Mutex<VecDeque<LoggedCommand>> {
+    COMMAND_LOG.get_or_init(|| Mutex::new(VecDeque::new()))
+}
+
+/// Returns the recent invocations from all repositories in this session.
+pub fn recent_commands() -> Vec<LoggedCommand> {
+    command_log()
+        .lock()
+        .map(|log| log.iter().cloned().collect())
+        .unwrap_or_default()
+}
+
+pub fn clear_command_log() {
+    if let Ok(mut log) = command_log().lock() {
+        log.clear();
+    }
+}
+
+fn safe_argument(value: &str) -> String {
+    // URL user information and query parameters can contain tokens.
+    let mut result = value.to_owned();
+    if let Some(scheme) = result.find("://") {
+        let authority = scheme + 3;
+        let end = result[authority..]
+            .find(['/', '?', '#'])
+            .map_or(result.len(), |i| authority + i);
+        if let Some(at) = result[authority..end].rfind('@') {
+            result.replace_range(authority..authority + at, "[redacted]");
+        }
+        if let Some(query) = result.find(['?', '#']) {
+            result.truncate(query);
+            result.push_str("?[redacted]");
+        }
+    }
+    if result.chars().any(|c| c.is_whitespace() || c == '\'') {
+        format!("{:?}", result)
+    } else {
+        result
+    }
+}
+
+fn command_level(args: &[&str]) -> CommandLevel {
+    use CommandLevel::{Detailed, Operations, Queries};
+    let Some(index) = args.iter().position(|arg| !arg.starts_with('-')) else {
+        return Detailed;
+    };
+    let command = args[index];
+    let rest = &args[index + 1..];
+    match command {
+        "apply" if rest.contains(&"--check") => Detailed,
+        // Only explicit user-facing operations appear at the default level. Unknown
+        // commands remain available in the detailed log instead of adding noise.
+        "add" | "am" | "apply" | "checkout" | "cherry-pick" | "clean" | "clone" | "commit"
+        | "fetch" | "init" | "merge" | "mv" | "pull" | "push" | "rebase" | "reset" | "restore"
+        | "revert" | "rm" | "switch" => Operations,
+        "branch"
+            if rest.iter().any(|arg| {
+                matches!(
+                    *arg,
+                    "-d" | "-D"
+                        | "-m"
+                        | "-M"
+                        | "-c"
+                        | "-C"
+                        | "--delete"
+                        | "--move"
+                        | "--copy"
+                        | "--set-upstream-to"
+                        | "--unset-upstream"
+                )
+            }) =>
+        {
+            Operations
+        }
+        "branch"
+            if rest.iter().any(|arg| {
+                matches!(
+                    *arg,
+                    "--list"
+                        | "-l"
+                        | "--show-current"
+                        | "-a"
+                        | "--all"
+                        | "-r"
+                        | "--remotes"
+                        | "-v"
+                        | "-vv"
+                        | "--contains"
+                        | "--no-contains"
+                        | "--merged"
+                        | "--no-merged"
+                        | "--points-at"
+                )
+            }) || rest.is_empty() =>
+        {
+            Queries
+        }
+        "branch" if rest.iter().any(|arg| !arg.starts_with('-')) => Operations,
+        "branch" => Queries,
+        "tag"
+            if rest.iter().any(|arg| {
+                matches!(
+                    *arg,
+                    "-d" | "--delete"
+                        | "-a"
+                        | "-s"
+                        | "-u"
+                        | "--annotate"
+                        | "--sign"
+                        | "-f"
+                        | "--force"
+                )
+            }) =>
+        {
+            Operations
+        }
+        "tag"
+            if rest.iter().any(|arg| {
+                matches!(
+                    *arg,
+                    "-l" | "--list" | "-n" | "--contains" | "--merged" | "--points-at"
+                )
+            }) || rest.is_empty() =>
+        {
+            Queries
+        }
+        "tag" if rest.iter().any(|arg| !arg.starts_with('-')) => Operations,
+        "tag" => Queries,
+        "remote"
+            if matches!(
+                rest.first(),
+                Some(
+                    &"add"
+                        | &"remove"
+                        | &"rm"
+                        | &"rename"
+                        | &"set-url"
+                        | &"set-head"
+                        | &"set-branches"
+                        | &"prune"
+                        | &"update"
+                )
+            ) =>
+        {
+            Operations
+        }
+        "remote" => Queries,
+        "worktree"
+            if matches!(
+                rest.first(),
+                Some(&"add" | &"remove" | &"move" | &"lock" | &"unlock" | &"prune" | &"repair")
+            ) =>
+        {
+            Operations
+        }
+        "worktree" => Queries,
+        "stash"
+            if matches!(
+                rest.first(),
+                None | Some(&"push" | &"save" | &"apply" | &"pop" | &"drop" | &"clear" | &"branch")
+            ) =>
+        {
+            Operations
+        }
+        "stash" => Queries,
+        "status" | "log" | "show" | "diff" | "blame" | "shortlog" | "describe" => Queries,
+        _ => Detailed,
+    }
+}
+
+fn record_command(dir: Option<&Path>, args: &[&str]) {
+    record_command_at_level(dir, args, command_level(args));
+}
+
+fn record_command_at_level(dir: Option<&Path>, args: &[&str], level: CommandLevel) {
+    let mut parts = vec!["git".to_owned()];
+    if let Some(dir) = dir {
+        parts.extend(["-C".into(), safe_argument(&dir.to_string_lossy())]);
+    }
+    let mut redact_next = false;
+    let is_config = args.iter().any(|arg| *arg == "config");
+    for (i, arg) in args.iter().enumerate() {
+        if redact_next {
+            parts.push("[redacted]".into());
+            redact_next = false;
+            continue;
+        }
+        if *arg == "-c" || *arg == "--config-env" {
+            parts.push((*arg).into());
+            redact_next = true;
+            continue;
+        }
+        if arg.starts_with("--config-env=") || (arg.starts_with("-c") && arg.len() > 2) {
+            parts.push("[redacted config]".into());
+            continue;
+        }
+        // Configuration values can be credentials, including values supplied without a URL.
+        if is_config && i > 0 && !arg.starts_with('-') && args[..i].iter().any(|v| v.contains('.'))
+        {
+            parts.push("[redacted]".into());
+            continue;
+        }
+        parts.push(safe_argument(arg));
+    }
+    if let Ok(mut log) = command_log().lock() {
+        if log.iter().filter(|entry| entry.level == level).count() >= COMMAND_LOG_LIMIT {
+            if let Some(index) = log.iter().position(|entry| entry.level == level) {
+                log.remove(index);
+            }
+        }
+        log.push_back(LoggedCommand {
+            level,
+            text: parts.join(" "),
+        });
+    }
+}
+
+#[cfg(test)]
+mod command_log_tests {
+    use super::{CommandLevel, command_level, safe_argument};
+
+    #[test]
+    fn categorizes_git_commands() {
+        assert_eq!(
+            command_level(&["rev-parse", "--git-common-dir"]),
+            CommandLevel::Detailed
+        );
+        assert_eq!(
+            command_level(&["status", "--porcelain"]),
+            CommandLevel::Queries
+        );
+        assert_eq!(
+            command_level(&["commit", "-m", "change"]),
+            CommandLevel::Operations
+        );
+        assert_eq!(
+            command_level(&["branch", "-d", "old"]),
+            CommandLevel::Operations
+        );
+        assert_eq!(
+            command_level(&["config", "user.email", "new@example.com"]),
+            CommandLevel::Detailed
+        );
+        assert_eq!(
+            command_level(&["config", "--get", "user.email"]),
+            CommandLevel::Detailed
+        );
+    }
+
+    #[test]
+    fn default_level_shows_only_typical_operations() {
+        for command in [
+            "checkout",
+            "merge",
+            "commit",
+            "reset",
+            "revert",
+            "cherry-pick",
+            "rebase",
+            "push",
+            "add",
+        ] {
+            assert_eq!(
+                command_level(&[command, "HEAD"]),
+                CommandLevel::Operations,
+                "{command}"
+            );
+        }
+        for args in [
+            vec!["config", "user.name"],
+            vec!["config", "--local", "user.email"],
+            vec!["config", "user.email", "a@example.com"],
+            vec!["update-index", "--refresh"],
+            vec!["read-tree", "HEAD"],
+            vec!["unexpected-command"],
+        ] {
+            assert_eq!(command_level(&args), CommandLevel::Detailed, "{args:?}");
+        }
+        assert_eq!(
+            command_level(&["branch", "--list", "feature/*"]),
+            CommandLevel::Queries
+        );
+        assert_eq!(
+            command_level(&["branch", "feature/new"]),
+            CommandLevel::Operations
+        );
+        assert_eq!(
+            command_level(&["apply", "--check", "patch"]),
+            CommandLevel::Detailed
+        );
+        assert_eq!(
+            command_level(&["remote", "get-url", "origin"]),
+            CommandLevel::Queries
+        );
+        assert_eq!(
+            command_level(&["remote", "add", "origin", "url"]),
+            CommandLevel::Operations
+        );
+        assert_eq!(command_level(&["stash", "list"]), CommandLevel::Queries);
+        assert_eq!(command_level(&["stash", "pop"]), CommandLevel::Operations);
+    }
+
+    #[test]
+    fn hides_credentials_in_urls() {
+        let value = safe_argument("https://user:token@example.com/repo.git?token=secret");
+        assert_eq!(value, "https://[redacted]@example.com/repo.git?[redacted]");
+        assert!(!value.contains("secret"));
+        assert!(!value.contains("user:token"));
+    }
+
+    #[test]
+    fn quotes_arguments_containing_whitespace() {
+        assert_eq!(safe_argument("hello world"), "\"hello world\"");
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 struct GitBackend {
@@ -617,6 +952,7 @@ fn prepare_command(
         set_git_env(&mut cmd, "RAMAL_GIT_PASSWORD", &c.password);
     }
     cmd.args(command_args(args)?);
+    record_command(dir, args);
     Ok(cmd)
 }
 
@@ -2308,6 +2644,8 @@ fn create_patch_scoped(
     let index = tmp.0.join("index");
     let git = |args: &[&str]| -> Result<Vec<u8>, String> {
         let mut cmd = git_cmd();
+        // These commands modify only the temporary patch index.
+        record_command_at_level(Some(repo), args, CommandLevel::Detailed);
         set_git_env(&mut cmd, "GIT_INDEX_FILE", git_path_arg(&index)?);
         let out = cmd
             .arg("-C")
@@ -2379,6 +2717,12 @@ fn apply_patch_scoped(repo: &Path, patch: &Path) -> Result<String, String> {
         return Err("Patches cannot include submodules".into());
     }
     for check in [true, false] {
+        let patch_arg = patch.to_string_lossy();
+        if check {
+            record_command(Some(repo), &["apply", "--check", "--", &patch_arg]);
+        } else {
+            record_command(Some(repo), &["apply", "--", &patch_arg]);
+        }
         let mut cmd = git_cmd();
         cmd.arg("-C").arg(git_path_arg(repo)?).arg("apply");
         if check {
