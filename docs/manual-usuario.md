@@ -1,6 +1,6 @@
 # Manual de usuario de Ramal
 
-Ramal es un cliente gráfico de Git. Utiliza el Git instalado en tu equipo y respeta su configuración, sus credenciales y sus hooks. Este manual describe las funciones de Ramal 1.3.5. Puedes consultar también la ayuda integrada pulsando **F1** o el icono del libro.
+Ramal es un cliente gráfico de Git. Utiliza el Git instalado en tu equipo y respeta su configuración, sus credenciales y sus hooks. Puedes consultar también la ayuda integrada pulsando **F1** o el icono del libro.
 
 ## Índice
 
@@ -58,15 +58,25 @@ Las acciones de descarte solicitan confirmación cuando corresponde. **Descartar
 
 El gráfico central muestra los commits y sus referencias. Selecciona un commit para ver su mensaje y archivos a la derecha; pulsa un archivo para ver su diferencia. Usa **↑/↓** para desplazarte por los commits. El historial se carga por páginas de 1500 commits; puedes solicitar commits anteriores hasta el límite de 100 000.
 
+![Historial de commits con el tema claro](../assets/screenshots/historial.png)
+
 **Ctrl+F** abre la búsqueda de mensajes, autores y hashes. Cambia a **Código** para buscar commits que añadieron o eliminaron un texto concreto; **Intro** y **Mayús+Intro** recorren los resultados. El menú contextual de un commit ofrece, entre otras acciones, crear una rama o tag, cherry-pick, revert, reset y rebase interactivo. Las opciones disponibles dependen del estado del repositorio.
 
 Para crear una rama, selecciona el commit base y utiliza el botón de rama o **Ctrl+Mayús+N**. Si está seleccionada la fila de cambios o no hay selección, se utiliza `HEAD`. En el panel izquierdo, haz doble clic en una rama para hacer checkout y clic derecho para ver sus operaciones. Pasando el puntero aparece un ojo para ocultarla del gráfico; su menú permite aislarla. La rama activa permanece visible. El filtro de ramas no elimina referencias Git.
+
+Para integrar un commit, arrástralo sobre la punta visible de una rama local y elige **Merge** o **Hacer cherry-pick**. Si varias ramas comparten la punta, elige la rama de destino. El árbol de trabajo debe estar limpio y no puede haber otra operación en curso. Ramal cambia a la rama de destino si es necesario y permanece en ella si la operación falla. El diálogo no permite hacer cherry-pick de un commit de merge.
+
+Con **Preparar el merge sin confirmar**, Git modifica los archivos y el área de preparación, pero deja la fusión pendiente para revisar los cambios, resolver los conflictos y confirmar o abortar la operación. En la vista horizontal, desactiva la mano para arrastrar commits.
+
+![Opciones al arrastrar un commit sobre una rama](../assets/screenshots/arrastrar-commit.png)
 
 **Precaución con el avance rápido desde una etiqueta:** si Git muestra mensajes en español, solo hay archivos sin seguimiento y existen stashes anteriores, esta acción puede aplicar y retirar el stash anterior por error. Hasta corregirlo, evita hacer doble clic en una etiqueta para avanzar la rama en esas condiciones.
 
 ### Vista horizontal de ramas
 
 Activa **Ajustes → Interfaz → Vista de ramas** y selecciona la vista **Ramas** en el centro. La rueda desplaza la línea temporal horizontalmente; las flechas izquierda y derecha recorren commits y las de arriba y abajo siguen conexiones entre ramas. Al elegir una rama en el panel izquierdo, el gráfico busca su punta y carga historia adicional si es necesario. Un anillo adicional indica tags: pasa el puntero para verlos.
+
+![Vista horizontal de ramas con el tema claro](../assets/screenshots/historial-ramas.png)
 
 Esta vista es experimental. Git no registra una rama propietaria para cada commit: Ramal asigna visualmente el historial compartido siguiendo primeros padres, con prioridad para `main`/`master`, `develop`/`development` y `release/`. Las líneas de merge representan padres adicionales cuando están cargados. La separación horizontal entre commits es uniforme, no una escala de tiempo. El fondo y la línea diferencian los commits alcanzables desde referencias remotas cargadas de los demás commits locales. La indicación depende del historial y las referencias disponibles tras el último fetch; si falta historia no puede determinarse toda la presencia remota. No cambia el upstream ni el remoto. En el panel izquierdo, las ramas de cada remoto aparecen plegadas por defecto.
 
@@ -81,6 +91,8 @@ Pasa el puntero sobre una conexión de merge, cherry-pick o revert para ver el c
 Para comparar dos commits, selecciona el primero y haz **Ctrl+clic** sobre el segundo, o utiliza **Comparar con…** en el menú contextual. La fila de cambios representa el árbol de trabajo. Desde el menú de una rama puedes comparar todas las diferencias o ver únicamente los cambios que la rama añade desde su divergencia, como en una pull request.
 
 Selecciona un archivo de la comparación para abrir su diff. Puedes elegir vista unificada o lado a lado, mostrar el archivo completo o solo los cambios y recorrer bloques con **Alt+↑/↓**. La banda junto al desplazamiento también señala cambios. Para consultar la evolución de un archivo, usa **Historial de archivo** en su menú; **Blame** muestra el último commit que modificó cada línea.
+
+![Comparación lado a lado de un archivo](../assets/screenshots/comparacion.png)
 
 En una comparación puedes restaurar al árbol de trabajo el archivo completo desde uno de los lados, previa confirmación. También puedes aplicar un bloque o líneas seleccionadas del lado elegido. Git rechaza un parche si su contexto no coincide con el contenido actual; los cambios preparados permanecen en el índice. En archivos binarios, nuevos, eliminados o renombrados y comparaciones que ignoran espacios, se ofrece restauración del archivo completo.
 

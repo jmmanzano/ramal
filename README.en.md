@@ -14,19 +14,23 @@ It is written in Rust with [egui/eframe](https://github.com/emilk/egui), the sam
 
 Commit history, branch graph and commit details:
 
-![Commit history and branch graph in Ramal](assets/screenshots/historial.png)
+![Commit history and branch graph in Ramal](assets/screenshots/historial-en.png)
 
 Experimental horizontal branch view:
 
-![Experimental branch view in Ramal](assets/screenshots/historial-ramas.png)
+![Experimental branch view in Ramal](assets/screenshots/historial-ramas-en.png)
+
+Drag a commit onto a branch tip to choose merge or cherry-pick, or prepare the merge without committing:
+
+![Dialog for applying a commit to a branch](assets/screenshots/arrastrar-commit-en.png)
 
 File history, showing the commits that changed it:
 
-![File revision history in Ramal](assets/screenshots/historial-archivo.png)
+![File revision history in Ramal](assets/screenshots/historial-archivo-en.png)
 
-External diff window, with file history on the left, the selected revision comparison in the centre and commit details on the right. Browse revisions from the history or with the header arrows:
+Side-by-side file comparison with commit details on the right. Diffs can also be opened in an independent window:
 
-![File comparison in Ramal](assets/screenshots/comparacion.png)
+![File comparison in Ramal](assets/screenshots/comparacion-en.png)
 
 ## Ramal highlights
 
@@ -192,7 +196,7 @@ When running the Linux app inside WSL, enable **Settings → WSL → Use Linux d
 cargo run --example ui_shot -- path/to/repo /tmp/shot click:500,266 shot key:Escape shot
 ```
 
-Available steps: `click:x,y`, `dclick:x,y`, `rclick:x,y`, `cclick:x,y` (Ctrl/Cmd), `sclick:x,y` (Shift), `drag:x1,y1,x2,y2`, `hover:x,y`, `wheel:x,y,dy` (negative scrolls down), `leave`, `open:path` (another repository in a new tab), `key:Name`, `ckey:Name` (Ctrl/Cmd), `type:text`, `wait:ms` and `shot`. The README screenshot was made this way using a demo repository.
+Available steps: `click:x,y`, `dclick:x,y`, `rclick:x,y`, `cclick:x,y` (Ctrl/Cmd), `sclick:x,y` (Shift), `drag:x1,y1,x2,y2`, `hover:x,y`, `wheel:x,y,dy` (negative scrolls down), `leave`, `open:path` (another repository in a new tab), `key:Name`, `ckey:Name` (Ctrl/Cmd), `type:text`, `wait:ms` and `shot`. The README screenshots were made this way using the light theme and a demo repository.
 
 ## Layout
 

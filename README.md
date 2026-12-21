@@ -20,11 +20,15 @@ Vista de ramas horizontal, experimental:
 
 ![Vista experimental de ramas en Ramal](assets/screenshots/historial-ramas.png)
 
+Al arrastrar un commit sobre la punta de una rama, elige entre merge y cherry-pick o prepara el merge sin confirmarlo:
+
+![Diálogo para aplicar un commit a una rama](assets/screenshots/arrastrar-commit.png)
+
 Historial de un archivo, con los commits que lo han modificado:
 
 ![Historial de revisiones de un archivo en Ramal](assets/screenshots/historial-archivo.png)
 
-Ventana externa de diferencias: muestra el historial del archivo a la izquierda, la comparación de la revisión seleccionada en el centro y el detalle del commit a la derecha. Puedes navegar por las revisiones desde el historial o con las flechas de la cabecera:
+Comparación de un archivo lado a lado, con el detalle del commit a la derecha. También puedes abrir las diferencias en una ventana independiente:
 
 ![Comparación de archivos en Ramal](assets/screenshots/comparacion.png)
 
@@ -189,7 +193,7 @@ Al ejecutar la aplicación Linux dentro de WSL, activa **Ajustes → WSL → Usa
 cargo run --example ui_shot -- path/to/repo /tmp/shot click:500,266 shot key:Escape shot
 ```
 
-Pasos disponibles: `click:x,y`, `dclick:x,y`, `rclick:x,y`, `cclick:x,y` —con Ctrl/Cmd—, `sclick:x,y` —con Shift—, `drag:x1,y1,x2,y2`, `hover:x,y`, `wheel:x,y,dy` —un valor negativo desplaza hacia abajo—, `leave`, `open:path` —otro repositorio en una pestaña nueva—, `key:Name`, `ckey:Name` —con Ctrl/Cmd—, `type:text`, `wait:ms` y `shot`. La captura del README se creó así, sobre un repositorio de demostración.
+Pasos disponibles: `click:x,y`, `dclick:x,y`, `rclick:x,y`, `cclick:x,y` —con Ctrl/Cmd—, `sclick:x,y` —con Shift—, `drag:x1,y1,x2,y2`, `hover:x,y`, `wheel:x,y,dy` —un valor negativo desplaza hacia abajo—, `leave`, `open:path` —otro repositorio en una pestaña nueva—, `key:Name`, `ckey:Name` —con Ctrl/Cmd—, `type:text`, `wait:ms` y `shot`. Las capturas del README se crearon así, con el tema claro y un repositorio de demostración.
 
 ## Estructura
 
