@@ -973,7 +973,10 @@ impl RepoTab {
         let Some(forge) = self.forge else { return };
         self.prs_loaded = Some(Instant::now());
         let path = self.path.clone();
-        let Some(remote) = self.default_remote() else {
+        let Some(remote) = self
+            .default_remote()
+            .and_then(|name| self.remotes.iter().find(|r| r.name == name).cloned())
+        else {
             return;
         };
         spawn(&self.tx, ctx, move || {
@@ -2995,7 +2998,9 @@ impl RepoTab {
                 self.op_started = Some(Instant::now());
                 let path = self.path.clone();
                 // Forge detection and PR listing use the default remote; publish there too.
-                let remote = self.default_remote();
+                let remote = self
+                    .default_remote()
+                    .and_then(|name| self.remotes.iter().find(|r| r.name == name).cloned());
                 let Some(remote) = remote else {
                     self.busy_op = None;
                     return;
@@ -3006,7 +3011,7 @@ impl RepoTab {
                         Some(&path),
                         &[
                             "push",
-                            &remote,
+                            &remote.name,
                             &format!("refs/heads/{branch}:refs/heads/{branch}"),
                         ],
                     );
