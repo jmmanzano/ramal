@@ -1204,6 +1204,28 @@ impl RepoTab {
                 self.commit_menu(&resp, i, idle, acts);
             }
         });
+        let drag_id = egui::Id::new(("graph-dragged-commit", &self.path));
+        if let Some(source) = ui.ctx().data(|d| d.get_temp::<String>(drag_id)) {
+            if let Some(pointer) = ui.input(|input| input.pointer.interact_pos()) {
+                let painter = ui
+                    .ctx()
+                    .layer_painter(egui::LayerId::new(egui::Order::Tooltip, drag_id));
+                painter.circle_filled(pointer, 10.0, t.accent);
+                painter.circle_stroke(pointer, 10.0, Stroke::new(2.0, t.accent_text));
+                painter.text(
+                    pointer + vec2(15.0, -8.0),
+                    Align2::LEFT_CENTER,
+                    super::short(&source),
+                    theme::mono(12.0),
+                    t.text,
+                );
+            }
+            if ui.input(|input| input.pointer.any_released() || input.key_pressed(Key::Escape)) {
+                ui.ctx().data_mut(|d| {
+                    d.remove_temp::<String>(drag_id);
+                });
+            }
+        }
         ui.data_mut(|d| d.insert_temp(offset_id, out.state.offset.y));
     }
 
@@ -1717,6 +1739,7 @@ impl RepoTab {
             let (rect, _) =
                 ui.allocate_exact_size(egui::vec2(canvas_w, canvas_h), egui::Sense::hover());
             let p = ui.painter_at(rect);
+            let drag_id = ui.id().with("timeline-dragged-commit");
             let mut links = Vec::<TimelineLink>::new();
             let x_of = |row: usize| rect.left() + left + positions[row];
             if let Some((row, lane)) = navigation_target {
@@ -2141,8 +2164,15 @@ impl RepoTab {
                     let response = ui.interact(
                         hit,
                         ui.id().with(("timeline-commit", lane, &c.hash)),
-                        egui::Sense::click(),
+                        if hand {
+                            egui::Sense::click()
+                        } else {
+                            egui::Sense::click_and_drag()
+                        },
                     );
+                    if response.drag_started() && !self.is_busy() {
+                        ui.data_mut(|d| d.insert_temp(drag_id, c.hash.clone()));
+                    }
                     let mut tooltip = format!(
                         "{} · {} · {}",
                         &c.hash[..c.hash.len().min(8)],
@@ -2172,6 +2202,80 @@ impl RepoTab {
                         acts.push(Action::Select(row));
                     }
                     self.commit_menu(&response, row, !self.is_busy(), acts);
+                }
+            }
+            if let Some(source) = ui.data(|d| d.get_temp::<String>(drag_id)) {
+                let pointer = ui.input(|input| input.pointer.interact_pos());
+                let released = ui.input(|input| input.pointer.any_released());
+                let cancelled = ui.input(|input| input.key_pressed(Key::Escape));
+                let mut target: Option<(String, Vec<String>)> = None;
+                if let Some(pointer) = pointer {
+                    let mut closest = f32::INFINITY;
+                    for (lane, (name, tip, _)) in branches.iter().enumerate() {
+                        if source == *tip
+                            || !self
+                                .refs
+                                .local
+                                .iter()
+                                .any(|b| b.name == *name && b.target == *tip)
+                        {
+                            continue;
+                        }
+                        let Some(&row) = index.get(tip.as_str()) else {
+                            continue;
+                        };
+                        let point = egui::pos2(
+                            x_of(row),
+                            rect.top() + 46.0 + visual_lane[lane] as f32 * lane_h + lane_h * 0.5,
+                        );
+                        let distance = point.distance(pointer);
+                        if distance <= 20.0
+                            && distance < closest
+                            && ui.clip_rect().contains(pointer)
+                        {
+                            closest = distance;
+                            let choices = self
+                                .refs
+                                .local
+                                .iter()
+                                .filter(|b| b.target == *tip)
+                                .map(|b| b.name.clone())
+                                .collect();
+                            target = Some((tip.clone(), choices));
+                        }
+                    }
+                    let painter = ui
+                        .ctx()
+                        .layer_painter(egui::LayerId::new(egui::Order::Tooltip, drag_id));
+                    painter.circle_filled(pointer, 10.0, t.accent);
+                    painter.circle_stroke(pointer, 10.0, Stroke::new(2.0, t.accent_text));
+                    painter.text(
+                        pointer + vec2(15.0, -8.0),
+                        Align2::LEFT_CENTER,
+                        super::short(&source),
+                        theme::mono(12.0),
+                        t.text,
+                    );
+                }
+                if released || cancelled {
+                    ui.data_mut(|d| {
+                        d.remove_temp::<String>(drag_id);
+                    });
+                    if !cancelled && let Some((tip, branches)) = target {
+                        let source_is_merge = index
+                            .get(source.as_str())
+                            .is_some_and(|&row| self.commits[row].parents.len() > 1);
+                        acts.push(Action::Dialog(Dialog::DroppedCommit {
+                            source,
+                            tip,
+                            branches,
+                            selected: 0,
+                            merge: true,
+                            no_commit: false,
+                            include_source: true,
+                            source_is_merge,
+                        }));
+                    }
                 }
             }
             // These are message references, not Git parent edges. Only draw them when both
@@ -3363,6 +3467,58 @@ impl RepoTab {
                 gp.circle_filled(node, 6.0, row_color);
                 if commit.hash == self.refs.head {
                     gp.circle_filled(node, 2.5, background);
+                }
+            }
+            if !is_wip && stash.is_none() {
+                let drag_id = egui::Id::new(("graph-dragged-commit", &self.path));
+                let hit = Rect::from_center_size(node, vec2(18.0, 18.0));
+                let response = ui.interact(
+                    hit,
+                    ui.id().with(("graph-node", &commit.hash)),
+                    Sense::click_and_drag(),
+                );
+                if response.clicked() {
+                    acts.push(Action::Select(i));
+                }
+                if response.drag_started() && !self.is_busy() {
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(drag_id, commit.hash.clone()));
+                }
+                if ui.input(|input| input.pointer.any_released() && !input.key_pressed(Key::Escape))
+                    && ui.clip_rect().contains(node)
+                    && ui.input(|input| {
+                        input
+                            .pointer
+                            .interact_pos()
+                            .is_some_and(|p| hit.contains(p))
+                    })
+                    && let Some(source) = ui.ctx().data(|d| d.get_temp::<String>(drag_id))
+                    && source != commit.hash
+                {
+                    let branches: Vec<String> = self
+                        .refs
+                        .local
+                        .iter()
+                        .filter(|b| b.target == commit.hash)
+                        .map(|b| b.name.clone())
+                        .collect();
+                    if !branches.is_empty() {
+                        let source_is_merge = self
+                            .index
+                            .get(&source)
+                            .and_then(|&row| self.commits.get(row))
+                            .is_some_and(|c| c.parents.len() > 1);
+                        acts.push(Action::Dialog(Dialog::DroppedCommit {
+                            source,
+                            tip: commit.hash.clone(),
+                            branches,
+                            selected: 0,
+                            merge: true,
+                            no_commit: false,
+                            include_source: true,
+                            source_is_merge,
+                        }));
+                    }
                 }
             }
         }
