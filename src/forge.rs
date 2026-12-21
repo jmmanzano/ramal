@@ -117,7 +117,18 @@ fn tool(forge: Forge, repo: &Path, args: &[&str]) -> Result<String, String> {
     }
 }
 
-pub fn list(repo: &Path, forge: Forge, remote: &str) -> Result<Vec<PullRequest>, String> {
+fn github_repo(remote: &Remote) -> Result<String, String> {
+    let (host, path) =
+        location(&remote.url).ok_or_else(|| "Invalid GitHub remote URL".to_owned())?;
+    Ok(format!("{host}/{path}"))
+}
+
+pub fn list(repo: &Path, forge: Forge, remote: &Remote) -> Result<Vec<PullRequest>, String> {
+    let github_target = if forge == Forge::GitHub {
+        Some(github_repo(remote)?)
+    } else {
+        None
+    };
     let out = match forge {
         Forge::GitHub => tool(
             forge,
@@ -125,6 +136,8 @@ pub fn list(repo: &Path, forge: Forge, remote: &str) -> Result<Vec<PullRequest>,
             &[
                 "pr",
                 "list",
+                "--repo",
+                github_target.as_deref().unwrap_or_default(),
                 "--state",
                 "open",
                 "--limit",
@@ -141,7 +154,7 @@ pub fn list(repo: &Path, forge: Forge, remote: &str) -> Result<Vec<PullRequest>,
                 "pr",
                 "list",
                 "--remote",
-                remote,
+                &remote.name,
                 "--state",
                 "open",
                 "--limit",
@@ -206,20 +219,46 @@ fn parse(forge: Forge, json: &str) -> Result<Vec<PullRequest>, String> {
 pub fn create(
     repo: &Path,
     forge: Forge,
-    remote: &str,
+    remote: &Remote,
     branch: &str,
     base: &str,
     title: &str,
     body: &str,
     draft: bool,
 ) -> Result<String, String> {
+    let github_target = if forge == Forge::GitHub {
+        Some(github_repo(remote)?)
+    } else {
+        None
+    };
     let mut args: Vec<&str> = match forge {
         Forge::GitHub => vec![
-            "pr", "create", "--head", branch, "--base", base, "--title", title, "--body", body,
+            "pr",
+            "create",
+            "--repo",
+            github_target.as_deref().unwrap_or_default(),
+            "--head",
+            branch,
+            "--base",
+            base,
+            "--title",
+            title,
+            "--body",
+            body,
         ],
         Forge::Gitea => vec![
-            "pr", "create", "--remote", remote, "--head", branch, "--base", base, "--title", title,
-            "--body", body,
+            "pr",
+            "create",
+            "--remote",
+            &remote.name,
+            "--head",
+            branch,
+            "--base",
+            base,
+            "--title",
+            title,
+            "--body",
+            body,
         ],
         Forge::GitLab => vec![
             "mr",
@@ -370,6 +409,31 @@ mod tests {
             None
         );
         assert_eq!(detect(&[r("origin", "C:/repos/bare.git")]), None);
+    }
+
+    #[test]
+    fn github_target_uses_the_selected_remote() {
+        let origin = Remote {
+            name: "origin".into(),
+            url: "git@github.com:owner/project.git".into(),
+        };
+        assert_eq!(
+            github_repo(&origin).as_deref(),
+            Ok("github.com/owner/project")
+        );
+        let enterprise = Remote {
+            name: "upstream".into(),
+            url: "https://github.example.org/team/project.git".into(),
+        };
+        assert_eq!(
+            github_repo(&enterprise).as_deref(),
+            Ok("github.example.org/team/project")
+        );
+        let invalid = Remote {
+            name: "origin".into(),
+            url: "/srv/repo.git".into(),
+        };
+        assert!(github_repo(&invalid).is_err());
     }
 
     #[test]
