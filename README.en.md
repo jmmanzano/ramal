@@ -14,19 +14,23 @@ It is written in Rust with [egui/eframe](https://github.com/emilk/egui), the sam
 
 Commit history, branch graph and commit details:
 
-![Commit history and branch graph in Ramal](assets/screenshots/historial.png)
+![Commit history and branch graph in Ramal](assets/screenshots/historial-en.png)
 
 Experimental horizontal branch view:
 
-![Experimental branch view in Ramal](assets/screenshots/historial-ramas.png)
+![Experimental branch view in Ramal](assets/screenshots/historial-ramas-en.png)
+
+Drag a commit onto a branch tip to choose merge or cherry-pick, or prepare the merge without committing:
+
+![Dialog for applying a commit to a branch](assets/screenshots/arrastrar-commit-en.png)
 
 File history, showing the commits that changed it:
 
-![File revision history in Ramal](assets/screenshots/historial-archivo.png)
+![File revision history in Ramal](assets/screenshots/historial-archivo-en.png)
 
-External diff window, with file history on the left, the selected revision comparison in the centre and commit details on the right. Browse revisions from the history or with the header arrows:
+Side-by-side file comparison with commit details on the right. Diffs can also be opened in an independent window:
 
-![File comparison in Ramal](assets/screenshots/comparacion.png)
+![File comparison in Ramal](assets/screenshots/comparacion-en.png)
 
 ## Ramal highlights
 
@@ -75,6 +79,7 @@ The commit context menu offers visible remote branches pointing to it for checko
 - Right-click a commit on the active branch to edit its message, move it or drop it without opening the interactive rebase editor. Ctrl+Z undoes each operation.
 - A commit's menu can create a branch or tag, check out, interactive rebase, cherry-pick, revert or reset the current branch to that commit (soft, mixed or hard, with confirmation). It also offers menus for branches at that commit and lets you copy the hash, message or branch name. A branch label's menu offers checkout, fast-forward, merge, rebase and interactive rebase onto it.
 - To apply a commit to the current branch, choose *Cherry-pick onto current branch* from its menu. In the dialog, *Include source commit reference* is checked by default and adds Git's standard reference to the original commit to the message; clear it to omit the reference. You can follow the reference from the details if the commit is accessible in history within the loading limit. If conflicts occur, resolve them and finish the cherry-pick from the commit box or abort it from the banner.
+- Drag a commit onto a visible local branch tip in the graph or branch timeline to choose merge or cherry-pick. If several branches share the tip, select the destination. Ramal requires a clean working tree and switches to that branch when necessary; it stays there if the operation fails. *Prepare merge without committing* changes the index and files but leaves the merge pending for review, conflict resolution, commit or abort. Turn off the hand tool to drag commits in the branch timeline. Cherry-picking merge commits is unavailable in this dialog.
 - **Compare:** Ctrl-click a second commit, or choose *Compare with…* from its menu, to show differing files and open each diff. The changes row represents the working tree. On a branch, *Changes x adds to main* shows changes since divergence, like a pull request; *Compare main with x* shows every difference. A checkbox switches between these views, and the right pane shows each side's exclusive commit count.
 - **Interactive rebase:** commits to rewrite appear newest first. Move them and mark them pick, reword (edit the message), squash, fixup or drop before starting the rebase. Ctrl+Z undoes changes.
 
@@ -191,7 +196,7 @@ When running the Linux app inside WSL, enable **Settings → WSL → Use Linux d
 cargo run --example ui_shot -- path/to/repo /tmp/shot click:500,266 shot key:Escape shot
 ```
 
-Available steps: `click:x,y`, `dclick:x,y`, `rclick:x,y`, `cclick:x,y` (Ctrl/Cmd), `sclick:x,y` (Shift), `drag:x1,y1,x2,y2`, `hover:x,y`, `wheel:x,y,dy` (negative scrolls down), `leave`, `open:path` (another repository in a new tab), `key:Name`, `ckey:Name` (Ctrl/Cmd), `type:text`, `wait:ms` and `shot`. The README screenshot was made this way using a demo repository.
+Available steps: `click:x,y`, `dclick:x,y`, `rclick:x,y`, `cclick:x,y` (Ctrl/Cmd), `sclick:x,y` (Shift), `drag:x1,y1,x2,y2`, `hover:x,y`, `wheel:x,y,dy` (negative scrolls down), `leave`, `open:path` (another repository in a new tab), `key:Name`, `ckey:Name` (Ctrl/Cmd), `type:text`, `wait:ms` and `shot`. The README screenshots were made this way using the light theme and a demo repository.
 
 ## Layout
 

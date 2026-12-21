@@ -406,6 +406,14 @@ pub(crate) enum Action {
     },
     CheckoutRemote(String),
     Dialog(Dialog),
+    ApplyDraggedCommit {
+        source: String,
+        branch: String,
+        expected_tip: String,
+        merge: bool,
+        no_commit: bool,
+        include_source: bool,
+    },
     Commit,
     CreatePatch {
         paths: Vec<String>,
@@ -1652,6 +1660,67 @@ impl RepoTab {
         self.run_ops(label, ops, refresh, OpKind::Normal(undo, before), ctx);
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn apply_dragged_commit(
+        &mut self,
+        source: String,
+        branch: String,
+        expected_tip: String,
+        merge: bool,
+        no_commit: bool,
+        include_source: bool,
+        ctx: &egui::Context,
+    ) {
+        if self.busy_op.is_some() {
+            return;
+        }
+        let label = if merge { "Merge" } else { "Cherry-pick" }.to_owned();
+        self.busy_op = Some(label.clone());
+        self.op_started = Some(Instant::now());
+        self.status = None;
+        let path = self.path.clone();
+        spawn(&self.tx, ctx, move || {
+            let result = execute_dragged_commit(
+                &path,
+                &source,
+                &branch,
+                &expected_tip,
+                merge,
+                no_commit,
+                include_source,
+            );
+            let kind = match &result {
+                Ok((_, None)) if !(merge && no_commit) => OpKind::Normal(
+                    Undo::HeadMove { mode: "--keep" },
+                    format!("{expected_tip}\u{0}{}", git::head(&path)),
+                ),
+                Ok((_, Some(previous)))
+                    if !(merge && no_commit) && git::head(&path) != expected_tip =>
+                {
+                    let after = git::head(&path);
+                    OpKind::Normal(
+                        Undo::Custom {
+                            undo: ops(&[
+                                &["checkout", previous],
+                                &["branch", "-f", &branch, &expected_tip],
+                            ]),
+                            redo: ops(&[&["checkout", &branch], &["reset", "--keep", &after]]),
+                        },
+                        String::new(),
+                    )
+                }
+                _ => OpKind::Normal(Undo::None, String::new()),
+            };
+            Msg::OpDone {
+                label,
+                result: result.map(|(out, _)| out),
+                refresh: Refresh::All,
+                kind,
+                quiet: false,
+            }
+        });
+    }
+
     fn checkout(&mut self, target: &str, ctx: &egui::Context) {
         let previous = self
             .refs
@@ -2886,6 +2955,24 @@ impl RepoTab {
             }
             Action::CheckoutRemote(name) => self.checkout_remote(&name, ctx),
             Action::Dialog(dialog) => self.dialog = Some(dialog),
+            Action::ApplyDraggedCommit {
+                source,
+                branch,
+                expected_tip,
+                merge,
+                no_commit,
+                include_source,
+            } => {
+                self.apply_dragged_commit(
+                    source,
+                    branch,
+                    expected_tip,
+                    merge,
+                    no_commit,
+                    include_source,
+                    ctx,
+                );
+            }
             Action::Commit => self.commit(ctx),
             Action::Fetch => {
                 self.last_fetch = Instant::now();
@@ -4236,6 +4323,67 @@ pub(crate) fn rebase_action(onto: &str, current: &str) -> Action {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn execute_dragged_commit(
+    path: &std::path::Path,
+    source: &str,
+    branch: &str,
+    expected_tip: &str,
+    merge: bool,
+    no_commit: bool,
+    include_source: bool,
+) -> Result<(String, Option<String>), String> {
+    let refs = git::refs(path)?;
+    let work = git::status(path)?;
+    if !work.is_clean() || work.in_progress.is_some() {
+        return Err(crate::i18n::tr(
+            "The working tree must be clean and no operation can be in progress.",
+        )
+        .to_owned());
+    }
+    if !refs
+        .local
+        .iter()
+        .any(|b| b.name == branch && b.target == expected_tip)
+    {
+        return Err(
+            crate::i18n::tr("The destination branch changed; drag the commit again.").to_owned(),
+        );
+    }
+    let switched = refs.current.as_deref() != Some(branch);
+    let previous = switched.then(|| refs.current.clone().unwrap_or_else(|| refs.head.clone()));
+    if switched {
+        git::run(Some(path), &["switch", "--", branch])?;
+    }
+    let args = dragged_commit_args(source, merge, no_commit, include_source);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    git::run(Some(path), &refs).map(|out| (out, previous))
+}
+
+fn dragged_commit_args(
+    source: &str,
+    merge: bool,
+    no_commit: bool,
+    include_source: bool,
+) -> Vec<String> {
+    let mut args = Vec::new();
+    if merge {
+        args.push("merge".to_owned());
+        if no_commit {
+            args.extend(["--no-ff".to_owned(), "--no-commit".to_owned()]);
+        } else {
+            args.push("--no-edit".to_owned());
+        }
+    } else {
+        args.push("cherry-pick".to_owned());
+        if include_source {
+            args.push("-x".to_owned());
+        }
+    }
+    args.push(source.to_owned());
+    args
+}
+
 fn abort_action(state: InProgress) -> Action {
     Action::Ops {
         label: format!("Abort {}", state.label().to_lowercase()),
@@ -4507,6 +4655,63 @@ impl RepaintTargets {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn dragged_merge_requires_clean_matching_branch_and_can_remain_uncommitted()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use super::{execute_dragged_commit, git};
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let repo = std::env::temp_dir().join(format!("ramal-drag-{}-{unique}", std::process::id()));
+        std::fs::create_dir_all(&repo)?;
+        let run = |args: &[&str]| git::run(Some(&repo), args);
+        run(&["init", "-b", "main"])?;
+        run(&["config", "user.name", "Test"])?;
+        run(&["config", "user.email", "test@example.invalid"])?;
+        std::fs::write(repo.join("file"), "base\n")?;
+        run(&["add", "file"])?;
+        run(&["commit", "-m", "base"])?;
+        let base = run(&["rev-parse", "HEAD"])?.trim().to_owned();
+        run(&["switch", "-c", "source"])?;
+        std::fs::write(repo.join("file"), "source\n")?;
+        run(&["commit", "-am", "source"])?;
+        let source = run(&["rev-parse", "HEAD"])?.trim().to_owned();
+        assert!(
+            execute_dragged_commit(&repo, &source, "main", "invalid", true, true, true).is_err()
+        );
+        std::fs::write(repo.join("untracked"), "unsaved")?;
+        assert!(execute_dragged_commit(&repo, &source, "main", &base, true, true, true).is_err());
+        assert_eq!(git::refs(&repo)?.current.as_deref(), Some("source"));
+        std::fs::remove_file(repo.join("untracked"))?;
+        let (_, previous) =
+            execute_dragged_commit(&repo, &source, "main", &base, true, true, true)?;
+        assert_eq!(previous.as_deref(), Some("source"));
+        assert_eq!(git::head(&repo), base);
+        assert_eq!(
+            git::status(&repo)?.in_progress,
+            Some(git::InProgress::Merge)
+        );
+        run(&["merge", "--abort"])?;
+        std::fs::write(repo.join("file"), "conflicting\n")?;
+        run(&["commit", "-am", "destination"])?;
+        let destination = git::head(&repo);
+        assert!(
+            execute_dragged_commit(&repo, &source, "main", &destination, true, true, true).is_err()
+        );
+        let status = git::status(&repo)?;
+        assert_eq!(status.in_progress, Some(git::InProgress::Merge));
+        assert!(!status.conflicted.is_empty());
+        run(&["merge", "--abort"])?;
+        run(&["reset", "--hard", &base])?;
+        execute_dragged_commit(&repo, &source, "main", &base, false, false, true)?;
+        assert!(
+            run(&["log", "-1", "--format=%B"])?
+                .contains(&format!("(cherry picked from commit {source})"))
+        );
+        std::fs::remove_dir_all(repo)?;
+        Ok(())
+    }
+
     #[test]
     fn force_push_requires_confirmation_and_defaults_to_lease() -> Result<(), &'static str> {
         let super::Dialog::Confirm {

@@ -22,6 +22,16 @@ pub enum Dialog {
         hash: String,
         include_source: bool,
     },
+    DroppedCommit {
+        source: String,
+        tip: String,
+        branches: Vec<String>,
+        selected: usize,
+        merge: bool,
+        no_commit: bool,
+        include_source: bool,
+        source_is_merge: bool,
+    },
     AddWorktree {
         /// The repository, to suggest a folder next to it.
         repo: PathBuf,
@@ -366,6 +376,41 @@ impl RepoTab {
                             refresh: Refresh::All,
                             undo: Undo::HeadMove { mode: "--keep" },
                         }
+                    })
+                }
+                Dialog::DroppedCommit { source, tip, branches, selected, merge, no_commit, include_source, source_is_merge } => {
+                    ui.label(RichText::new(crate::i18n::tr("Apply commit to branch")).font(theme::semibold(15.0)));
+                    ui.label(RichText::new(source.as_str()).font(theme::mono(12.0)).color(t.text_dim));
+                    ui.add_space(8.0);
+                    ui.label(crate::i18n::tr("Destination branch"));
+                    for (index, branch) in branches.iter().enumerate() {
+                        ui.radio_value(selected, index, branch);
+                    }
+                    ui.add_space(8.0);
+                    ui.radio_value(merge, true, crate::i18n::tr("Merge"));
+                    ui.add_enabled_ui(!*source_is_merge, |ui| {
+                        ui.radio_value(merge, false, crate::i18n::tr("Cherry-pick"));
+                    });
+                    if *source_is_merge {
+                        ui.label(crate::i18n::tr("Cherry-picking a merge commit requires choosing a mainline parent."));
+                    }
+                    if *merge {
+                        ui.checkbox(no_commit, crate::i18n::tr("Prepare merge without committing"));
+                        if *no_commit {
+                            ui.label(crate::i18n::tr("The merge changes the working tree and index; resolve conflicts and commit or abort it."));
+                        }
+                    } else {
+                        ui.checkbox(include_source, crate::i18n::tr("Include source commit reference"));
+                    }
+                    if branches.get(*selected).is_some_and(|b| self.refs.current.as_ref() != Some(b)) {
+                        ui.label(crate::i18n::tr("Ramal will switch to the destination branch before applying the operation, and stay there if it fails."));
+                    }
+                    ui.label(crate::i18n::tr("The working tree must be clean and no operation can be in progress."));
+                    ui.add_space(12.0);
+                    let valid = branches.get(*selected).is_some();
+                    buttons(ui, "Apply", valid, enter, || Action::ApplyDraggedCommit {
+                        source: source.clone(), branch: branches[*selected].clone(), expected_tip: tip.clone(),
+                        merge: *merge, no_commit: *no_commit, include_source: *include_source,
                     })
                 }
                 Dialog::AddWorktree {

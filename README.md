@@ -20,11 +20,15 @@ Vista de ramas horizontal, experimental:
 
 ![Vista experimental de ramas en Ramal](assets/screenshots/historial-ramas.png)
 
+Al arrastrar un commit sobre la punta de una rama, elige entre merge y cherry-pick o prepara el merge sin confirmarlo:
+
+![Diálogo para aplicar un commit a una rama](assets/screenshots/arrastrar-commit.png)
+
 Historial de un archivo, con los commits que lo han modificado:
 
 ![Historial de revisiones de un archivo en Ramal](assets/screenshots/historial-archivo.png)
 
-Ventana externa de diferencias: muestra el historial del archivo a la izquierda, la comparación de la revisión seleccionada en el centro y el detalle del commit a la derecha. Puedes navegar por las revisiones desde el historial o con las flechas de la cabecera:
+Comparación de un archivo lado a lado, con el detalle del commit a la derecha. También puedes abrir las diferencias en una ventana independiente:
 
 ![Comparación de archivos en Ramal](assets/screenshots/comparacion.png)
 
@@ -74,6 +78,7 @@ El menú contextual de un commit ofrece las ramas remotas visibles que apuntan a
 - Haz clic derecho en un commit de la rama activa para editar su mensaje, moverlo o eliminarlo sin abrir el editor de rebase interactivo. Ctrl+Z deshace cada operación.
 - El menú de un commit permite crear una rama o tag, hacer checkout, rebase interactivo, cherry-pick, revert o reset de la rama actual hasta ese commit (soft, mixed o hard, con confirmación); también ofrece los menús de sus ramas y permite copiar el hash, mensaje o nombre de rama. El menú de una etiqueta de rama ofrece checkout, fast-forward, merge, rebase y rebase interactivo sobre ella.
 - Para aplicar un commit a la rama actual, elige *Hacer cherry-pick en la rama actual* en su menú. En el diálogo, *Incluir referencia al commit de origen* está marcado por defecto y añade al mensaje la referencia estándar de Git al commit original; desmárcalo para omitirla. Puedes seguir la referencia desde el detalle si el commit es accesible en el historial dentro del límite de carga. Si aparecen conflictos, resuélvelos y finaliza el cherry-pick desde el cuadro de commit o aborta la operación desde el aviso.
+- Arrastra un commit sobre la punta visible de una rama local en el gráfico o la vista de ramas para elegir merge o cherry-pick. Si varias ramas comparten la punta, elige la de destino. Ramal requiere el árbol de trabajo limpio y cambia a esa rama si es necesario; si la operación falla, permanece en ella. *Preparar el merge sin confirmar* modifica el área de preparación y los archivos, pero deja la fusión pendiente para revisar los cambios, resolver conflictos y confirmar o abortar. En la vista de ramas desactiva la mano para arrastrar commits. El cherry-pick de commits de merge no está disponible en este diálogo.
 - Comparación: Ctrl+clic en un segundo commit, o *Comparar con…* en su menú, muestra los archivos diferentes y permite abrir cada diff. La fila de cambios representa el árbol de trabajo. En una rama, *Cambios que x añade a main* muestra lo cambiado desde la divergencia, como una pull request; *Comparar main con x* muestra todas las diferencias. Una casilla alterna entre ambas vistas y el panel derecho indica cuántos commits exclusivos tiene cada lado.
 - Rebase interactivo: los commits que se van a reescribir aparecen con el más reciente arriba. Se pueden mover y marcar como pick, reword —editando el mensaje—, squash, fixup o drop antes de iniciar el rebase. Ctrl+Z deshace los cambios.
 
@@ -188,7 +193,7 @@ Al ejecutar la aplicación Linux dentro de WSL, activa **Ajustes → WSL → Usa
 cargo run --example ui_shot -- path/to/repo /tmp/shot click:500,266 shot key:Escape shot
 ```
 
-Pasos disponibles: `click:x,y`, `dclick:x,y`, `rclick:x,y`, `cclick:x,y` —con Ctrl/Cmd—, `sclick:x,y` —con Shift—, `drag:x1,y1,x2,y2`, `hover:x,y`, `wheel:x,y,dy` —un valor negativo desplaza hacia abajo—, `leave`, `open:path` —otro repositorio en una pestaña nueva—, `key:Name`, `ckey:Name` —con Ctrl/Cmd—, `type:text`, `wait:ms` y `shot`. La captura del README se creó así, sobre un repositorio de demostración.
+Pasos disponibles: `click:x,y`, `dclick:x,y`, `rclick:x,y`, `cclick:x,y` —con Ctrl/Cmd—, `sclick:x,y` —con Shift—, `drag:x1,y1,x2,y2`, `hover:x,y`, `wheel:x,y,dy` —un valor negativo desplaza hacia abajo—, `leave`, `open:path` —otro repositorio en una pestaña nueva—, `key:Name`, `ckey:Name` —con Ctrl/Cmd—, `type:text`, `wait:ms` y `shot`. Las capturas del README se crearon así, con el tema claro y un repositorio de demostración.
 
 ## Estructura
 
