@@ -32,6 +32,15 @@ Font size	Tamaño de fuente
 Add identity	Añadir identidad
 Remove	Eliminar
 Apply	Aplicar
+Apply commit to branch	Aplicar commit a una rama
+Drag a commit onto a visible local branch tip to merge or cherry-pick it. Choose the destination if branches share the tip. Ramal requires a clean working tree and switches to the destination branch; it stays there if the operation fails. Choose “Prepare merge without committing” to review changes and resolve conflicts before committing or aborting. Turn off the hand tool to drag commits in the branch timeline. Cherry-picking merge commits is not available in this dialog.	Arrastra un commit sobre la punta visible de una rama local para hacer merge o cherry-pick. Si varias ramas comparten la punta, elige el destino. Ramal requiere el árbol de trabajo limpio y cambia a la rama de destino; si la operación falla, permanece en ella. Elige «Preparar el merge sin confirmar» para revisar los cambios y resolver conflictos antes de confirmar o cancelar. Desactiva la mano para arrastrar commits en la vista de ramas. Este diálogo no permite hacer cherry-pick de commits de merge.
+Destination branch	Rama de destino
+Cherry-picking a merge commit requires choosing a mainline parent.	Para hacer cherry-pick de un commit de merge hay que elegir un padre principal.
+Prepare merge without committing	Preparar el merge sin confirmar
+The merge changes the working tree and index; resolve conflicts and commit or abort it.	El merge modifica el árbol de trabajo y el área de preparación; resuelve los conflictos y confirma o cancela la operación.
+Ramal will switch to the destination branch before applying the operation, and stay there if it fails.	Ramal cambiará a la rama de destino antes de aplicar la operación y permanecerá en ella si falla.
+The working tree must be clean and no operation can be in progress.	El árbol de trabajo debe estar limpio y no puede haber ninguna operación en curso.
+The destination branch changed; drag the commit again.	La rama de destino ha cambiado; vuelve a arrastrar el commit.
 Cancel	Cancelar
 Create	Crear
 Add	Añadir

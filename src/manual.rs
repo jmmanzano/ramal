@@ -63,6 +63,7 @@ const FEATURES: &[(&str, &[&str])] = &[
             "Hover a branch in the left pane for its eye: hide it from the graph, or right-click it and Solo to draw only that one. The headers count the branches shown; the toolbar shows them all again.",
             "Right-click a commit or a pill for branches, tags, merge, rebase, cherry-pick, revert, reset and more.",
             "When cherry-picking a commit, keep “Include source commit reference” checked to append a link to the original commit. Clear it to omit the reference.",
+            "Drag a commit onto a visible local branch tip to merge or cherry-pick it. Choose the destination if branches share the tip. Ramal requires a clean working tree and switches to the destination branch; it stays there if the operation fails. Choose “Prepare merge without committing” to review changes and resolve conflicts before committing or aborting. Turn off the hand tool to drag commits in the branch timeline. Cherry-picking merge commits is not available in this dialog.",
             "Search messages, authors and hashes, or switch to Code to find the commits that added or removed some text.",
             "Interactive rebase: reorder, reword, squash, fix up or drop commits, then start it.",
             "Right-click a commit of the checked-out branch to edit its message, move it up or down, or drop it, without the rebase screen.",
