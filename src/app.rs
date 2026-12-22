@@ -47,6 +47,7 @@ struct Saved {
     tab_looks: BTreeMap<PathBuf, TabLook>,
     /// Branches hidden from or soloed in each repository's graph.
     branch_filters: BTreeMap<PathBuf, BranchFilter>,
+    help: crate::manual::HelpState,
 }
 
 enum Tab {
@@ -104,6 +105,8 @@ pub struct App {
     ssh_manager: crate::ssh_manager::SshManager,
     git_config: crate::git_config::Editor,
     manual_open: bool,
+    manual_help: crate::manual::HelpState,
+    help_window_open: bool,
     palette: Option<Palette>,
     toasts: Vec<Toast>,
     tab_drag: Option<TabDrag>,
@@ -156,6 +159,7 @@ enum AppCommand {
     Clone,
     Settings,
     Manual,
+    Situations,
     Theme(ThemeKind),
 }
 
@@ -205,6 +209,8 @@ impl App {
             ssh_manager: crate::ssh_manager::SshManager::default(),
             git_config: crate::git_config::Editor::default(),
             manual_open: false,
+            manual_help: saved.help,
+            help_window_open: false,
             palette: None,
             toasts: Vec::new(),
             tab_drag: None,
@@ -782,6 +788,7 @@ impl App {
                 if icons::bar_button(ui, "book-open", "Manual and keyboard shortcuts (F1)")
                     .clicked()
                 {
+                    self.manual_help.situations = false;
                     self.manual_open = true;
                 }
                 // A newer release: first in the row, before the icons.
@@ -1401,6 +1408,9 @@ impl eframe::App for App {
             )
         });
         if manual && self.clone_form.is_none() && self.palette.is_none() {
+            if !self.manual_open {
+                self.manual_help.situations = false;
+            }
             self.manual_open = !self.manual_open;
         }
         if palette && self.clone_form.is_none() && !crate::terminal::terminal_has_focus(&ctx) {
@@ -1492,6 +1502,10 @@ impl eframe::App for App {
         self.clone_dialog(&ctx);
         self.palette_ui(&ctx);
         self.manual_ui(&ctx);
+        if crate::manual::help_window(&ctx, &mut self.manual_help, &mut self.help_window_open) {
+            self.manual_help.situations = true;
+            self.manual_open = true;
+        }
         self.askpass_ui(&ctx);
 
         // Long operations that ended: a toast, and a desktop notification when away.
@@ -1574,6 +1588,7 @@ impl eframe::App for App {
             skipped_version: self.skipped_version.clone(),
             tab_looks: self.tab_looks.clone(),
             branch_filters: self.branch_filters.clone(),
+            help: self.manual_help.clone(),
         };
         eframe::set_value(storage, eframe::APP_KEY, &saved);
     }
@@ -1872,6 +1887,11 @@ impl App {
                 "F1".to_owned(),
                 Entry::App(AppCommand::Manual),
             ),
+            (
+                crate::i18n::tr("Common situations").to_owned(),
+                "help".to_owned(),
+                Entry::App(AppCommand::Situations),
+            ),
         ];
         for kind in ThemeKind::ALL {
             list.push((
@@ -1896,7 +1916,14 @@ impl App {
             Entry::App(AppCommand::Create) => self.pick_new(ctx),
             Entry::App(AppCommand::Clone) => self.start_clone(),
             Entry::App(AppCommand::Settings) => self.open_settings(),
-            Entry::App(AppCommand::Manual) => self.manual_open = true,
+            Entry::App(AppCommand::Manual) => {
+                self.manual_help.situations = false;
+                self.manual_open = true;
+            }
+            Entry::App(AppCommand::Situations) => {
+                self.manual_help.situations = true;
+                self.manual_open = true;
+            }
             Entry::App(AppCommand::Theme(kind)) => self.set_theme(ctx, kind),
             Entry::Repo(i) => {
                 if let Some(Tab::Repo(repo)) = self.tabs.get_mut(self.active)
@@ -2188,6 +2215,7 @@ impl App {
         let t = Tokens::get(ctx);
         let frame = theme::modal_frame(ctx, t);
         let mut close = false;
+        let mut detach = false;
         let resp = egui::Modal::new(egui::Id::new("manual"))
             .frame(frame)
             .backdrop_color(egui::Color32::from_black_alpha(110))
@@ -2204,13 +2232,26 @@ impl App {
                         }
                     });
                 });
+                crate::manual::navigation(ui, &mut self.manual_help);
+                if self.manual_help.situations
+                    && ui
+                        .button(crate::i18n::tr("Open help in a separate window"))
+                        .clicked()
+                {
+                    detach = true;
+                }
                 let max = (ctx.content_rect().height() - 140.0).max(240.0);
                 egui::ScrollArea::vertical()
+                    .id_salt(("manual-scroll", self.manual_help.situations))
+                    .auto_shrink([false, false])
                     .max_height(max)
                     .min_scrolled_height(max)
-                    .show(ui, crate::manual::ui);
+                    .show(ui, |ui| crate::manual::contents(ui, &mut self.manual_help));
             });
-        if close || resp.should_close() {
+        if detach {
+            self.help_window_open = true;
+        }
+        if close || detach || resp.should_close() {
             self.manual_open = false;
         }
     }
