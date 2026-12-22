@@ -4,6 +4,30 @@ use egui::{RichText, Ui};
 
 use crate::theme::{self, Tokens};
 
+mod situations;
+pub use situations::{HelpState, help_window};
+
+/// Navigation shared by the manual and the practical guides.
+pub fn navigation(ui: &mut Ui, state: &mut HelpState) {
+    ui.horizontal_wrapped(|ui| {
+        ui.selectable_value(&mut state.situations, false, crate::i18n::tr("Manual"));
+        ui.selectable_value(
+            &mut state.situations,
+            true,
+            crate::i18n::tr("Common situations"),
+        );
+    });
+    ui.separator();
+}
+
+pub fn contents(ui: &mut Ui, state: &mut HelpState) {
+    if state.situations {
+        situations::ui(ui, state);
+    } else {
+        self::ui(ui);
+    }
+}
+
 /// Ctrl, or Cmd on macOS, as the shortcuts are written.
 fn command() -> &'static str {
     if cfg!(target_os = "macos") {
