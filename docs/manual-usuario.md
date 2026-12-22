@@ -2,6 +2,10 @@
 
 Ramal es un cliente gráfico de Git. Utiliza el Git instalado en tu equipo y respeta su configuración, sus credenciales y sus hooks. Puedes consultar también la ayuda integrada pulsando **F1** o el icono del libro.
 
+En **Situaciones comunes** encontrarás guías paso a paso para resetear una rama, resolver conflictos de una pull request o un rebase, deshacer commits y recuperar cambios. Puedes buscar por título o contenido y abrir la sección directamente desde la paleta de comandos.
+
+Selecciona una guía para ver su diagrama y marca las casillas de los pasos completados. Ramal guarda el progreso de cada guía. Usa **Borrar progreso** para reiniciarlo. Con **Abrir ayuda en una ventana independiente** puedes consultar la guía mientras trabajas en la ventana principal. **Volver al manual** la devuelve a la ventana principal.
+
 ## Índice
 
 1. [Instalación y primer inicio](#instalación-y-primer-inicio)

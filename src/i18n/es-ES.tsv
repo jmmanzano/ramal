@@ -940,3 +940,64 @@ Binary files excluded from the request:	Archivos binarios excluidos de la solici
 Send to AI	Enviar a la IA
 Before sending, review the diff and the list of excluded binary files. Confirm to send or cancel. In personal AI settings, set the maximum diff size in KiB; the default is 128.	Antes de enviar, revisa el diff y la lista de binarios excluidos. Confirma el envío o cancela. En los ajustes de IA personal, define el tamaño máximo del diff en KiB. El valor predeterminado es 128.
 Codex accepts up to {limit} characters per request. This prompt contains {count}. Reduce the staged changes or instructions.	Codex admite hasta {limit} caracteres por solicitud. Este mensaje contiene {count}. Reduce los cambios preparados o las instrucciones.
+Common situations	Situaciones comunes
+Search situations…	Buscar situaciones…
+No matching situations.	No hay situaciones coincidentes.
+Step-by-step guides	Guías paso a paso
+Reset a branch to an earlier commit	Restablecer una rama a un commit anterior
+Check out the branch you want to move. Save uncommitted work in a stash or commit it first, especially before a hard reset.	Activa la rama que quieres mover. Guarda los cambios pendientes en un stash o haz un commit antes, especialmente si vas a usar hard.
+In the graph, right-click the commit you want the branch to point to. Choose Reset to here and select Soft, Mixed or Hard.	En el gráfico, haz clic derecho en el commit al que quieres mover la rama. Elige Reset de … hasta aquí y selecciona Soft, Mixed o Hard.
+Soft keeps the differences staged. Mixed keeps them in the working tree, unstaged. Hard discards tracked working-tree changes and moves the branch; review the confirmation carefully.	Soft deja las diferencias preparadas. Mixed las conserva sin preparar en el árbol de trabajo. Hard descarta los cambios rastreados del árbol de trabajo y mueve la rama; revisa bien la confirmación.
+If the commits were already shared, consider Revert commit to record an inverse change. Resetting published history may require a coordinated force push.	Si los commits ya se compartieron, considera Revertir commit para registrar un cambio inverso. Restablecer el historial publicado puede requerir un push forzado coordinado.
+Resolve a pull request conflict locally	Resolver un conflicto de una pull request en local
+Identify the pull request’s source and target branches and their remotes. Save uncommitted work and fetch the relevant remotes.	Identifica las ramas de origen y destino de la solicitud y sus remotos. Guarda los cambios pendientes y ejecuta fetch en los remotos pertinentes.
+Check out the source branch from the request. Verify it contains the latest source commits. For a fork, check the source remote explicitly before checking out or pushing.	Activa la rama de origen de la solicitud y comprueba que contiene los últimos commits. Si procede de un fork, verifica su remoto antes del checkout o del push.
+In the sidebar, right-click the target branch (or its remote-tracking branch) and choose Merge into the current branch. This brings the target into the source branch.	En la barra lateral, haz clic derecho en la rama de destino (o su rama remota) y elige Merge en la rama actual. Así incorporas el destino a la rama de origen.
+Open each conflicted file in Changes. Choose or edit the result, then Save and mark resolved or use Mark resolved after editing externally. Review and commit the merge when all conflicts are resolved. Abort if you need to cancel the operation.	Abre cada archivo en conflicto en Cambios. Elige o edita el resultado y guárdalo como resuelto, o usa Marcar como resuelto si lo editaste fuera. Revisa y confirma el merge cuando no queden conflictos. Usa Abortar para cancelar la operación.
+Push the source branch to the correct remote and check the request again. If the target moved in the meantime, you may need to repeat the integration.	Haz push de la rama de origen al remoto correcto y revisa la solicitud. Si el destino avanzó mientras tanto, quizá debas repetir la integración.
+Resolve conflicts during a rebase	Resolver conflictos durante un rebase
+Open each conflicted file, inspect both sides and edit the result. During a rebase, Ours is the branch being rebased onto and Theirs is the commit being replayed.	Abre cada archivo en conflicto, revisa ambos lados y edita el resultado. Durante un rebase, Nuestro es la base sobre la que se aplica y Suyo es el commit que se está reproduciendo.
+Save and mark each file resolved, then use Continue rebase. Repeat if another commit conflicts. Abort cancels the rebase and returns to the original branch state.	Guarda y marca cada archivo como resuelto y usa Continuar rebase. Repite si otro commit entra en conflicto. Abortar cancela el rebase y vuelve al estado original de la rama.
+If you rebased published commits, coordinate with collaborators before pushing. If a force push is appropriate, prefer force-with-lease and verify the remote and branch.	Si reescribiste commits publicados, coordínate antes de hacer push. Si corresponde un push forzado, prefiere force-with-lease y verifica el remoto y la rama.
+Undo the last commit	Deshacer el último commit
+For a local commit, right-click its parent in the graph and use Reset to here. Choose Soft to keep changes staged or Mixed to keep them unstaged.	Para un commit local, haz clic derecho en su padre en el gráfico y usa Reset de … hasta aquí. Elige Soft para conservar los cambios preparados o Mixed para dejarlos sin preparar.
+For a published commit, use Revert commit on that commit to create a new commit that reverses its changes. Resolve any conflicts and review before pushing.	Para un commit publicado, usa Revertir commit sobre él para crear un commit que invierta sus cambios. Resuelve los conflictos y revisa antes del push.
+Move uncommitted changes to another branch	Mover cambios sin confirmar a otra rama
+In the sidebar, use + beside Stashes to stash your work. Include untracked files if you need them and check the selection before saving.	En la barra lateral, usa + junto a Stashes para guardar el trabajo. Incluye los archivos sin seguimiento si los necesitas y revisa la selección antes de guardar.
+Check out the destination branch. In Stashes, choose Apply to restore the changes while keeping the stash. Resolve conflicts if any, then verify the files before dropping the stash.	Activa la rama de destino. En Stashes, elige Aplicar para recuperar los cambios conservando el stash. Resuelve los conflictos si los hay y comprueba los archivos antes de eliminar el stash.
+Push was rejected	El push fue rechazado
+Fetch the remote and inspect the graph and the branch’s ahead/behind counts. Check that the selected remote and destination branch are correct.	Ejecuta fetch e inspecciona el gráfico y los contadores de commits por delante y por detrás. Comprueba el remoto y la rama de destino.
+If the remote contains new commits, integrate them with merge or rebase according to your team’s workflow. Resolve conflicts, run your checks and push again. Avoid force pushing over others’ work.	Si el remoto contiene commits nuevos, intégralos con merge o rebase según el flujo del equipo. Resuelve conflictos, ejecuta las comprobaciones y repite el push. Evita sobrescribir el trabajo ajeno con un push forzado.
+Bring one commit onto the current branch	Traer un commit a la rama actual
+Check out the destination branch with a clean working tree. Right-click the desired commit and choose Cherry-pick onto current branch.	Activa la rama de destino con el árbol de trabajo limpio. Haz clic derecho en el commit deseado y elige Hacer cherry-pick en la rama actual.
+Review the result. If it conflicts, resolve and stage the files, then use the available action to continue. Abort if you want to cancel the cherry-pick.	Revisa el resultado. Si hay conflictos, resuelve y prepara los archivos y usa la acción disponible para continuar. Usa Abortar si quieres cancelar el cherry-pick.
+Open help in a separate window	Abrir ayuda en una ventana independiente
+Return to manual	Volver al manual
+Steps	Pasos
+Clear progress	Borrar progreso
+Illustrative diagram	Diagrama ilustrativo
+Commit A	Commit A
+Commit B	Commit B
+Commit C	Commit C
+Branch after reset	Rama tras el reset
+Target branch	Rama de destino
+Source branch	Rama de origen
+Merge and resolve	Fusionar y resolver
+Push source	Publicar origen
+New base	Nueva base
+Local commits	Commits locales
+Replay and resolve	Reaplicar y resolver
+New tip	Nueva punta
+Working tree	Árbol de trabajo
+Stash	Stash
+Other branch	Otra rama
+Fetch	Fetch
+Integrate	Integrar
+Verify	Verificar
+Push	Push
+Selected commit	Commit elegido
+Current branch	Rama actual
+New commit	Nuevo commit
+Commit D	Commit D
+Reset target	Destino del reset
+Example based on checked steps	Ejemplo según los pasos marcados
