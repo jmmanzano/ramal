@@ -930,7 +930,50 @@ impl RepoTab {
             crate::forge::Forge::GitHub | crate::forge::Forge::Gitea => "PULL REQUESTS",
             crate::forge::Forge::GitLab => "MERGE REQUESTS",
         };
-        if !widgets::section(ui, "prs", "git-pull-request", title, self.prs.len(), true) {
+        let button = (!crate::enterprise::managed(ui.ctx())
+            && matches!(
+                forge,
+                crate::forge::Forge::GitHub | crate::forge::Forge::Gitea
+            ))
+        .then_some(("plus", "Create pull request"));
+        let (open, add) = widgets::section_with_button(
+            ui,
+            "prs",
+            "git-pull-request",
+            title,
+            self.prs.len(),
+            true,
+            button,
+        );
+        if add && idle {
+            let remote = self.default_remote().unwrap_or_default();
+            let base = self.default_base();
+            let branch = self
+                .refs
+                .current
+                .as_deref()
+                .filter(|b| {
+                    *b != base
+                        && self.refs.remotes.iter().any(|(name, branches)| {
+                            name == &remote
+                                && branches
+                                    .iter()
+                                    .any(|branch| branch.name == format!("{remote}/{b}"))
+                        })
+                })
+                .unwrap_or_default();
+            acts.push(Action::Dialog(Dialog::CreatePublishedPr {
+                source_remote: remote.clone(),
+                target_remote: remote,
+                branch: branch.to_owned(),
+                base,
+                title: String::new(),
+                body: String::new(),
+                focus: true,
+                ai: Default::default(),
+            }));
+        }
+        if !open {
             return;
         }
         if let Some(err) = &self.pr_error {
@@ -1015,6 +1058,14 @@ impl RepoTab {
                         true,
                     ) {
                         acts.push(Action::OpenUrl(pr.url.clone()));
+                    }
+                    if matches!(
+                        forge,
+                        crate::forge::Forge::GitHub | crate::forge::Forge::Gitea
+                    ) {
+                        if ui.button(crate::i18n::tr("Pull request details")).clicked() {
+                            acts.push(Action::OpenPr(pr.number));
+                        }
                     }
                     if ui
                         .add_enabled(
