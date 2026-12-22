@@ -13,6 +13,7 @@ mod graph_view;
 pub(crate) mod highlight;
 mod history_view;
 mod patch;
+mod pr_detail;
 mod rebase;
 mod sidebar;
 pub(crate) mod widgets;
@@ -122,7 +123,15 @@ enum Msg {
     Search(String, Result<Vec<String>, String>),
     /// A comparison's files, for the request numbered so.
     Compare(u64, Result<CompareData, String>),
-    Prs(Result<Vec<PullRequest>, String>),
+    Prs(Forge, Remote, Result<Vec<PullRequest>, String>),
+    PrDetail(u64, Result<forge::PrDetail, String>),
+    PrDiff(u64, Result<forge::PrDiff, String>),
+    PrFiles(u64, Result<Vec<forge::PrFile>, String>),
+    PrComments(u64, bool, Result<Vec<forge::PrComment>, String>),
+    PrReviews(u64, Result<Vec<forge::PrComment>, String>),
+    PrApproved(u64, Result<String, String>),
+    PrClosed(u64, Result<String, String>),
+    PrMerged(u64, Result<String, String>),
     PatchDone {
         result: Result<String, String>,
         applied: bool,
@@ -371,6 +380,7 @@ struct Search {
 
 /// Everything the views ask for; applied after drawing so views only borrow the state.
 pub(crate) enum Action {
+    OpenPr(u64),
     Select(usize),
     SelectHash(String),
     SelectBranch(String, String),
@@ -450,6 +460,14 @@ pub(crate) enum Action {
         title: String,
         body: String,
         draft: bool,
+    },
+    CreatePublishedPr {
+        source: Option<Remote>,
+        target: Option<Remote>,
+        branch: String,
+        base: String,
+        title: String,
+        body: String,
     },
     OpenUrl(String),
     OpenTaskUrl(String, crate::task_links::Browser, String),
@@ -600,9 +618,12 @@ pub struct RepoTab {
     identity: Identity,
     forge: Option<Forge>,
     prs: Vec<PullRequest>,
+    prs_remote: Option<(Forge, Remote)>,
     pr_error: Option<String>,
     prs_loaded: Option<Instant>,
     pr_refresh_at: Option<Instant>,
+    pr_detail: Option<pr_detail::View>,
+    pr_request: u64,
 
     selected: Option<usize>,
     /// The branch most recently selected in the sidebar, until another graph item is selected.
@@ -822,9 +843,12 @@ impl RepoTab {
             identity: Identity::default(),
             forge: None,
             prs: Vec::new(),
+            prs_remote: None,
             pr_error: None,
             prs_loaded: None,
             pr_refresh_at: None,
+            pr_detail: None,
+            pr_request: 0,
             selected: None,
             copy_selected_branch: None,
             stash_view: None,
@@ -988,7 +1012,8 @@ impl RepoTab {
             return;
         };
         spawn(&self.tx, ctx, move || {
-            Msg::Prs(forge::list(&path, forge, &remote))
+            let result = forge::list(&path, forge, &remote);
+            Msg::Prs(forge, remote, result)
         });
     }
 
@@ -2674,13 +2699,64 @@ impl RepoTab {
                     self.reload_status(ctx);
                 }
             }
-            Msg::Prs(result) => match result {
-                Ok(prs) => {
-                    self.prs = prs;
-                    self.pr_error = None;
+            Msg::PrDetail(id, result) => {
+                if let Some(view) = &mut self.pr_detail
+                    && view.id == id
+                {
+                    view.result = Some(result);
                 }
-                Err(e) => self.pr_error = Some(e),
-            },
+            }
+            Msg::PrDiff(id, result) => {
+                if let Some(view) = &mut self.pr_detail
+                    && view.id == id
+                {
+                    view.diff = Some(result);
+                }
+            }
+            Msg::PrFiles(id, result) => {
+                if let Some(view) = &mut self.pr_detail
+                    && view.id == id
+                {
+                    view.files = Some(result);
+                }
+            }
+            Msg::PrComments(id, inline, result) => {
+                if let Some(view) = &mut self.pr_detail
+                    && view.id == id
+                {
+                    if inline {
+                        view.inline = Some(result);
+                    } else {
+                        view.comments = Some(result);
+                    }
+                }
+            }
+            Msg::PrReviews(id, result) => {
+                if let Some(view) = &mut self.pr_detail
+                    && view.id == id
+                {
+                    view.reviews = Some(result);
+                }
+            }
+            Msg::PrApproved(id, result) => self.pr_approved(id, result, ctx),
+            Msg::PrClosed(id, result) => self.pr_closed(id, result, ctx),
+            Msg::PrMerged(id, result) => self.pr_merged(id, result, ctx),
+            Msg::Prs(forge, remote, result) => {
+                if self.forge != Some(forge)
+                    || self.default_remote().as_deref() != Some(remote.name.as_str())
+                    || !self.remotes.contains(&remote)
+                {
+                    return;
+                }
+                match result {
+                    Ok(prs) => {
+                        self.prs = prs;
+                        self.prs_remote = Some((forge, remote));
+                        self.pr_error = None;
+                    }
+                    Err(e) => self.pr_error = Some(e),
+                }
+            }
             Msg::OpDone {
                 label,
                 result,
@@ -2815,6 +2891,7 @@ impl RepoTab {
     pub(crate) fn apply(&mut self, action: Action, ctx: &egui::Context) {
         let plain = OpKind::Normal(Undo::None, String::new());
         match action {
+            Action::OpenPr(number) => self.open_pr(number, ctx),
             Action::CreatePatch { paths, destination } => {
                 if self.busy_op.is_some() {
                     return;
@@ -3069,6 +3146,54 @@ impl RepoTab {
                 }
             }
             Action::SearchStep(d) => self.search_step(d, ctx),
+            Action::CreatePublishedPr {
+                source,
+                target,
+                branch,
+                base,
+                title,
+                body,
+            } => {
+                let (Some(forge @ (Forge::GitHub | Forge::Gitea)), Some(source), Some(target)) =
+                    (self.forge, source, target)
+                else {
+                    return;
+                };
+                if self.busy_op.is_some() || crate::enterprise::managed(ctx) {
+                    return;
+                }
+                let expected_host = self
+                    .default_remote()
+                    .and_then(|name| self.remotes.iter().find(|r| r.name == name))
+                    .and_then(|r| forge::location(&r.url))
+                    .map(|(host, _)| host);
+                if !forge::location(&target.url)
+                    .is_some_and(|(host, _)| Some(host) == expected_host)
+                {
+                    self.status = Some((
+                        crate::i18n::tr("The target remote must use the selected forge host.")
+                            .to_owned(),
+                        true,
+                    ));
+                    return;
+                }
+                let label = format!("Create {}", forge.noun());
+                self.busy_op = Some(label.clone());
+                self.op_started = Some(Instant::now());
+                let path = self.path.clone();
+                spawn(&self.tx, ctx, move || {
+                    let result = forge::create_published_pr(
+                        &path, forge, &source, &target, &branch, &base, &title, &body,
+                    );
+                    Msg::OpDone {
+                        label,
+                        result,
+                        refresh: Refresh::All,
+                        kind: OpKind::CreatePr,
+                        quiet: false,
+                    }
+                });
+            }
             Action::CreatePr {
                 branch,
                 base,
@@ -3787,6 +3912,7 @@ impl RepoTab {
         if !detached {
             self.patch_window(&ctx, &mut acts);
             self.dialogs(&ctx, &mut acts);
+            self.pr_detail_ui(&ctx);
         }
         if detached && !acts.is_empty() {
             // These actions run after both panes have been drawn. Show the new selection and

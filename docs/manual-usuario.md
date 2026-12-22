@@ -125,6 +125,25 @@ Si Git necesita credenciales HTTPS que no proporciona un gestor, Ramal muestra u
 
 Las solicitudes de GitHub y GitLab necesitan `gh` y `glab`, respectivamente, con sesión iniciada. Se utiliza el remoto predeterminado: `origin`, o el primero si no existe `origin`. La selección de un remoto distinto para las solicitudes todavía no está disponible.
 
+### Consultar y aprobar una pull request
+
+Para consultar y aprobar solicitudes de GitHub o Gitea, instala `gh` o `gt` e inicia sesión en la CLI del entorno donde ejecutas Ramal. La cuenta necesita acceso al repositorio y permisos para revisar. Ramal utiliza `origin` o el primer remoto si no existe `origin`.
+
+1. En la sección de pull requests de la barra lateral, haz clic derecho en una solicitud y elige **Detalles de la pull request**. Espera a que se carguen los datos. Se muestran las ramas, el repositorio de origen cuando está disponible, los estados y la descripción. Si falla la consulta, comprueba la sesión y los permisos de la CLI y vuelve a abrir el detalle.
+2. Abre **Archivos** para consultar las rutas modificadas y su estado, o **Comentarios** para leer la conversación y los comentarios en línea con su ubicación cuando esté disponible y los resúmenes de revisión. **Diff** muestra las diferencias con un límite de 2 MiB y avisa si se truncan. La consulta recorre las páginas automáticamente y muestra los errores por separado. GitHub limita la lista a 3000 archivos; al alcanzar ese límite Ramal avisa de que puede estar incompleta.
+3. Para una solicitud abierta, pulsa **Aprobar pull request**, escribe un comentario opcional y confirma. GitHub o Gitea reciben la aprobación con la identidad de la CLI. La operación no fusiona la solicitud ni modifica el árbol de trabajo o el índice.
+4. Para solicitar cambios o publicar un comentario general, pulsa **Solicitar cambios** o **Publicar comentario**, escribe el texto obligatorio y confirma el envío. Solicitar cambios deja abierta la solicitud. Para GitHub y Gitea, estas acciones publican información con la cuenta de la CLI y dependen de sus permisos.
+5. Para cerrar una solicitud abierta sin fusionarla, pulsa **Cerrar pull request**, verifica el host y el número, y elige **Confirmar cierre**. El forge cambia su estado a cerrada, conserva las ramas y no modifica el árbol de trabajo ni el índice. La operación requiere permisos en el servidor.
+6. Comprueba el resultado en el detalle. El servidor puede rechazar la revisión por permisos o políticas. En Gitea, aprobar o solicitar cambios puede publicar toda la revisión pendiente, incluidos sus comentarios. Un comentario nuevo puede sustituir el texto de esa revisión.
+
+Las solicitudes de GitLab conservan las acciones existentes, pero este detalle y la aprobación están disponibles para GitHub y Gitea. En modo empresarial gestionado el detalle está desactivado.
+
+### Crear y fusionar pull requests
+
+Para crear una solicitud de GitHub o Gitea desde ramas ya publicadas, pulsa **+** en la sección de pull requests de la barra lateral. En **Crear pull request**, selecciona el remoto y la rama de **Origen** y **Destino**, escribe el título y, opcionalmente, una descripción y pulsa **Crear**. Si faltan ramas, ejecuta fetch para actualizar las referencias remotas. El diálogo utiliza las ramas remotas conocidas, sin hacer push ni cambiar el upstream. Para un fork, los repositorios deben estar en el mismo servidor y compartir nombre. La cuenta de la CLI necesita permisos para crear la solicitud en el destino. Este diálogo crea solicitudes normales, sin opción de borrador.
+
+Para fusionar una solicitud abierta de GitHub o Gitea, abre **Detalles de la pull request**, pulsa **Fusionar pull request**, elige **Commit de merge**, **Squash** o **Rebase** y selecciona **Confirmar fusión**. Ramal fija el commit de origen conocido para que el forge pueda rechazar la operación si la rama cambió. Si falta ese commit, vuelve a abrir el detalle. El servidor aplica sus permisos y reglas, y puede poner la solicitud en cola o fusionarla después. Comprueba el estado de la solicitud para conocer el resultado. Ramal no solicita borrar ramas ni cambia el árbol de trabajo local.
+
 ## Conflictos y operaciones avanzadas
 
 Cuando un merge, rebase, cherry-pick o revert encuentra conflictos, Ramal muestra un aviso y ofrece abortar la operación. Abre un archivo en conflicto para ver el editor de tres paneles: los dos lados y el resultado editable. Para cada conflicto puedes elegir **Nuestro**, **Suyo** o **Ambos**, o elegir un lado para todo el archivo. Revisa y guarda el resultado, marca el archivo como resuelto y utiliza la acción disponible para continuar o finalizar la operación.
@@ -197,3 +216,5 @@ En macOS sustituye **Ctrl** por **Cmd**. Los atajos dependen del panel enfocado;
 **La IA no encuentra modelos o no puede autenticarse.** Comprueba que el proveedor y la CLI elegidos funcionen con la cuenta y el entorno de la aplicación. Usa **Actualizar modelos** o introduce el modelo manualmente si falla la consulta. La disponibilidad de modelos depende del proveedor y de la cuenta.
 
 **No puedo guardar o aplicar un cambio.** Si un archivo cambió externamente, vuelve a abrirlo y revisa su contenido. Si falla la aplicación de un bloque de comparación, el contexto puede haber cambiado: revisa el diff actual antes de volver a intentarlo.
+
+En el diálogo de creación de PR, **Generar con IA** prepara un título y una descripción a partir del diff entre las ramas publicadas. Revisa el diff y confirma su envío al proveedor configurado. El resultado sustituye los campos actuales y se puede editar antes de crear la PR. Esta opción usa la configuración personal de IA y no está disponible en modo empresarial gestionado.

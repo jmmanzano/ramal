@@ -104,6 +104,16 @@ pub enum Dialog {
         draft: bool,
         focus: bool,
     },
+    CreatePublishedPr {
+        source_remote: String,
+        target_remote: String,
+        branch: String,
+        base: String,
+        title: String,
+        body: String,
+        focus: bool,
+        ai: PrAi,
+    },
 }
 
 impl Dialog {
@@ -297,7 +307,7 @@ impl RepoTab {
             .clone()
             .unwrap_or_else(|| self.refs.head.clone());
         let response = modal.show(ctx, |ui| {
-            ui.set_width(380.0);
+            ui.set_width(if matches!(dialog, Dialog::CreatePublishedPr { .. }) { 500.0 } else { 380.0 });
             let enter = ui.input(|i| i.key_pressed(Key::Enter));
             match dialog {
                 Dialog::CreateBranch {
@@ -737,6 +747,107 @@ impl RepoTab {
                         })
                     })
                 }
+                Dialog::CreatePublishedPr { source_remote, target_remote, branch, base, title: pr_title, body, focus, ai } => {
+                    ui.label(RichText::new(crate::i18n::tr("Create pull request")).font(theme::semibold(18.0)).color(t.text));
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(crate::i18n::tr("Choose branches already published to the selected remotes.")).color(t.text_dim));
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add_space(8.0);
+                    for (label, selected_remote, selected_branch) in [
+                        ("Source", &mut *source_remote, &mut *branch),
+                        ("Target", &mut *target_remote, &mut *base),
+                    ] {
+                        egui::Frame::new().fill(t.field).corner_radius(t.radius_sm)
+                            .inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+                        ui.label(RichText::new(crate::i18n::tr(label)).color(t.text_dim).font(theme::semibold(12.0)));
+                        ui.horizontal(|ui| {
+                            egui::ComboBox::from_id_salt(("pr-remote", label))
+                                .selected_text(if selected_remote.is_empty() { crate::i18n::tr("Select remote") } else { selected_remote.as_str() })
+                                .show_ui(ui, |ui| {
+                                    let host = pr_remote.as_ref()
+                                        .and_then(|name| self.remotes.iter().find(|r| &r.name == name))
+                                        .and_then(|r| crate::forge::location(&r.url))
+                                        .map(|(host, _)| host);
+                                    for remote in self.remotes.iter().filter(|r| {
+                                        crate::forge::location(&r.url).is_some_and(|(h, _)| Some(&h) == host.as_ref())
+                                    }) {
+                                        if ui.selectable_value(selected_remote, remote.name.clone(), &remote.name).changed() {
+                                            selected_branch.clear();
+                                        }
+                                    }
+                                });
+                            let prefix = format!("{selected_remote}/");
+                            let names: Vec<&str> = self.refs.remotes.iter()
+                                .filter(|(name, _)| name == selected_remote)
+                                .flat_map(|(_, branches)| branches)
+                                .filter_map(|b| b.name.strip_prefix(&prefix))
+                                .filter(|name| *name != "HEAD")
+                                .collect();
+                            if names.is_empty() {
+                                ui.label(crate::i18n::tr("No published branches"));
+                            } else {
+                                egui::ComboBox::from_id_salt(("pr-branch", label))
+                                .selected_text(if selected_branch.is_empty() { crate::i18n::tr("Select branch") } else { selected_branch.as_str() })
+                                    .show_ui(ui, |ui| {
+                                        for name in names {
+                                            ui.selectable_value(selected_branch, name.to_owned(), name);
+                                        }
+                                    });
+                            }
+                        });
+                        });
+                        ui.add_space(4.0);
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(crate::i18n::tr("Pull request message")).font(theme::semibold(13.0)));
+                        let config = crate::settings::Settings::get(ui.ctx()).commit_ai;
+                        if config.enabled && config.provider.available() && !crate::enterprise::managed(ui.ctx())
+                            && ui.add_enabled(ai.receiver.is_none(), egui::Button::new(crate::i18n::tr("Generate with AI"))).clicked() {
+                            if !source_remote.is_empty() && !target_remote.is_empty() && !branch.is_empty() && !base.is_empty() {
+                                ai.preview = None;
+                                ai.error = None;
+                                let key = (format!("refs/remotes/{target_remote}/{base}"), format!("refs/remotes/{source_remote}/{branch}"));
+                                ai.start_preview(self.path.clone(), key, config, ui.ctx());
+                            }
+                        }
+                    });
+                    ai.poll(pr_title, body, &format!("refs/remotes/{target_remote}/{base}"), &format!("refs/remotes/{source_remote}/{branch}"));
+                    if let Some(error) = &ai.error { ui.colored_label(t.warning, error); }
+                    if ai.receiver.is_some() { ui.spinner(); }
+                    if let Some((key, diff, config)) = ai.preview.clone() {
+                        ui.label(crate::i18n::tr("Review the diff before sending it to AI."));
+                        ui.label(crate::i18n::tr("Generated text will replace the title and description."));
+                        egui::ScrollArea::vertical().id_salt("pr-ai-preview").max_height(160.0).show(ui, |ui| {
+                            ui.add(egui::TextEdit::multiline(&mut diff.as_str()).code_editor().desired_width(f32::INFINITY).desired_rows(6));
+                        });
+                        ui.horizontal(|ui| {
+                            if ui.button(crate::i18n::tr("Send to AI")).clicked() {
+                                ai.preview = None;
+                                ai.start_generate(key, diff, config, ui.ctx());
+                            }
+                            if ui.button(crate::i18n::tr("Cancel")).clicked() { ai.preview = None; }
+                        });
+                    }
+                    field(ui, pr_title, "Title", focus);
+                    ui.add(egui::TextEdit::multiline(body).hint_text(crate::i18n::tr("Description"))
+                        .desired_width(f32::INFINITY).desired_rows(5));
+                    ui.add_space(8.0);
+                    let source = self.remotes.iter().find(|r| r.name == *source_remote).cloned();
+                    let target = self.remotes.iter().find(|r| r.name == *target_remote).cloned();
+                    let published = |remote: &str, branch: &str| {
+                        self.refs.remotes.iter().any(|(name, branches)| name == remote &&
+                            branches.iter().any(|b| b.name == format!("{remote}/{branch}")))
+                    };
+                    let valid = !pr_title.trim().is_empty() && source.is_some() && target.is_some()
+                        && published(source_remote, branch) && published(target_remote, base)
+                        && (source_remote != target_remote || branch != base);
+                    buttons(ui, "Create", valid, false, || Action::CreatePublishedPr {
+                        source: source.clone(), target: target.clone(), branch: branch.clone(),
+                        base: base.clone(), title: pr_title.trim().to_owned(), body: body.trim().to_owned(),
+                    })
+                }
                 Dialog::CreatePr { noun, branch, base, base_suggestions_open, title: pr_title, body, draft, focus } => {
                     title(ui, &crate::i18n::message("Create {noun}", &[("noun", noun)]), &crate::i18n::message("{branch} → {base} (the branch is pushed first)", &[("branch", branch), ("base", base)]), &t);
                     field(ui, pr_title, "Title", focus);
@@ -939,5 +1050,140 @@ mod cherry_pick_tests {
         ));
         assert_eq!(cherry_pick_args("abc", true), ["cherry-pick", "-x", "abc"]);
         assert_eq!(cherry_pick_args("abc", false), ["cherry-pick", "abc"]);
+    }
+}
+
+#[derive(Default)]
+pub struct PrAi {
+    receiver: Option<std::sync::mpsc::Receiver<PrAiResult>>,
+    preview: Option<((String, String), String, crate::commit_ai::Config)>,
+    error: Option<String>,
+}
+
+enum PrAiResult {
+    Preview(
+        (String, String),
+        Result<(String, crate::commit_ai::Config), String>,
+    ),
+    Generated(
+        (String, String),
+        Result<crate::commit_ai::GeneratedMessage, String>,
+    ),
+}
+
+impl PrAi {
+    fn start_preview(
+        &mut self,
+        repo: PathBuf,
+        key: (String, String),
+        mut config: crate::commit_ai::Config,
+        ctx: &egui::Context,
+    ) {
+        config.pr_message = true;
+        config.format = crate::commit_ai::Format::Traditional;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.receiver = Some(rx);
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = (|| {
+                let base = crate::git::merge_base(&repo, &key.0, &key.1)?;
+                let paths = crate::git::run(
+                    Some(&repo),
+                    &[
+                        "diff",
+                        "--no-ext-diff",
+                        "--name-only",
+                        "-z",
+                        &base,
+                        &key.1,
+                        "--",
+                    ],
+                )?;
+                if paths.split('\0').any(crate::commit_ai::sensitive) {
+                    return Err(
+                        "A changed file may contain secrets; generation was stopped.".to_owned(),
+                    );
+                }
+                let diff = crate::git::run(
+                    Some(&repo),
+                    &[
+                        "diff",
+                        "--no-ext-diff",
+                        "--no-textconv",
+                        "--no-color",
+                        &base,
+                        &key.1,
+                        "--",
+                    ],
+                )?;
+                if diff.trim().is_empty() {
+                    return Err("No changes between the selected branches.".to_owned());
+                }
+                if diff.len() > config.max_diff_kib.clamp(1, 16384) * 1024 {
+                    return Err("The diff exceeds the configured AI limit.".to_owned());
+                }
+                Ok((diff, config))
+            })();
+            let _ = tx.send(PrAiResult::Preview(key, result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn start_generate(
+        &mut self,
+        key: (String, String),
+        diff: String,
+        config: crate::commit_ai::Config,
+        ctx: &egui::Context,
+    ) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.receiver = Some(rx);
+        let ctx = ctx.clone();
+        let spanish = crate::i18n::is_spanish();
+        std::thread::spawn(move || {
+            let result = crate::commit_ai::generate(
+                &config,
+                &diff,
+                spanish,
+                &std::sync::atomic::AtomicBool::new(false),
+            );
+            let _ = tx.send(PrAiResult::Generated(key, result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn poll(&mut self, title: &mut String, body: &mut String, base: &str, head: &str) {
+        if self
+            .preview
+            .as_ref()
+            .is_some_and(|(key, _, _)| key.0 != base || key.1 != head)
+        {
+            self.preview = None;
+        }
+        let Some(rx) = &self.receiver else { return };
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.receiver = None;
+                self.error = Some("AI generation failed.".to_owned());
+                return;
+            }
+        };
+        self.receiver = None;
+        match result {
+            PrAiResult::Preview(key, result) if key.0 == base && key.1 == head => match result {
+                Ok((diff, config)) => self.preview = Some((key, diff, config)),
+                Err(error) => self.error = Some(error),
+            },
+            PrAiResult::Generated(key, result) if key.0 == base && key.1 == head => match result {
+                Ok(message) => {
+                    *title = message.summary;
+                    *body = message.description;
+                }
+                Err(error) => self.error = Some(error),
+            },
+            _ => {}
+        }
     }
 }
