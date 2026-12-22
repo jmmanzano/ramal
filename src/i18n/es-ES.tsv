@@ -1001,3 +1001,95 @@ New commit	Nuevo commit
 Commit D	Commit D
 Reset target	Destino del reset
 Example based on checked steps	Ejemplo según los pasos marcados
+For GitHub and Gitea, right-click a pull request and choose Pull request details to inspect its description, branches and status. Files and Comments show changed files and conversations with automatic pagination; GitHub limits the file list to 3000. Diff shows up to 2 MiB of changes. Request changes, publish a general comment or close an open request without merging, with confirmation. Closing keeps the branches. Merge an open request after choosing a method and confirming; check its state because the forge may queue it. Use the pull requests + button to create a request from published source and target remote branches without pushing. Approve an open request with an optional comment and confirmation using the signed-in CLI account. Gitea may also publish pending review comments. Managed enterprise mode disables these details.	En GitHub y Gitea, haz clic derecho en una pull request y elige Detalles de la pull request para consultar su descripción, ramas y estado. Archivos y Comentarios muestran los cambios y conversaciones con paginación automática; GitHub limita la lista a 3000 archivos. Diff muestra hasta 2 MiB de cambios. Solicita cambios, publica un comentario general o cierra una solicitud abierta sin fusionarla, con confirmación. El cierre conserva las ramas. Fusiona una solicitud abierta eligiendo un método y confirmando; comprueba su estado porque el forge puede ponerla en cola. Usa el botón + de pull requests para crear una solicitud desde ramas remotas publicadas de origen y destino sin hacer push. Aprueba una solicitud abierta con un comentario opcional y confirmación usando la cuenta de la CLI. Gitea también puede publicar comentarios de una revisión pendiente. El modo empresarial gestionado desactiva estos detalles.
+Pull request details	Detalles de la pull request
+Approval submitted	Aprobación enviada
+Loading pull request…	Cargando pull request…
+State	Estado
+Source repository	Repositorio de origen
+Merge status	Estado de fusión
+Review status	Estado de revisión
+Checks (passed / failed / pending)	Comprobaciones (correctas / fallidas / pendientes)
+No description	Sin descripción
+Submit an approval to this pull request using your CLI account?	¿Enviar una aprobación a esta pull request con tu cuenta de la CLI?
+Gitea may publish your entire pending review, including its comments. Confirm to publish them too.	Gitea puede publicar toda tu revisión pendiente, incluidos sus comentarios. Confirma para publicarlos también.
+Review comment (optional)	Comentario de revisión (opcional)
+Confirm approval	Confirmar aprobación
+Approve pull request	Aprobar pull request
+Gitea may publish your entire pending review, including its comments. A new comment may replace its body. Confirm to publish it too.	Gitea puede publicar toda tu revisión pendiente, incluidos sus comentarios. Un comentario nuevo puede sustituir su texto. Confirma para publicarla también.
+The remote changed. Reload the pull request before approving.	El remoto cambió. Recarga la pull request antes de aprobarla.
+Checks (passed / failed / pending / neutral)	Comprobaciones (correctas / fallidas / pendientes / neutrales)
+OPEN	Abierta
+CLOSED	Cerrada
+MERGED	Fusionada
+open	Abierta
+closed	Cerrada
+MERGEABLE	Se puede fusionar
+NOT_MERGEABLE	No se puede fusionar
+CONFLICTING	Conflictos
+UNKNOWN	Desconocido
+APPROVED	Aprobada
+CHANGES_REQUESTED	Cambios solicitados
+REVIEW_REQUIRED	Revisión requerida
+Files	Archivos
+Comments	Comentarios
+Conversation	Conversación
+Inline review comments	Comentarios de revisión en línea
+No changed files	Sin archivos modificados
+No comments	Sin comentarios
+GitHub limits pull request files to 3000; the list may be incomplete.	GitHub limita los archivos de una pull request a 3000; la lista puede estar incompleta.
+Inline comment pagination limit reached; results may be incomplete.	Se alcanzó el límite de páginas de comentarios en línea; los resultados pueden estar incompletos.
+Expected an API array	Se esperaba una lista en la respuesta de la API
+Empty API response	Respuesta vacía de la API
+File name missing from API response	La respuesta de la API no contiene el nombre del archivo
+Comment body missing from API response	La respuesta de la API no contiene el texto del comentario
+Review summaries	Resúmenes de revisiones
+Gitea returned a repeated page; results may be incomplete.	Gitea devolvió una página repetida; los resultados pueden estar incompletos.
+Pagination limit reached; results may be incomplete.	Se alcanzó el límite de páginas; los resultados pueden estar incompletos.
+Request changes on this pull request using your CLI account?	¿Solicitar cambios en esta pull request con tu cuenta de la CLI?
+Publish a comment on this pull request using your CLI account?	¿Publicar un comentario en esta pull request con tu cuenta de la CLI?
+Confirm submission	Confirmar envío
+Request changes	Solicitar cambios
+Publish comment	Publicar comentario
+Diff truncated at 2 MiB.	Diff truncado a 2 MiB.
+No diff available	No hay diff disponible
+Diff	Diff
+Binary changes are shown without file contents.	Los cambios binarios se muestran sin el contenido del archivo.
+Submission completed	Envío completado
+A comment is required.	Es obligatorio escribir un comentario.
+The remote changed. Reload the pull request before submitting.	El remoto ha cambiado. Vuelve a cargar la pull request antes de enviar.
+Close pull request	Cerrar pull request
+Close this pull request without merging? The branches will be kept.	¿Cerrar esta pull request sin fusionarla? Las ramas se conservarán.
+Confirm close	Confirmar cierre
+Pull request closed without merging	Pull request cerrada sin fusionar
+Merge pull request	Fusionar pull request
+Merge method	Método de fusión
+Merge commit	Commit de merge
+Squash	Squash
+Rebase	Rebase
+Confirm merge	Confirmar fusión
+Merge this pull request? The forge may queue or automatically merge it later.	¿Fusionar esta pull request? El forge puede ponerla en cola o fusionarla automáticamente más tarde.
+Ramal will not request branch deletion.	Ramal no solicitará eliminar las ramas.
+Merge submitted. Check the pull request state for the result.	Fusión solicitada. Comprueba el estado de la pull request para conocer el resultado.
+Choose branches already published to the selected remotes.	Elige ramas ya publicadas en los remotos seleccionados.
+Source	Origen
+Target	Destino
+Select remote	Seleccionar remoto
+Select branch	Seleccionar rama
+No published branches	No hay ramas publicadas
+The pull request head commit is unavailable. Reload the pull request.	No está disponible el commit de origen de la pull request. Vuelve a cargarla.
+Select source and target branches.	Selecciona las ramas de origen y destino.
+Invalid source remote URL	URL del remoto de origen no válida
+Invalid target remote URL	URL del remoto de destino no válida
+Source and target must use the same forge host.	El origen y el destino deben usar el mismo servidor.
+Source and target branches must differ.	Las ramas de origen y destino deben ser diferentes.
+The source and target repository names must match for a fork.	Los nombres de los repositorios de origen y destino deben coincidir para un fork.
+The source repository must be a fork of the target.	El repositorio de origen debe ser un fork del destino.
+Pull request message	Mensaje de la pull request
+Generate with AI	Generar con IA
+Review the diff before sending it to AI.	Revisa el diff antes de enviarlo a la IA.
+Generated text will replace the title and description.	El texto generado sustituirá el título y la descripción.
+A changed file may contain secrets; generation was stopped.	Un archivo modificado puede contener secretos. Se detuvo la generación.
+No changes between the selected branches.	No hay cambios entre las ramas seleccionadas.
+The diff exceeds the configured AI limit.	El diff supera el límite configurado para la IA.
+AI generation failed.	Falló la generación con IA.
