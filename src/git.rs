@@ -1234,12 +1234,65 @@ pub struct CommitDetail {
     pub commit_date: String,
     pub message: String,
     pub files: Vec<ChangedFile>,
+    /// Untracked files in a stash live in its optional third parent.
+    pub stash_untracked: Option<(String, Vec<ChangedFile>)>,
     /// Paths present in this commit, independent of the working tree.
     pub snapshot_files: Result<Vec<ChangedFile>, String>,
     /// Whether the checked-out branch (HEAD) contains it, so its message can be edited.
     pub in_head: bool,
     /// Whether HEAD has merges after it, which rewording it by a rebase would flatten.
     pub merges_after: bool,
+}
+
+impl CommitDetail {
+    /// The revision whose patch contains this file. Stashed untracked files belong to a root commit.
+    pub fn file_revision(&self, path: &str) -> &str {
+        self.stash_untracked
+            .as_ref()
+            .filter(|(_, files)| files.iter().any(|file| file.path == path))
+            .map(|(hash, _)| hash.as_str())
+            .unwrap_or(&self.hash)
+    }
+}
+
+/// A stash stores tracked changes in its own tree and optional untracked files in its third parent.
+pub fn stash_detail(repo: &Path, hash: &str) -> Result<CommitDetail, String> {
+    let mut detail = commit_detail(repo, hash)?;
+    if let Some(parent) = detail.parents.get(2) {
+        let args = |kind: &'static str| {
+            [
+                "show",
+                "--root",
+                "--format=",
+                "-M",
+                kind,
+                "-z",
+                parent.as_str(),
+            ]
+        };
+        let mut files = parse_name_status(&run(Some(repo), &args("--name-status"))?);
+        for (path, added, removed) in parse_numstat(&run(Some(repo), &args("--numstat"))?) {
+            if let Some(file) = files.iter_mut().find(|file| file.path == path) {
+                file.added = added;
+                file.removed = removed;
+            }
+        }
+        if let Ok(snapshot) = &mut detail.snapshot_files {
+            for file in &files {
+                if !snapshot.iter().any(|entry| entry.path == file.path) {
+                    snapshot.push(ChangedFile {
+                        status: ' ',
+                        ..file.clone()
+                    });
+                }
+            }
+            snapshot.sort_by(|a, b| a.path.cmp(&b.path));
+        }
+        detail.files.extend(files.iter().cloned());
+        detail.files.sort_by(|a, b| a.path.cmp(&b.path));
+        detail.stash_untracked = Some((parent.clone(), files));
+    }
+    Ok(detail)
 }
 
 pub fn commit_detail(repo: &Path, hash: &str) -> Result<CommitDetail, String> {
@@ -1312,6 +1365,7 @@ pub fn commit_detail(repo: &Path, hash: &str) -> Result<CommitDetail, String> {
         commit_date: cdate.to_owned(),
         message: message.trim_end().to_owned(),
         files,
+        stash_untracked: None,
         snapshot_files,
         in_head,
         merges_after,
@@ -1399,6 +1453,7 @@ pub fn file_diff(repo: &Path, hash: &str, path: &str, opts: DiffOptions) -> Resu
     let mut args = vec![
         "--literal-pathspecs",
         "show",
+        "--root",
         "--format=",
         "--diff-merges=first-parent",
         "-M",
@@ -2743,6 +2798,55 @@ fn apply_patch_scoped(repo: &Path, patch: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod patch_tests {
     use super::*;
+
+    #[test]
+    fn stash_details_include_untracked_files_and_their_patches() -> Result<(), String> {
+        let tmp = PatchTemp::new()?;
+        let repo = &tmp.0;
+        let git = |args: &[&str]| run(Some(repo), args);
+        git(&["init", "-q"])?;
+        git(&["config", "user.name", "Test"])?;
+        git(&["config", "user.email", "test@example.com"])?;
+        std::fs::write(repo.join("tracked"), "base\n").map_err(|e| e.to_string())?;
+        git(&["add", "tracked"])?;
+        git(&["commit", "-qm", "base"])?;
+        std::fs::write(repo.join("new [1].txt"), "untracked content\n")
+            .map_err(|e| e.to_string())?;
+        git(&["stash", "push", "-qu"])?;
+        let hash = git(&["rev-parse", "refs/stash"])?;
+        let detail = stash_detail(repo, hash.trim())?;
+        assert_eq!(detail.files.len(), 1);
+        assert_eq!(detail.files[0].path, "new [1].txt");
+        let patch = file_diff(
+            repo,
+            detail.file_revision("new [1].txt"),
+            "new [1].txt",
+            DiffOptions::default(),
+        )?;
+        assert!(patch.contains("+untracked content"));
+        assert!(
+            detail
+                .snapshot_files?
+                .iter()
+                .any(|f| f.path == "new [1].txt")
+        );
+
+        std::fs::write(repo.join("tracked"), "changed\n").map_err(|e| e.to_string())?;
+        std::fs::write(repo.join("another"), "new\n").map_err(|e| e.to_string())?;
+        git(&["stash", "push", "-qu"])?;
+        let hash = git(&["rev-parse", "refs/stash"])?;
+        let detail = stash_detail(repo, hash.trim())?;
+        assert_eq!(detail.files.len(), 2);
+        assert_eq!(detail.file_revision("tracked"), hash.trim());
+        let patch = file_diff(
+            repo,
+            detail.file_revision("tracked"),
+            "tracked",
+            DiffOptions::default(),
+        )?;
+        assert!(patch.contains("+changed"));
+        Ok(())
+    }
 
     #[cfg(windows)]
     #[test]

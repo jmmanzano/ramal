@@ -326,7 +326,7 @@ impl RepoTab {
                                 ui.label(RichText::new(crate::i18n::tr("No matching files")).color(t.text_dim));
                             }
                             let tree = FileTree::from_files(matching);
-                            self.file_tree(ui, acts, &tree, "", 0, Some(&detail.hash), !filter.is_empty(), &|path| DiffKey::Commit { hash: detail.hash.clone(), path: path.to_owned() });
+                            self.file_tree(ui, acts, &tree, "", 0, Some(&detail.hash), !filter.is_empty(), &|path| DiffKey::Commit { hash: detail.file_revision(path).to_owned(), path: path.to_owned() });
                         }
                         Err(error) => { ui.colored_label(t.danger, error); }
                     }
@@ -334,7 +334,7 @@ impl RepoTab {
                     let note = (detail.parents.len() > 1).then_some(crate::i18n::tr("vs. first parent"));
                     files_header(ui, &detail.files, note);
                     self.file_list(ui, acts, &detail.files, Some(&detail.hash), |path| {
-                        DiffKey::Commit { hash: detail.hash.clone(), path: path.to_owned() }
+                        DiffKey::Commit { hash: detail.file_revision(path).to_owned(), path: path.to_owned() }
                     });
                 }
             });

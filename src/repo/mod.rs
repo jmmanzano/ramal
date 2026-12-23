@@ -1292,8 +1292,13 @@ impl RepoTab {
         self.detail_error = None;
         self.detail_hash = Some(hash.clone());
         let path = self.path.clone();
+        let is_stash = self.stashes.iter().any(|stash| stash.hash == hash);
         spawn_with_viewport(&self.tx, ctx, self.diff_viewport(), move || {
-            let detail = git::commit_detail(&path, &hash);
+            let detail = if is_stash {
+                git::stash_detail(&path, &hash)
+            } else {
+                git::commit_detail(&path, &hash)
+            };
             Msg::Detail(hash, detail)
         });
     }
