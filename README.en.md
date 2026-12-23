@@ -89,7 +89,7 @@ The commit context menu offers visible remote branches pointing to it for checko
 
 **Branches, remotes, worktrees, stashes and tags** (left)
 
-Branches are grouped by their first name component (such as `feature/` or `release/`). Groups can be collapsed, and remote branches are grouped within each remote.
+Branches are grouped by their first name component (such as `feature/` or `release/`). Groups can be collapsed, and remote branches are grouped within each remote. Open a group header’s context menu to delete the group. The confirmation shows the number of branches. Local branches checked out in worktrees are skipped. Local deletion checks whether branches are merged and offers a force option. Successful local deletions can be undone even if some branches could not be deleted. Remote groups can be deleted from the server with confirmation.
 
 - Local branches show ahead and behind counts. Their menus can check out (including in another worktree), fast-forward, merge or rebase onto the current branch, push, create a pull request, rename or delete.
 - Remotes: add one, edit its name or URL, fetch one remote or remove it. Remote branches appear underneath, collapsed by default for each remote. A branch menu lets you choose its push remote. The Push button behaves as usual; if there is no upstream and several remotes exist, it lets you choose one. Its context menu also lists all destinations. Pushing to another remote keeps the existing upstream. The arrow beside Push and each branch’s context menu offer force push to a remote. The confirmation defaults to `--force-with-lease` and offers unprotected force with a warning.

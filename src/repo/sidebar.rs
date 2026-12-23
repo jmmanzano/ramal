@@ -17,6 +17,118 @@ use crate::theme::{self, Tokens};
 const ROW_H: f32 = widgets::ROW_H + 4.0;
 
 impl RepoTab {
+    fn branch_group_header(
+        &self,
+        ui: &mut Ui,
+        acts: &mut Vec<Action>,
+        remote: Option<&str>,
+        group: &str,
+        idle: bool,
+    ) -> bool {
+        let (open, response) = branch_group_header(ui, remote.unwrap_or("local"), group);
+        egui::Popup::context_menu(&response)
+            .style(crate::theme::menu_style)
+            .show(|ui| {
+                let (label, dialog) = match remote {
+                    Some(remote) => (
+                        "Delete group from remote…",
+                        self.remote_group_delete_dialog(remote, group),
+                    ),
+                    None => (
+                        "Delete local branch group…",
+                        self.local_group_delete_dialog(group),
+                    ),
+                };
+                if ui
+                    .add_enabled(
+                        idle && dialog.is_some(),
+                        egui::Button::new(crate::i18n::tr(label)),
+                    )
+                    .clicked()
+                    && let Some(dialog) = dialog
+                {
+                    acts.push(Action::Dialog(dialog));
+                }
+            });
+        open
+    }
+
+    fn local_group_delete_dialog(&self, group: &str) -> Option<Dialog> {
+        let mut branches = Vec::new();
+        let mut protected = 0;
+        for branch in &self.refs.local {
+            if branch_group(&branch.name).0 != group {
+                continue;
+            }
+            if branch.is_head
+                || self
+                    .worktrees
+                    .iter()
+                    .any(|w| w.branch.as_deref() == Some(&branch.name))
+            {
+                protected += 1;
+            } else {
+                branches.push((branch.name.clone(), branch.target.clone()));
+            }
+        }
+        if branches.is_empty() {
+            return None;
+        }
+        Some(
+            Dialog::confirm(
+                "Delete local branch group",
+                crate::i18n::message(
+                    "Delete {count} local branches under {group}/? Branches checked out in worktrees are skipped ({protected}).",
+                    &[("count", &branches.len().to_string()), ("group", group), ("protected", &protected.to_string())],
+                ),
+                "Delete",
+                ops(&[&["branch", "-d"]]),
+                Some((
+                    "Force, even if it isn't merged (-D)".to_owned(),
+                    ops(&[&["branch", "-D"]]),
+                )),
+            )
+            .undo(Undo::BranchGroup(branches)),
+        )
+    }
+
+    fn remote_group_delete_dialog(&self, remote: &str, group: &str) -> Option<Dialog> {
+        let prefix = format!("{remote}/");
+        let branches: Vec<&str> = self
+            .refs
+            .remotes
+            .iter()
+            .filter(|(name, _)| name == remote)
+            .flat_map(|(_, branches)| branches)
+            .filter_map(|b| b.name.strip_prefix(&prefix))
+            .filter(|name| branch_group(name).0 == group)
+            .collect();
+        if branches.is_empty() {
+            return None;
+        }
+        let mut command = vec![
+            "push".to_owned(),
+            "--delete".to_owned(),
+            "--".to_owned(),
+            remote.to_owned(),
+        ];
+        command.extend(branches.iter().map(|name| format!("refs/heads/{name}")));
+        Some(Dialog::confirm(
+            "Delete remote branch group",
+            crate::i18n::message(
+                "Delete all {count} branches under {group}/ from {remote}? This changes the remote for everyone.",
+                &[
+                    ("count", &branches.len().to_string()),
+                    ("group", group),
+                    ("remote", remote),
+                ],
+            ),
+            "Delete",
+            vec![command],
+            None,
+        ))
+    }
+
     pub(super) fn task_link_menu(&self, ui: &mut Ui, acts: &mut Vec<Action>, branch: &str) {
         let settings = crate::settings::Settings::get(ui.ctx());
         let Some(template) =
@@ -117,7 +229,8 @@ impl RepoTab {
                         let (prefix, name) = branch_group(&b.name);
                         if prefix != group {
                             group = prefix.to_owned();
-                            expanded = group.is_empty() || branch_group_header(ui, "local", &group);
+                            expanded = group.is_empty()
+                                || self.branch_group_header(ui, acts, None, &group, idle);
                         }
                         if expanded {
                             self.local_branch_row(ui, acts, b, name, idle);
@@ -247,6 +360,11 @@ impl RepoTab {
         let (r, eye_clicked) = branch_row(
             ui,
             name,
+            if b.name.contains('/') {
+                GROUP_INDENT
+            } else {
+                0.0
+            },
             b.is_head,
             ahead,
             behind,
@@ -765,16 +883,21 @@ impl RepoTab {
                 let (prefix, display_name) = branch_group(short);
                 if prefix != group {
                     group = prefix.to_owned();
-                    group_expanded =
-                        group.is_empty() || branch_group_header(ui, &remote.name, &group);
+                    group_expanded = group.is_empty()
+                        || self.branch_group_header(ui, acts, Some(&remote.name), &group, idle);
                 }
                 if !group_expanded {
                     continue;
                 }
                 let has_pr = self.prs.iter().any(|p| p.branch == short);
                 let full = remote_ref(&b.name);
-                let (r, eye_clicked) =
-                    branch_row_indented(ui, display_name, has_pr, self.graph_filter.shows(&full));
+                let (r, eye_clicked) = branch_row_indented(
+                    ui,
+                    display_name,
+                    if prefix.is_empty() { 0.0 } else { GROUP_INDENT },
+                    has_pr,
+                    self.graph_filter.shows(&full),
+                );
                 if eye_clicked {
                     acts.push(Action::BranchFilter(Change::Toggle(full.clone())));
                 }
@@ -1305,12 +1428,14 @@ impl RepoTab {
     }
 }
 
+const GROUP_INDENT: f32 = 18.0;
+
 /// Group by the first path component while retaining the rest of the branch name.
 fn branch_group(name: &str) -> (&str, &str) {
     name.split_once('/').unwrap_or(("", name))
 }
 
-fn branch_group_header(ui: &mut Ui, scope: &str, group: &str) -> bool {
+fn branch_group_header(ui: &mut Ui, scope: &str, group: &str) -> (bool, Response) {
     let t = Tokens::get(ui.ctx());
     let id = ui.id().with(("branch-group", scope, group));
     let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(true);
@@ -1342,7 +1467,7 @@ fn branch_group_header(ui: &mut Ui, scope: &str, group: &str) -> bool {
         theme::medium(12.5),
         t.text_dim,
     );
-    open
+    (open, response)
 }
 
 /// A branch: icon (a check for the checked-out one), name, ahead/behind counts.
@@ -1350,6 +1475,7 @@ fn branch_group_header(ui: &mut Ui, scope: &str, group: &str) -> bool {
 fn branch_row(
     ui: &mut Ui,
     name: &str,
+    indent: f32,
     is_head: bool,
     ahead: u32,
     behind: u32,
@@ -1373,7 +1499,7 @@ fn branch_row(
         None => (rect.right() - 8.0, false),
     };
     let shown = eye.unwrap_or(true);
-    let icon_rect = Rect::from_center_size(pos2(rect.left() + 34.0, y), vec2(16.0, 16.0));
+    let icon_rect = Rect::from_center_size(pos2(rect.left() + 34.0 + indent, y), vec2(16.0, 16.0));
     if is_head {
         icons::paint(ui, icon_rect, "check", 14.0, t.accent);
     } else {
@@ -1426,7 +1552,7 @@ fn branch_row(
             pos2(right, rect.bottom()),
         ))
         .text(
-            pos2(rect.left() + 48.0, y),
+            pos2(rect.left() + 48.0 + indent, y),
             Align2::LEFT_CENTER,
             name,
             font,
@@ -1458,7 +1584,13 @@ fn eye_button(ui: &mut Ui, row: &Response, rect: Rect, shown: bool) -> (f32, boo
 }
 
 /// A remote's branch, one level in under its remote, with its eye (see [`eye_button`]).
-fn branch_row_indented(ui: &mut Ui, name: &str, has_pr: bool, shown: bool) -> (Response, bool) {
+fn branch_row_indented(
+    ui: &mut Ui,
+    name: &str,
+    indent: f32,
+    has_pr: bool,
+    shown: bool,
+) -> (Response, bool) {
     let t = Tokens::get(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
     if resp.hovered() {
@@ -1468,7 +1600,7 @@ fn branch_row_indented(ui: &mut Ui, name: &str, has_pr: bool, shown: bool) -> (R
     let (mut right, eye_clicked) = eye_button(ui, &resp, rect, shown);
     icons::paint(
         ui,
-        Rect::from_center_size(pos2(rect.left() + 52.0, y), vec2(16.0, 16.0)),
+        Rect::from_center_size(pos2(rect.left() + 52.0 + indent, y), vec2(16.0, 16.0)),
         "git-branch",
         13.0,
         t.text_faint,
@@ -1479,7 +1611,7 @@ fn branch_row_indented(ui: &mut Ui, name: &str, has_pr: bool, shown: bool) -> (R
         right = ir.left() - 6.0;
     }
     ui.painter_at(rect.with_max_x(right)).text(
-        pos2(rect.left() + 66.0, y),
+        pos2(rect.left() + 66.0 + indent, y),
         Align2::LEFT_CENTER,
         name,
         egui::FontId::proportional(12.5),

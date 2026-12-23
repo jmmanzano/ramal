@@ -400,6 +400,12 @@ Theirs	Sus cambios
 Delete remote tag	Eliminar etiqueta remota
 Delete tag	Eliminar etiqueta
 Delete branch	Eliminar rama
+Delete local branch group	Eliminar grupo de ramas locales
+Delete remote branch group	Eliminar grupo de ramas remotas
+Delete local branch group…	Eliminar grupo de ramas locales…
+Delete group from remote…	Eliminar grupo del remoto…
+Delete {count} local branches under {group}/? Branches checked out in worktrees are skipped ({protected}).	¿Eliminar {count} ramas locales bajo {group}/? Se omiten las ramas abiertas en worktrees ({protected}).
+Delete all {count} branches under {group}/ from {remote}? This changes the remote for everyone.	¿Eliminar las {count} ramas bajo {group}/ de {remote}? Esto cambia el remoto para todos.
 Delete remote branch	Eliminar rama remota
 Remove remote	Eliminar remoto
 Remove worktree	Eliminar worktree
