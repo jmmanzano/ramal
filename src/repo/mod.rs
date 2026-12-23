@@ -182,6 +182,8 @@ pub(crate) enum Refresh {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Undo {
     None,
+    /// Delete each branch separately and retain undo information for successful deletions.
+    BranchGroup(Vec<(String, String)>),
     /// The operation moved HEAD (commit, merge, reset…): undo moves it back with
     /// `git reset <mode>`, redo forward again. `--soft` keeps the changes staged.
     HeadMove {
@@ -226,6 +228,7 @@ pub(crate) struct Prompt {
 #[derive(Clone, Debug)]
 enum OpKind {
     Normal(Undo, String),
+    Partial(UndoEntry),
     CreatePr,
     Undo(UndoEntry),
     Redo(UndoEntry),
@@ -1630,16 +1633,28 @@ impl RepoTab {
                     Err(e) => result = Err(format!("could not stash your changes: {e}")),
                 }
             }
-            for op in &ops {
-                if result.is_err() {
-                    break;
+            let mut kind = kind;
+            if let OpKind::Normal(Undo::BranchGroup(branches), _) = &kind {
+                let mode = ops
+                    .first()
+                    .and_then(|op| op.get(1))
+                    .map(String::as_str)
+                    .unwrap_or("-d");
+                (result, kind) = delete_branch_group(branches, &label, |name| {
+                    git::run(Some(&path), &["branch", mode, "--", name])
+                });
+            } else {
+                for op in &ops {
+                    if result.is_err() {
+                        break;
+                    }
+                    let args: Vec<&str> = op.iter().map(String::as_str).collect();
+                    result = if quiet {
+                        git::run_quiet_with(Some(&path), &args, creds.as_ref())
+                    } else {
+                        git::run_with(Some(&path), &args, creds.as_ref())
+                    };
                 }
-                let args: Vec<&str> = op.iter().map(String::as_str).collect();
-                result = if quiet {
-                    git::run_quiet_with(Some(&path), &args, creds.as_ref())
-                } else {
-                    git::run_with(Some(&path), &args, creds.as_ref())
-                };
             }
             // The changes come back however it went; staged ones staged again when possible.
             if stashed {
@@ -2835,6 +2850,10 @@ impl RepoTab {
                         match kind {
                             OpKind::Undo(entry) => self.undo_stack.push(entry),
                             OpKind::Redo(entry) => self.redo_stack.push(entry),
+                            OpKind::Partial(entry) => {
+                                self.undo_stack.push(entry);
+                                self.redo_stack.clear();
+                            }
                             OpKind::Normal(..) | OpKind::CreatePr => {}
                         }
                     }
@@ -2858,7 +2877,11 @@ impl RepoTab {
 
     fn record_undo(&mut self, label: &str, kind: OpKind) {
         match kind {
-            OpKind::Normal(Undo::None, _) | OpKind::CreatePr => {}
+            OpKind::Normal(Undo::None | Undo::BranchGroup(_), _) | OpKind::CreatePr => {}
+            OpKind::Partial(entry) => {
+                self.undo_stack.push(entry);
+                self.redo_stack.clear();
+            }
             OpKind::Normal(Undo::HeadMove { mode }, heads) => {
                 let (before, after) = heads.split_once('\u{0}').unwrap_or(("", ""));
                 if before.is_empty() || after.is_empty() || before == after {
@@ -4728,6 +4751,52 @@ fn force_push_dialog(branch: &str, remote: &str) -> Dialog {
 }
 
 /// `&[&["checkout", "main"]]` → owned argument lists.
+fn delete_branch_group(
+    branches: &[(String, String)],
+    label: &str,
+    mut delete: impl FnMut(&str) -> Result<String, String>,
+) -> (Result<String, String>, OpKind) {
+    let mut undo = Vec::new();
+    let mut redo = Vec::new();
+    let mut errors = Vec::new();
+    for (name, target) in branches {
+        match delete(name) {
+            Ok(_) => {
+                undo.push(vec![
+                    "branch".into(),
+                    "--".into(),
+                    name.clone(),
+                    target.clone(),
+                ]);
+                redo.push(vec![
+                    "branch".into(),
+                    "-D".into(),
+                    "--".into(),
+                    name.clone(),
+                ]);
+            }
+            Err(error) => errors.push(format!("{name}: {error}")),
+        }
+    }
+    if errors.is_empty() {
+        (
+            Ok(String::new()),
+            OpKind::Normal(Undo::Custom { undo, redo }, String::new()),
+        )
+    } else {
+        let kind = if undo.is_empty() {
+            OpKind::Normal(Undo::None, String::new())
+        } else {
+            OpKind::Partial(UndoEntry {
+                label: label.to_owned(),
+                undo,
+                redo,
+            })
+        };
+        (Err(errors.join("\n")), kind)
+    }
+}
+
 pub(crate) fn ops(list: &[&[&str]]) -> Vec<Vec<String>> {
     list.iter()
         .map(|args| args.iter().map(|a| (*a).to_owned()).collect())
@@ -4781,6 +4850,28 @@ impl RepaintTargets {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn branch_group_only_undoes_successful_deletions() {
+        let branches = vec![
+            ("feature/a".to_owned(), "aaa".to_owned()),
+            ("feature/b".to_owned(), "bbb".to_owned()),
+        ];
+        let (result, kind) = super::delete_branch_group(&branches, "Delete", |name| {
+            if name == "feature/a" {
+                Ok(String::new())
+            } else {
+                Err("not merged".to_owned())
+            }
+        });
+        assert!(result.is_err());
+        assert!(matches!(&kind, super::OpKind::Partial(_)));
+        if let super::OpKind::Partial(entry) = kind {
+            assert_eq!(entry.undo.len(), 1);
+            assert_eq!(entry.undo[0], ["branch", "--", "feature/a", "aaa"]);
+            assert_eq!(entry.redo.len(), 1);
+        }
+    }
+
     #[test]
     fn dragged_merge_requires_clean_matching_branch_and_can_remain_uncommitted()
     -> Result<(), Box<dyn std::error::Error>> {
