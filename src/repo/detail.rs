@@ -1084,6 +1084,7 @@ impl RepoTab {
             ui.label(crate::i18n::tr(
                 "Review the diff that will be sent to the AI provider.",
             ));
+            ui.label(review.prepared.size.label());
             if !review.prepared.excluded.is_empty() {
                 ui.label(crate::i18n::tr("Binary files excluded from the request:"));
                 for path in &review.prepared.excluded {
