@@ -28,6 +28,10 @@ impl Forge {
         }
     }
 
+    pub fn allowed(self) -> bool {
+        crate::enterprise::forge_allowed(self.tool())
+    }
+
     /// "pull request" or "merge request".
     pub fn noun(self) -> &'static str {
         match self {
@@ -58,13 +62,16 @@ pub fn detect(remotes: &[Remote]) -> Option<Forge> {
 /// Identify custom Gitea hosts using locally configured gt accounts, without network access.
 pub fn detect_with_gt(repo: &Path, remotes: &[Remote]) -> Option<Forge> {
     if let Some(forge) = detect(remotes) {
-        return Some(forge);
+        return forge.allowed().then_some(forge);
     }
     let remote = remotes
         .iter()
         .find(|r| r.name == "origin")
         .or_else(|| remotes.first())?;
     let (host, _) = location(&remote.url)?;
+    if !Forge::Gitea.allowed() {
+        return None;
+    }
     let output = tool(Forge::Gitea, repo, &["auth", "status", "--json", "host"]).ok()?;
     let accounts: serde_json::Value = serde_json::from_str(&output).ok()?;
     matches_gt_host(&host, &accounts).then_some(Forge::Gitea)
@@ -422,6 +429,9 @@ pub fn pr_diff(repo: &Path, forge: Forge, remote: &Remote, number: u64) -> Resul
         "--color",
         "never",
     ];
+    if !forge.allowed() {
+        return Err("This forge CLI is disabled by the enterprise policy.".into());
+    }
     let mut cmd = Command::new(forge.tool());
     cmd.current_dir(repo)
         .args(args)
@@ -574,6 +584,9 @@ fn parse_detail(forge: Forge, json: &str, number: u64) -> Result<PrDetail, Strin
 }
 
 fn tool(forge: Forge, repo: &Path, args: &[&str]) -> Result<String, String> {
+    if !forge.allowed() {
+        return Err("This forge CLI is disabled by the enterprise policy.".into());
+    }
     let mut cmd = Command::new(forge.tool());
     cmd.current_dir(repo).args(args);
     cmd.env("GH_PROMPT_DISABLED", "1").env("NO_PROMPT", "1");

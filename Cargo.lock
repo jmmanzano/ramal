@@ -3045,8 +3045,9 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "ramal"
-version = "1.4.6"
+version = "2.0.0-rc.1"
 dependencies = [
+ "base64 0.22.1",
  "eframe",
  "egui",
  "egui_extras",
@@ -3058,9 +3059,12 @@ dependencies = [
  "open",
  "portable-pty",
  "rfd",
+ "ring",
+ "semver",
  "serde",
  "serde_json",
  "syntect",
+ "time",
  "two-face",
  "ureq",
  "url",

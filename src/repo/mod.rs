@@ -164,6 +164,7 @@ struct Loaded {
     worktrees: Vec<Worktree>,
     stashes: Vec<Stash>,
     remotes: Vec<Remote>,
+    company_name: Option<String>,
     forge: Option<Forge>,
     identity: Identity,
     /// How many commits were asked for (more exist when that many came back).
@@ -182,6 +183,8 @@ pub(crate) enum Refresh {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Undo {
     None,
+    /// Delete each branch separately and retain undo information for successful deletions.
+    BranchGroup(Vec<(String, String)>),
     /// The operation moved HEAD (commit, merge, reset…): undo moves it back with
     /// `git reset <mode>`, redo forward again. `--soft` keeps the changes staged.
     HeadMove {
@@ -226,6 +229,7 @@ pub(crate) struct Prompt {
 #[derive(Clone, Debug)]
 enum OpKind {
     Normal(Undo, String),
+    Partial(UndoEntry),
     CreatePr,
     Undo(UndoEntry),
     Redo(UndoEntry),
@@ -575,8 +579,12 @@ fn stash_selection(
 pub struct RepoTab {
     pub path: PathBuf,
     pub name: String,
+    pub company_name: Option<String>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
+    policy_check: Option<Receiver<Result<(), String>>>,
+    policy_checked: Option<Instant>,
+    policy_result: Option<Result<(), String>>,
 
     loading: bool,
     load_error: Option<String>,
@@ -593,6 +601,9 @@ pub struct RepoTab {
     author_colors_error: Option<String>,
     author_colors_load_failed: bool,
     branch_style_path: Option<PathBuf>,
+    branch_names: Option<Vec<String>>,
+    branch_names_error: Option<String>,
+    branch_names_load_failed: bool,
     branch_priorities: Option<Vec<String>>,
     branch_priorities_error: Option<String>,
     branch_priorities_load_failed: bool,
@@ -757,6 +768,18 @@ impl RepoTab {
                 Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
             ),
         };
+        let (branch_names, branch_names_error) = match branch_style_path.as_deref() {
+            Some(path) => match crate::branch_styles::load_priorities(
+                &path.with_file_name("branch-names.json"),
+            ) {
+                Ok(names) => (names, None),
+                Err(error) => (None, Some(error)),
+            },
+            None => (
+                None,
+                Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
+            ),
+        };
         let (branch_history_view, history_view_error) = match branch_style_path.as_deref() {
             Some(path) => match history_view::load(&path.with_file_name("history-view.json")) {
                 Ok(view) => (view == history_view::HistoryView::Branches, None),
@@ -802,6 +825,9 @@ impl RepoTab {
             name,
             tx,
             rx,
+            policy_check: None,
+            policy_checked: None,
+            policy_result: None,
             loading: false,
             load_error: None,
             refs: Refs::default(),
@@ -818,6 +844,9 @@ impl RepoTab {
             author_colors,
             author_colors_error,
             branch_style_path,
+            branch_names,
+            branch_names_load_failed: branch_names_error.is_some(),
+            branch_names_error,
             branch_priorities,
             branch_priorities_load_failed: branch_priorities_error.is_some(),
             branch_priorities_error,
@@ -840,6 +869,7 @@ impl RepoTab {
             worktrees: Vec::new(),
             stashes: Vec::new(),
             remotes: Vec::new(),
+            company_name: None,
             identity: Identity::default(),
             forge: None,
             prs: Vec::new(),
@@ -949,9 +979,10 @@ impl RepoTab {
         // Keep the pages already loaded.
         let count = self.history.len().clamp(git::LOG_PAGE, MAX_HISTORY);
         let revs = self.graph_filter.revs();
-        let managed = crate::enterprise::managed(ctx);
+        let pull_requests = crate::enterprise::permissions(ctx).pull_requests;
         spawn(&self.tx, ctx, move || {
             Msg::Loaded((|| {
+                crate::enterprise::repository_allowed(&path)?;
                 let refs = git::refs(&path)?;
                 let history = git::log(&path, &revs, 0, count)?;
                 let work = git::status(&path)?;
@@ -959,11 +990,12 @@ impl RepoTab {
                 let worktrees = git::worktrees(&path).unwrap_or_default();
                 let stashes = git::stashes(&path).unwrap_or_default();
                 let remotes = git::remotes(&path).unwrap_or_default();
+                let company_name = crate::enterprise::company_name(&remotes);
                 let identity = git::identity(&path);
-                let forge = if managed {
-                    forge::detect(&remotes)
-                } else {
+                let forge = if pull_requests {
                     forge::detect_with_gt(&path, &remotes)
+                } else {
+                    None
                 };
                 Ok(Box::new(Loaded {
                     refs,
@@ -972,6 +1004,7 @@ impl RepoTab {
                     worktrees,
                     stashes,
                     remotes,
+                    company_name,
                     forge,
                     identity,
                     requested: count,
@@ -999,7 +1032,7 @@ impl RepoTab {
     }
 
     fn load_prs(&mut self, ctx: &egui::Context) {
-        if crate::enterprise::managed(ctx) {
+        if !crate::enterprise::permissions(ctx).pull_requests {
             return;
         }
         let Some(forge) = self.forge else { return };
@@ -1271,8 +1304,13 @@ impl RepoTab {
         self.detail_error = None;
         self.detail_hash = Some(hash.clone());
         let path = self.path.clone();
+        let is_stash = self.stashes.iter().any(|stash| stash.hash == hash);
         spawn_with_viewport(&self.tx, ctx, self.diff_viewport(), move || {
-            let detail = git::commit_detail(&path, &hash);
+            let detail = if is_stash {
+                git::stash_detail(&path, &hash)
+            } else {
+                git::commit_detail(&path, &hash)
+            };
             Msg::Detail(hash, detail)
         });
     }
@@ -1630,16 +1668,28 @@ impl RepoTab {
                     Err(e) => result = Err(format!("could not stash your changes: {e}")),
                 }
             }
-            for op in &ops {
-                if result.is_err() {
-                    break;
+            let mut kind = kind;
+            if let OpKind::Normal(Undo::BranchGroup(branches), _) = &kind {
+                let mode = ops
+                    .first()
+                    .and_then(|op| op.get(1))
+                    .map(String::as_str)
+                    .unwrap_or("-d");
+                (result, kind) = delete_branch_group(branches, &label, |name| {
+                    git::run(Some(&path), &["branch", mode, "--", name])
+                });
+            } else {
+                for op in &ops {
+                    if result.is_err() {
+                        break;
+                    }
+                    let args: Vec<&str> = op.iter().map(String::as_str).collect();
+                    result = if quiet {
+                        git::run_quiet_with(Some(&path), &args, creds.as_ref())
+                    } else {
+                        git::run_with(Some(&path), &args, creds.as_ref())
+                    };
                 }
-                let args: Vec<&str> = op.iter().map(String::as_str).collect();
-                result = if quiet {
-                    git::run_quiet_with(Some(&path), &args, creds.as_ref())
-                } else {
-                    git::run_with(Some(&path), &args, creds.as_ref())
-                };
             }
             // The changes come back however it went; staged ones staged again when possible.
             if stashed {
@@ -2004,7 +2054,10 @@ impl RepoTab {
     /// Once per tab, on a GitHub / GitLab repository: tells the avatar loader where its authors'
     /// account pictures are.
     fn hint_avatars(&mut self, ctx: &egui::Context) {
-        if self.avatars_hinted || crate::enterprise::managed(ctx) || !Settings::get(ctx).avatars {
+        if self.avatars_hinted
+            || !crate::enterprise::permissions(ctx).avatars
+            || !Settings::get(ctx).avatars
+        {
             return;
         }
         let Some(forge) = self.forge else { return };
@@ -2348,8 +2401,47 @@ impl RepoTab {
         }
     }
 
+    fn check_repository_policy(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.policy_check {
+            match rx.try_recv() {
+                Ok(result) => {
+                    self.policy_result = Some(result);
+                    self.policy_check = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.policy_result = Some(Err(
+                        "Cannot check repository remotes against the enterprise policy.".into(),
+                    ));
+                    self.policy_check = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if self.policy_check.is_none()
+            && self
+                .policy_checked
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(2))
+        {
+            let (tx, rx) = channel();
+            let path = self.path.clone();
+            let repaint = ctx.clone();
+            std::thread::spawn(move || {
+                let result = crate::enterprise::repository_allowed(&path);
+                let _ = tx.send(result);
+                repaint.request_repaint();
+            });
+            self.policy_check = Some(rx);
+            self.policy_checked = Some(Instant::now());
+        }
+        ctx.request_repaint_after(Duration::from_secs(2));
+    }
+
     /// Drains finished background work and file-system events.
     pub fn poll(&mut self, ctx: &egui::Context) {
+        self.check_repository_policy(ctx);
+        if !matches!(self.policy_result, Some(Ok(()))) {
+            return;
+        }
         while let Ok(msg) = self.rx.try_recv() {
             self.handle(msg, ctx);
         }
@@ -2385,7 +2477,7 @@ impl RepoTab {
         }
 
         // Background fetch.
-        let minutes = if crate::enterprise::managed(ctx) {
+        let minutes = if !crate::enterprise::permissions(ctx).background_fetch {
             0
         } else {
             Settings::get(ctx).auto_fetch_minutes
@@ -2478,6 +2570,7 @@ impl RepoTab {
                         self.identity = loaded.identity;
                         let forge = loaded.forge;
                         self.remotes = loaded.remotes;
+                        self.company_name = loaded.company_name;
                         if forge != self.forge {
                             self.forge = forge;
                             self.prs.clear();
@@ -2835,6 +2928,10 @@ impl RepoTab {
                         match kind {
                             OpKind::Undo(entry) => self.undo_stack.push(entry),
                             OpKind::Redo(entry) => self.redo_stack.push(entry),
+                            OpKind::Partial(entry) => {
+                                self.undo_stack.push(entry);
+                                self.redo_stack.clear();
+                            }
                             OpKind::Normal(..) | OpKind::CreatePr => {}
                         }
                     }
@@ -2858,7 +2955,11 @@ impl RepoTab {
 
     fn record_undo(&mut self, label: &str, kind: OpKind) {
         match kind {
-            OpKind::Normal(Undo::None, _) | OpKind::CreatePr => {}
+            OpKind::Normal(Undo::None | Undo::BranchGroup(_), _) | OpKind::CreatePr => {}
+            OpKind::Partial(entry) => {
+                self.undo_stack.push(entry);
+                self.redo_stack.clear();
+            }
             OpKind::Normal(Undo::HeadMove { mode }, heads) => {
                 let (before, after) = heads.split_once('\u{0}').unwrap_or(("", ""));
                 if before.is_empty() || after.is_empty() || before == after {
@@ -2889,6 +2990,9 @@ impl RepoTab {
     }
 
     pub(crate) fn apply(&mut self, action: Action, ctx: &egui::Context) {
+        if self.policy_result.as_ref().is_some_and(Result::is_err) {
+            return;
+        }
         let plain = OpKind::Normal(Undo::None, String::new());
         match action {
             Action::OpenPr(number) => self.open_pr(number, ctx),
@@ -3159,7 +3263,7 @@ impl RepoTab {
                 else {
                     return;
                 };
-                if self.busy_op.is_some() || crate::enterprise::managed(ctx) {
+                if self.busy_op.is_some() || !crate::enterprise::permissions(ctx).pull_requests {
                     return;
                 }
                 let expected_host = self
@@ -3202,7 +3306,7 @@ impl RepoTab {
                 draft,
             } => {
                 let Some(forge) = self.forge else { return };
-                if self.busy_op.is_some() {
+                if self.busy_op.is_some() || !crate::enterprise::permissions(ctx).pull_requests {
                     return;
                 }
                 let label = format!("Create {}", forge.noun());
@@ -3609,6 +3713,20 @@ impl RepoTab {
 
     fn ui_inner(&mut self, ui: &mut Ui, detached: bool) {
         let ctx = ui.ctx().clone();
+        self.check_repository_policy(&ctx);
+        if !matches!(self.policy_result, Some(Ok(()))) {
+            self.queued.clear();
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.heading(crate::i18n::tr("Repository access"));
+                if let Some(Err(error)) = &self.policy_result {
+                    ui.label(crate::i18n::tr(error));
+                } else {
+                    ui.spinner();
+                    ui.label(crate::i18n::tr("Checking repository access…"));
+                }
+            });
+            return;
+        }
         self.poll(&ctx);
         if !detached
             && !self.keys_blocked
@@ -4728,6 +4846,52 @@ fn force_push_dialog(branch: &str, remote: &str) -> Dialog {
 }
 
 /// `&[&["checkout", "main"]]` → owned argument lists.
+fn delete_branch_group(
+    branches: &[(String, String)],
+    label: &str,
+    mut delete: impl FnMut(&str) -> Result<String, String>,
+) -> (Result<String, String>, OpKind) {
+    let mut undo = Vec::new();
+    let mut redo = Vec::new();
+    let mut errors = Vec::new();
+    for (name, target) in branches {
+        match delete(name) {
+            Ok(_) => {
+                undo.push(vec![
+                    "branch".into(),
+                    "--".into(),
+                    name.clone(),
+                    target.clone(),
+                ]);
+                redo.push(vec![
+                    "branch".into(),
+                    "-D".into(),
+                    "--".into(),
+                    name.clone(),
+                ]);
+            }
+            Err(error) => errors.push(format!("{name}: {error}")),
+        }
+    }
+    if errors.is_empty() {
+        (
+            Ok(String::new()),
+            OpKind::Normal(Undo::Custom { undo, redo }, String::new()),
+        )
+    } else {
+        let kind = if undo.is_empty() {
+            OpKind::Normal(Undo::None, String::new())
+        } else {
+            OpKind::Partial(UndoEntry {
+                label: label.to_owned(),
+                undo,
+                redo,
+            })
+        };
+        (Err(errors.join("\n")), kind)
+    }
+}
+
 pub(crate) fn ops(list: &[&[&str]]) -> Vec<Vec<String>> {
     list.iter()
         .map(|args| args.iter().map(|a| (*a).to_owned()).collect())
@@ -4781,6 +4945,28 @@ impl RepaintTargets {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn branch_group_only_undoes_successful_deletions() {
+        let branches = vec![
+            ("feature/a".to_owned(), "aaa".to_owned()),
+            ("feature/b".to_owned(), "bbb".to_owned()),
+        ];
+        let (result, kind) = super::delete_branch_group(&branches, "Delete", |name| {
+            if name == "feature/a" {
+                Ok(String::new())
+            } else {
+                Err("not merged".to_owned())
+            }
+        });
+        assert!(result.is_err());
+        assert!(matches!(&kind, super::OpKind::Partial(_)));
+        if let super::OpKind::Partial(entry) = kind {
+            assert_eq!(entry.undo.len(), 1);
+            assert_eq!(entry.undo[0], ["branch", "--", "feature/a", "aaa"]);
+            assert_eq!(entry.redo.len(), 1);
+        }
+    }
+
     #[test]
     fn dragged_merge_requires_clean_matching_branch_and_can_remain_uncommitted()
     -> Result<(), Box<dyn std::error::Error>> {

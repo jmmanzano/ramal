@@ -31,12 +31,22 @@ jobs:
       - name: Verify package
         id: package
         shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           package=target/debian/ramal.deb
           dpkg-deb --info "$package"
           dpkg-deb --contents "$package"
           test "$(dpkg-deb --field "$package" Package)" = ramal
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
+          tag=${RELEASE_TAG#release/}
+          tag=${tag#v}
+          test -n "$version" && test "$tag" = "$version"
+          case "$version" in
+            *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
           echo "path=$package" >> "$GITHUB_OUTPUT"
           echo "name=$(basename "$package")" >> "$GITHUB_OUTPUT"
       - name: Upload build artifact
@@ -59,20 +69,16 @@ jobs:
 
           Git must also be installed. Start Ramal from the applications menu or run `ramal`.
           NOTES
-      - name: Set up Go for release action
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: https://github.com/actions/setup-go@v4
-        with:
-          go-version: '>=1.20.1'
       - name: Publish Gitea release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: https://gitea.com/actions/release-action@main
+        uses: https://gitea.com/actions/gitea-release-action@v1
         with:
           files: ${{ steps.package.outputs.path }}
-          api_key: ${{ secrets.RELEASE_TOKEN }}
+          token: ${{ secrets.RELEASE_TOKEN }}
           body_path: /tmp/ramal-release-notes.md
+          prerelease: ${{ steps.package.outputs.prerelease }}
       - name: Upload to Gitea Debian registry
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') && steps.package.outputs.prerelease == 'false'
         env:
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           PACKAGE: ${{ steps.package.outputs.path }}

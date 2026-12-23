@@ -8,6 +8,280 @@ use crate::repo::widgets::{SliderUnit, slider};
 use crate::theme::{self, Tokens};
 use crate::vscode;
 
+fn permission_status(ui: &mut Ui, allowed: bool, t: &Tokens) {
+    let color = if allowed { t.success } else { t.danger };
+    ui.horizontal(|ui| {
+        crate::icons::inline(ui, if allowed { "check" } else { "x" }, 16.0, color);
+        ui.colored_label(
+            color,
+            crate::i18n::tr(if allowed { "Allowed" } else { "Disabled" }),
+        );
+    });
+}
+
+fn company_tabs(ui: &mut Ui, companies: &[crate::enterprise::CompanySummary]) {
+    if companies.is_empty() {
+        return;
+    }
+    let id = ui.make_persistent_id("enterprise-company-tab");
+    let mut selected = ui
+        .ctx()
+        .data(|d| d.get_temp::<usize>(id))
+        .unwrap_or(0)
+        .min(companies.len() - 1);
+    ui.label(crate::i18n::tr("Companies"));
+    ui.horizontal_wrapped(|ui| {
+        for (index, company) in companies.iter().enumerate() {
+            if ui
+                .selectable_label(selected == index, &company.name)
+                .clicked()
+            {
+                selected = index;
+            }
+        }
+    });
+    ui.ctx().data_mut(|d| d.insert_temp(id, selected));
+    let company = &companies[selected];
+    ui.group(|ui| {
+        ui.label(format!(
+            "{} · {}",
+            crate::i18n::tr("Provider"),
+            company.provider
+        ));
+        if let Some(model) = &company.model {
+            ui.label(format!("{} · {model}", crate::i18n::tr("Model")));
+        }
+        for (label, values) in [
+            ("Authorised repositories", Some(&company.repositories)),
+            ("Authorised Git emails", Some(&company.git_emails)),
+            ("Authorised AI emails", company.ai_emails.as_ref()),
+        ] {
+            if let Some(values) = values {
+                ui.strong(crate::i18n::tr(label));
+                for value in values {
+                    ui.label(RichText::new(value).monospace());
+                }
+            }
+        }
+        for (ai, patterns, label) in [
+            (false, &company.git_email_patterns, "Git email"),
+            (true, &company.ai_email_patterns, "AI email"),
+        ] {
+            if patterns.is_empty() {
+                continue;
+            }
+            ui.strong(crate::i18n::tr(label));
+            ui.label(crate::i18n::tr("Permitted email patterns"));
+            for pattern in patterns {
+                ui.monospace(pattern);
+            }
+            if ai {
+                ui.label(crate::i18n::tr(
+                    "The signed-in Codex email is checked against these patterns.",
+                ));
+                continue;
+            }
+            let id = ui.make_persistent_id(("enterprise-email", &company.id, ai));
+            let mut email = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| {
+                crate::enterprise::selected_email(&company.id, ai).unwrap_or_default()
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut email).hint_text("name@example.com"));
+                if ui.button(crate::i18n::tr("Save email")).clicked() {
+                    let result = crate::enterprise::save_email(&company.id, &email, ai);
+                    ui.data_mut(|d| d.insert_temp(id.with("result"), result));
+                }
+            });
+            ui.data_mut(|d| d.insert_temp(id, email));
+            if let Some(result) = ui.data(|d| d.get_temp::<Result<(), String>>(id.with("result"))) {
+                match result {
+                    Ok(()) => {
+                        ui.colored_label(
+                            Tokens::get(ui.ctx()).success,
+                            crate::i18n::tr("Email saved."),
+                        );
+                    }
+                    Err(error) => {
+                        ui.colored_label(Tokens::get(ui.ctx()).danger, crate::i18n::tr(&error));
+                    }
+                }
+            }
+            if !ai {
+                ui.label(crate::i18n::tr(
+                    "Configure Git to use this email for the author and committer.",
+                ));
+            }
+        }
+    });
+}
+
+const POLICY_NOTICE: &str = "enterprise-policy-import-notice";
+
+fn policy_result(ui: &Ui, result: Result<(), String>) {
+    if result.is_ok() {
+        crate::enterprise::initialize(ui.ctx());
+    }
+    ui.data_mut(|d| d.insert_temp(egui::Id::new(POLICY_NOTICE), result));
+}
+
+fn read_policy_file(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(65537).read_to_end(&mut bytes))
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > 65536 {
+        return Err("The enterprise policy is invalid or unreadable.".into());
+    }
+    Ok(bytes)
+}
+
+fn enterprise_import_ui(ui: &mut Ui, t: &Tokens) {
+    use crate::{enterprise as policy, enterprise_signature as signature, i18n::tr};
+    ui.label(tr("Enterprise policy file"));
+    ui.monospace(policy::path().display().to_string());
+    if policy::machine_policy_present() {
+        ui.label(tr("A machine enterprise policy is installed."));
+        return;
+    }
+    if let Ok(Some(fingerprint)) = signature::trusted_fingerprint() {
+        ui.label(tr("Trusted public key fingerprint"));
+        ui.monospace(fingerprint);
+    }
+    let bundle_id = egui::Id::new("enterprise-bundle-preview");
+    if ui.button(tr("Open RPOL file…")).clicked()
+        && let Some(path) = rfd::FileDialog::new()
+            .add_filter("RPOL", &["rpol"])
+            .pick_file()
+    {
+        match read_policy_file(&path)
+            .and_then(|bytes| policy::inspect_bundle(&bytes).map(|_| bytes))
+        {
+            Ok(bytes) => {
+                ui.data_mut(|d| d.insert_temp(bundle_id, bytes));
+            }
+            Err(error) => {
+                ui.data_mut(|d| {
+                    d.remove::<Vec<u8>>(bundle_id);
+                });
+                policy_result(ui, Err(error));
+            }
+        }
+    }
+    if let Some(bytes) = ui.data(|d| d.get_temp::<Vec<u8>>(bundle_id)) {
+        match policy::inspect_bundle(&bytes) {
+            Ok((key, _)) => {
+                let fingerprint = signature::fingerprint(&key);
+                ui.label(tr("Bundle public key fingerprint"));
+                ui.monospace(&fingerprint);
+                let confirm_id = egui::Id::new(("enterprise-bundle-confirm", &fingerprint));
+                let mut confirmed = ui.data(|d| d.get_temp::<bool>(confirm_id)).unwrap_or(false);
+                ui.checkbox(
+                    &mut confirmed,
+                    tr("I have verified this key with my administrator."),
+                );
+                ui.data_mut(|d| d.insert_temp(confirm_id, confirmed));
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(confirmed, egui::Button::new(tr("Import RPOL")))
+                        .clicked()
+                    {
+                        let result = policy::import_bundle(&bytes);
+                        if result.is_ok() {
+                            ui.data_mut(|d| {
+                                d.remove::<Vec<u8>>(bundle_id);
+                                d.insert_temp(confirm_id, false);
+                            });
+                        }
+                        policy_result(ui, result);
+                    }
+                    if ui.button(tr("Cancel")).clicked() {
+                        ui.data_mut(|d| {
+                            d.remove::<Vec<u8>>(bundle_id);
+                        });
+                    }
+                });
+            }
+            Err(error) => {
+                ui.colored_label(t.danger, tr(&error));
+                if ui.button(tr("Cancel")).clicked() {
+                    ui.data_mut(|d| {
+                        d.remove::<Vec<u8>>(bundle_id);
+                    });
+                }
+            }
+        }
+    }
+    if let Some(result) =
+        ui.data(|d| d.get_temp::<Result<(), String>>(egui::Id::new(POLICY_NOTICE)))
+    {
+        match result {
+            Ok(()) => {
+                ui.colored_label(t.success, tr("Enterprise settings updated."));
+            }
+            Err(error) => {
+                ui.colored_label(t.danger, tr(&error));
+            }
+        }
+    }
+    if !signature::machine_key_present() {
+        ui.small(tr("A locally trusted key can be changed by the user. For enforced policy, IT must install the key at machine level."));
+    }
+}
+
+fn required_mail_ui(ui: &mut Ui, t: &Tokens) {
+    use crate::i18n::tr;
+    let Some((patterns, email)) = crate::enterprise::mail_info(ui.ctx()) else {
+        return;
+    };
+    ui.strong(tr("Required email"));
+    if !patterns.is_empty() {
+        ui.label(tr("Permitted email patterns"));
+        for pattern in patterns {
+            ui.monospace(pattern);
+        }
+    }
+    let id = egui::Id::new("enterprise-required-mail-input");
+    let mut value = ui
+        .data(|d| d.get_temp::<String>(id))
+        .unwrap_or_else(|| email.unwrap_or_default());
+    ui.add(
+        egui::TextEdit::singleline(&mut value)
+            .desired_width(320.0)
+            .hint_text("name@example.com"),
+    );
+    if ui.button(tr("Save email")).clicked() {
+        let result = crate::enterprise::save_required_mail(ui.ctx(), &value);
+        ui.data_mut(|d| d.insert_temp(id.with("result"), result));
+    }
+    ui.data_mut(|d| d.insert_temp(id, value));
+    if let Some(result) = ui.data(|d| d.get_temp::<Result<(), String>>(id.with("result"))) {
+        match result {
+            Ok(()) => {
+                ui.colored_label(t.success, tr("Email saved."));
+            }
+            Err(error) => {
+                ui.colored_label(t.danger, tr(&error));
+            }
+        }
+    }
+}
+
+pub(crate) fn policy_gate_ui(ui: &mut Ui) {
+    let t = Tokens::get(ui.ctx());
+    ui.heading(crate::i18n::tr("Enterprise security"));
+    if crate::enterprise::mail_required(ui.ctx()) {
+        ui.label(crate::i18n::tr("Enter your required email to use Ramal."));
+        required_mail_ui(ui, &t);
+    } else {
+        ui.colored_label(
+            t.danger,
+            crate::i18n::tr("The enterprise policy is invalid or unreadable."),
+        );
+        enterprise_import_ui(ui, &t);
+    }
+}
+
 /// The code each theme is shown with.
 const SAMPLE: &str = "/// Opens the server on `port`.
 pub fn listen(port: u16) -> Result<Server> {
@@ -123,6 +397,8 @@ pub struct Settings {
     pub notifications: bool,
     /// Ask GitHub every 12 hours whether a newer release exists.
     pub check_updates: bool,
+    /// Stable releases only, or all published versions including candidates.
+    pub update_channel: crate::update::UpdateChannel,
     /// Use Linux desktop helpers directly when running under WSL.
     pub wsl_integration: bool,
     /// Git executable on the local system; empty uses PATH.
@@ -136,6 +412,7 @@ pub struct Settings {
     pub profiles: Vec<Profile>,
     pub branch_styles: Vec<crate::branch_styles::Rule>,
     pub branch_priorities: Vec<String>,
+    pub branch_names: Vec<String>,
     pub task_templates: Vec<crate::task_links::Template>,
 }
 
@@ -167,6 +444,7 @@ impl Default for Settings {
             editor: "code".to_owned(),
             notifications: true,
             check_updates: true,
+            update_channel: crate::update::UpdateChannel::Stable,
             wsl_integration: false,
             git_program: String::new(),
             repository_git: Vec::new(),
@@ -176,6 +454,7 @@ impl Default for Settings {
             profiles: Vec::new(),
             branch_styles: Vec::new(),
             branch_priorities: crate::branch_styles::default_priorities(),
+            branch_names: crate::branch_names::defaults(),
             task_templates: Vec::new(),
         }
     }
@@ -231,6 +510,7 @@ impl SettingsArchive {
         // Archives saved before monitor profiles were added did not have this field.
         if values.keys().any(|key| {
             key != "monitor_scales"
+                && key != "update_channel"
                 && !NON_PORTABLE.contains(&key.as_str())
                 && !self.settings.contains_key(key)
         }) || self
@@ -350,7 +630,8 @@ impl Settings {
             ui.checkbox(&mut self.show_branch_timeline, crate::i18n::tr("Enable branch timeline"));
             ui.end_row();
             ui.label(crate::i18n::tr("Avatars"));
-            ui.checkbox(&mut self.avatars, crate::i18n::tr("Load from GitHub, GitLab or Gravatar"))
+            ui.add_enabled(crate::enterprise::permissions(ui.ctx()).avatars, egui::Checkbox::new(&mut self.avatars, crate::i18n::tr("Load from GitHub, GitLab or Gravatar")))
+                .on_disabled_hover_text(crate::i18n::tr("Disabled by the enterprise policy."))
                 .on_hover_text(crate::i18n::tr("On a GitHub repository, its commit list says which account each author is; on GitLab, the host is asked by email. Other authors: an MD5 hash of the email goes to gravatar.com. Cached on disk."));
             ui.end_row();
             ui.label(crate::i18n::tr("Notifications"));
@@ -375,7 +656,21 @@ impl Settings {
                 ui.end_row();
             }
             ui.label(crate::i18n::tr("Updates"));
-            ui.checkbox(&mut self.check_updates, crate::i18n::tr("Check GitHub for a new version every 12 hours"));
+            ui.add_enabled(crate::enterprise::permissions(ui.ctx()).updates, egui::Checkbox::new(&mut self.check_updates, crate::i18n::tr("Check GitHub for a new version every 12 hours")))
+                .on_disabled_hover_text(crate::i18n::tr("Disabled by the enterprise policy."));
+            ui.end_row();
+            ui.label(crate::i18n::tr("Update channel"));
+            ui.add_enabled_ui(crate::enterprise::permissions(ui.ctx()).updates && self.check_updates, |ui| {
+                egui::ComboBox::from_id_salt("update-channel")
+                    .selected_text(crate::i18n::tr(match self.update_channel {
+                        crate::update::UpdateChannel::Stable => "Stable",
+                        crate::update::UpdateChannel::Latest => "Latest, including release candidates",
+                    }))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.update_channel, crate::update::UpdateChannel::Stable, crate::i18n::tr("Stable"));
+                        ui.selectable_value(&mut self.update_channel, crate::update::UpdateChannel::Latest, crate::i18n::tr("Latest, including release candidates"));
+                    });
+            });
             ui.end_row();
             #[cfg(target_os = "linux")]
             {
@@ -399,6 +694,21 @@ impl Settings {
             .id_salt("settings-branch-priorities")
             .show(ui, |ui| {
                 crate::branch_styles::priorities_editor(ui, &mut self.branch_priorities)
+            });
+
+        egui::CollapsingHeader::new(crate::i18n::tr("GLOBAL BRANCH NAMES"))
+            .id_salt("settings-branch-names")
+            .show(ui, |ui| {
+                if let Some(rules) = crate::enterprise::branch_names(ui.ctx()) {
+                    ui.label(crate::i18n::tr(
+                        "Branch names are defined by the enterprise policy.",
+                    ));
+                    for rule in rules {
+                        ui.monospace(rule);
+                    }
+                } else {
+                    crate::branch_names::editor(ui, &mut self.branch_names)
+                }
             });
 
         egui::CollapsingHeader::new(crate::i18n::tr("TASK LINKS"))
@@ -434,11 +744,11 @@ impl Settings {
                 ui.end_row();
                 ui.label(crate::i18n::tr("Fetch in the background"));
                 ui.horizontal(|ui| {
-                    ui.add(
+                    ui.add_enabled(crate::enterprise::permissions(ui.ctx()).background_fetch,
                         egui::DragValue::new(&mut self.auto_fetch_minutes)
                             .range(0..=240)
                             .suffix(" min"),
-                    );
+                    ).on_disabled_hover_text(crate::i18n::tr("Disabled by the enterprise policy."));
                     ui.label(
                         RichText::new(crate::i18n::tr("0 = off"))
                             .color(t.text_faint)
@@ -472,9 +782,16 @@ impl Settings {
             .id_salt("settings-section-5")
             .default_open(false)
             .show(ui, |ui| {
-                if crate::enterprise::managed(ui.ctx()) {
+                ui.push_id("personal-ai-help", |ui| {
+                    crate::ai_setup::ui(ui, self.wsl_integration);
+                });
+                if !crate::enterprise::permissions(ui.ctx()).personal_ai {
                     ui.label(crate::i18n::tr(
-                        "AI providers and models are defined by the enterprise policy.",
+                        if crate::enterprise::permissions(ui.ctx()).enterprise_ai {
+                            "AI providers and models are defined by the enterprise policy."
+                        } else {
+                            "AI generation is disabled by the enterprise policy."
+                        },
                     ));
                     return;
                 }
@@ -609,12 +926,6 @@ impl Settings {
                                 ui.horizontal_wrapped(|ui| self.ollama_models(ui, url_changed));
                                 ui.end_row();
                             }
-                            ui.label(crate::i18n::tr("Maximum diff size (KiB)"));
-                            ui.add(
-                                egui::DragValue::new(&mut self.commit_ai.max_diff_kib)
-                                    .range(1..=16384),
-                            );
-                            ui.end_row();
                             ui.label(crate::i18n::tr("Timeout (seconds)"));
                             ui.add(
                                 egui::DragValue::new(&mut self.commit_ai.timeout_seconds)
@@ -635,8 +946,70 @@ impl Settings {
         egui::CollapsingHeader::new(crate::i18n::tr("ENTERPRISE SECURITY"))
             .id_salt("enterprise-security")
             .show(ui, |ui| {
-                ui.label(crate::i18n::tr("Machine policy file"));
-                ui.monospace(crate::enterprise::path().display().to_string());
+                enterprise_import_ui(ui, &t);
+                required_mail_ui(ui, &t);
+                ui.separator();
+                ui.strong(crate::i18n::tr("Local enterprise audit"));
+                ui.small(crate::i18n::tr("Records startup, shutdown and policy changes. Local records can be deleted or replaced by the user."));
+                if ui.button(crate::i18n::tr("Export audit file…")).clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Ramal audit", &["raudit"])
+                        .set_file_name("ramal-audit.raudit")
+                        .save_file()
+                {
+                    crate::enterprise_audit::export(ui.ctx(), path);
+                }
+                if ui.button(crate::i18n::tr("Copy audit public key")).clicked() {
+                    match crate::enterprise_audit::public_key() {
+                        Ok(key) => {
+                            ui.ctx().copy_text(key);
+                            ui.data_mut(|d| { d.remove::<String>(egui::Id::new("audit-key-error")); });
+                        }
+                        Err(error) => {
+                            ui.data_mut(|d| d.insert_temp(egui::Id::new("audit-key-error"), error));
+                        }
+                    }
+                }
+                if ui.button(crate::i18n::tr("Save HTML verifier…")).clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("HTML", &["html"])
+                        .set_file_name("verificador-auditoria.html")
+                        .save_file()
+                {
+                    let result = std::fs::write(path, include_str!("../docs/verificador-auditoria.html"))
+                        .map(|_| ()).map_err(|e| e.to_string());
+                    ui.data_mut(|d| d.insert_temp(egui::Id::new("audit-html-save"), result));
+                }
+                if let Some(result) = ui.data(|d| d.get_temp::<Result<(), String>>(egui::Id::new("audit-html-save"))) {
+                    match result {
+                        Ok(()) => { ui.small(crate::i18n::tr("HTML verifier saved.")); }
+                        Err(error) => { ui.colored_label(t.danger, error); }
+                    }
+                }
+                if let Some(error) = ui.data(|d| d.get_temp::<String>(egui::Id::new("audit-key-error"))) {
+                    ui.colored_label(t.danger, crate::i18n::tr(&error));
+                }
+                if let Some(result) = crate::enterprise_audit::status() {
+                    match result {
+                        Ok(message) => { ui.small(crate::i18n::tr(&message)); }
+                        Err(error) => { ui.colored_label(t.danger, format!("{} {}", crate::i18n::tr("Local audit error."), crate::i18n::tr(&error))); }
+                    }
+                }
+                if let Some(result) =
+                    ui.data(|d| d.get_temp::<Result<(), String>>(egui::Id::new(POLICY_NOTICE)))
+                {
+                    match result {
+                        Ok(()) => {
+                            ui.colored_label(
+                                t.success,
+                                crate::i18n::tr("Enterprise settings updated."),
+                            );
+                        }
+                        Err(error) => {
+                            ui.colored_label(t.danger, crate::i18n::tr(&error));
+                        }
+                    }
+                }
                 match crate::enterprise::mode(ui.ctx()) {
                     crate::enterprise::Mode::Personal => {
                         ui.label(crate::i18n::tr(
@@ -651,19 +1024,49 @@ impl Settings {
                     }
                     crate::enterprise::Mode::Managed(companies) => {
                         ui.label(crate::i18n::tr(
-                            "Enterprise mode. Automatic external queries are paused.",
+                            "Enterprise mode. Permissions are defined by the policy.",
                         ));
+                        ui.horizontal(|ui| {
+                            ui.label(crate::i18n::tr("Repository access"));
+                            ui.label(crate::i18n::tr(crate::enterprise::repository_access_label()));
+                        });
                         if companies.is_empty() {
                             ui.label(crate::i18n::tr("No companies are authorised for AI."));
                         }
-                        for company in companies {
-                            ui.label(company);
+                        company_tabs(ui, &companies);
+                        let permissions = crate::enterprise::permissions(ui.ctx());
+                        ui.strong(crate::i18n::tr("General permissions"));
+                        egui::Grid::new("enterprise-permissions").show(ui, |ui| {
+                            for (label, allowed) in [
+                                ("Avatars", permissions.avatars),
+                                ("Updates", permissions.updates),
+                                ("Fetch in the background", permissions.background_fetch),
+                                ("Pull requests", permissions.pull_requests),
+                                ("Clone credentials", permissions.clone_credentials),
+                                ("Personal AI", permissions.personal_ai),
+                                ("Enterprise AI", permissions.enterprise_ai),
+                            ] {
+                                ui.label(crate::i18n::tr(label));
+                                permission_status(ui, allowed, &t);
+                                ui.end_row();
+                            }
+                        });
+                        let tools = crate::enterprise::forge_clis(ui.ctx());
+                        ui.label(crate::i18n::tr("Forge CLIs"));
+                        for tool in ["gh", "glab", "gt"] {
+                            ui.horizontal(|ui| {
+                                ui.monospace(tool);
+                                let allowed = tools
+                                    .as_ref()
+                                    .is_none_or(|list| list.iter().any(|t| t == tool));
+                                permission_status(ui, allowed, &t);
+                            });
                         }
                     }
                 }
-                ui.label(crate::i18n::tr(
-                    "Restart Ramal after installing or removing the machine policy.",
-                ));
+                ui.push_id("enterprise-ai-help", |ui| {
+                    crate::ai_setup::ui(ui, self.wsl_integration);
+                });
             });
 
         egui::CollapsingHeader::new(crate::i18n::tr("TERMINAL"))

@@ -908,24 +908,9 @@ impl RepoTab {
                             whole_file: !whole_file,
                         });
                     }
-                    let s = icons::small_button(ui, "columns-2", "Side by side");
-                    if split {
-                        widgets::active_underline(ui, s.rect, t.accent);
-                    }
-                    if s.clicked() {
+                    if let Some(split) = widgets::diff_layout_buttons(ui, split) {
                         acts.push(Action::SetDiffOptions {
-                            split: true,
-                            ignore_ws,
-                            whole_file,
-                        });
-                    }
-                    let u = icons::small_button(ui, "rows-2", "Unified");
-                    if !split {
-                        widgets::active_underline(ui, u.rect, t.accent);
-                    }
-                    if u.clicked() {
-                        acts.push(Action::SetDiffOptions {
-                            split: false,
+                            split,
                             ignore_ws,
                             whole_file,
                         });

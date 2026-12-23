@@ -15,6 +15,7 @@ pub enum Dialog {
         /// How to show `at` (branch name or short hash).
         at_label: String,
         name: String,
+        prefix: String,
         checkout: bool,
         focus: bool,
     },
@@ -42,6 +43,7 @@ pub enum Dialog {
         new_branch: bool,
         branch: String,
         new_name: String,
+        new_prefix: String,
         /// Where a new branch starts (HEAD's commit).
         base: String,
         focus: bool,
@@ -122,6 +124,7 @@ impl Dialog {
             at: at.to_owned(),
             at_label: at_label.to_owned(),
             name: String::new(),
+            prefix: String::new(),
             checkout: true,
             focus: true,
         }
@@ -232,6 +235,7 @@ impl Dialog {
             new_branch: branch.is_none(),
             branch: branch.unwrap_or_default().to_owned(),
             new_name: String::new(),
+            new_prefix: String::new(),
             base: base.to_owned(),
             focus: true,
         };
@@ -248,13 +252,14 @@ impl Dialog {
             new_branch,
             branch,
             new_name,
+            new_prefix,
             ..
         } = self
         {
             let name = if *new_branch {
-                new_name.as_str()
+                format!("{new_prefix}{new_name}")
             } else {
-                branch.as_str()
+                branch.clone()
             };
             let repo_name = repo
                 .file_name()
@@ -289,14 +294,20 @@ enum Outcome {
 impl RepoTab {
     pub(super) fn dialogs(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
         let pr_remote = self.default_remote();
+        let branch_rules = if let Some(rules) = crate::enterprise::branch_names(ctx) {
+            rules
+        } else if self.branch_names_load_failed {
+            Vec::new()
+        } else {
+            self.branch_names
+                .clone()
+                .unwrap_or_else(|| crate::settings::Settings::get(ctx).branch_names)
+        };
         let Some(dialog) = &mut self.dialog else {
             return;
         };
         let t = Tokens::get(ctx);
-        let frame = crate::theme::modal_frame(ctx, t);
-        let modal = egui::Modal::new(egui::Id::new("ramal-dialog"))
-            .frame(frame)
-            .backdrop_color(egui::Color32::from_black_alpha(110));
+        let modal = theme::modal(ctx, egui::Id::new("ramal-dialog"));
 
         let local = &self.refs.local;
         let worktrees = &self.worktrees;
@@ -314,36 +325,39 @@ impl RepoTab {
                     at,
                     at_label,
                     name,
+                    prefix,
                     checkout,
                     focus,
                 } => {
                     ui.label(RichText::new(crate::i18n::tr("Create branch")).font(theme::semibold(15.0)));
                     ui.label(RichText::new(crate::i18n::message("Starting at {ref}", &[("ref", at_label)])).color(t.text_dim));
                     ui.add_space(10.0);
-                    let edit = ui.add(
-                        egui::TextEdit::singleline(name)
-                            .hint_text("feature/my-branch")
-                            .desired_width(f32::INFINITY)
-                            .margin(egui::Margin::symmetric(8, 6)),
-                    );
-                    if *focus {
-                        edit.request_focus();
-                        *focus = false;
+                    let options: Vec<&str> = branch_rules.iter().map(String::as_str).filter(|rule| crate::branch_names::valid_rule(rule)).collect();
+                    if !options.contains(&prefix.as_str()) { *prefix = options.first().copied().unwrap_or_default().to_owned(); }
+                    egui::ComboBox::from_id_salt("branch-name-prefix")
+                        .selected_text(if prefix.is_empty() { crate::i18n::tr("No valid branch names configured") } else { prefix.as_str() })
+                        .show_ui(ui, |ui| {
+                            for option in &options { ui.selectable_value(prefix, (*option).to_owned(), *option); }
+                        });
+                    if prefix.ends_with('/') {
+                        let edit = ui.add(egui::TextEdit::singleline(name)
+                            .hint_text(crate::i18n::tr("Branch name"))
+                            .desired_width(f32::INFINITY).margin(egui::Margin::symmetric(8, 6)));
+                        if *focus { edit.request_focus(); *focus = false; }
                     }
-                    // Spaces are never valid in a branch name; typing one gives a dash.
-                    if name.contains(' ') {
-                        *name = name.replace(' ', "-");
+                    let valid = crate::branch_names::valid_name(prefix, if prefix.ends_with('/') { name } else { "" });
+                    if !valid && !name.is_empty() {
+                        ui.colored_label(t.warning, crate::i18n::tr("Use letters, numbers and hyphens; the name cannot start with a hyphen."));
                     }
                     ui.add_space(6.0);
                     ui.checkbox(checkout, crate::i18n::tr("Check it out"));
                     ui.add_space(12.0);
-                    let valid = !name.trim().is_empty();
                     let mut outcome = Outcome::Open;
                     ui.horizontal(|ui| {
                         if widgets::primary_button(ui, "Create", valid, 90.0).clicked()
                             || (enter && valid)
                         {
-                            let name = name.trim().to_owned();
+                            let name = if prefix.ends_with('/') { format!("{prefix}{name}") } else { prefix.clone() };
                             let source = local.iter().find(|b| b.name == previous).map(|b| b.name.clone());
                             crate::branch_history::record_created(&self.path, &name, at, source);
                             let args: Vec<String> = if *checkout {
@@ -363,8 +377,7 @@ impl RepoTab {
                                 undo: Undo::Custom { undo, redo: vec![args] },
                             });
                         }
-                        if ui
-                            .add(egui::Button::new(crate::i18n::tr("Cancel")).min_size(egui::vec2(80.0, 30.0)))
+                        if widgets::secondary_button(ui, "Cancel", true, 80.0)
                             .clicked()
                         {
                             outcome = Outcome::Cancel;
@@ -429,6 +442,7 @@ impl RepoTab {
                     new_branch,
                     branch,
                     new_name,
+                    new_prefix,
                     base,
                     focus,
                     ..
@@ -450,20 +464,20 @@ impl RepoTab {
                     });
                     ui.add_space(4.0);
                     if *new_branch {
-                        let edit = ui.add(
-                            egui::TextEdit::singleline(new_name)
-                                .hint_text("feature/my-branch")
-                                .desired_width(f32::INFINITY)
-                                .margin(egui::Margin::symmetric(8, 6)),
-                        );
-                        if *focus {
-                            edit.request_focus();
-                            *focus = false;
+                        let options: Vec<&str> = branch_rules.iter().map(String::as_str).filter(|rule| crate::branch_names::valid_rule(rule)).collect();
+                        if !options.contains(&new_prefix.as_str()) { *new_prefix = options.first().copied().unwrap_or_default().to_owned(); }
+                        egui::ComboBox::from_id_salt("worktree-branch-prefix")
+                            .selected_text(if new_prefix.is_empty() { crate::i18n::tr("No valid branch names configured") } else { new_prefix.as_str() })
+                            .show_ui(ui, |ui| { for option in &options { changed |= ui.selectable_value(new_prefix, (*option).to_owned(), *option).changed(); } });
+                        if new_prefix.ends_with('/') {
+                            let edit = ui.add(egui::TextEdit::singleline(new_name).hint_text(crate::i18n::tr("Branch name")).desired_width(f32::INFINITY).margin(egui::Margin::symmetric(8, 6)));
+                            if *focus { edit.request_focus(); *focus = false; }
+                            changed |= edit.changed();
+                            if !new_name.is_empty() && !crate::branch_names::valid_name(new_prefix, new_name) {
+                                ui.colored_label(t.warning, crate::i18n::tr("Use letters, numbers and hyphens; the name cannot start with a hyphen."));
+                            }
                         }
-                        if new_name.contains(' ') {
-                            *new_name = new_name.replace(' ', "-");
-                        }
-                        changed |= edit.changed();
+
                         ui.label(
                             RichText::new(format!(
                                 "Starting at HEAD ({})",
@@ -532,7 +546,7 @@ impl RepoTab {
                     });
                     ui.add_space(12.0);
                     let name_ok = if *new_branch {
-                        !new_name.trim().is_empty()
+                        crate::branch_names::valid_name(new_prefix, if new_prefix.ends_with('/') { new_name } else { "" })
                     } else {
                         !branch.is_empty()
                     };
@@ -548,7 +562,7 @@ impl RepoTab {
                                     "worktree".into(),
                                     "add".into(),
                                     "-b".into(),
-                                    new_name.trim().to_owned(),
+                                    if new_prefix.ends_with('/') { format!("{new_prefix}{new_name}") } else { new_prefix.clone() },
                                     path.clone(),
                                     base.clone(),
                                 ]
@@ -566,8 +580,7 @@ impl RepoTab {
                                 refresh: Refresh::All,
                             });
                         }
-                        if ui
-                            .add(egui::Button::new(crate::i18n::tr("Cancel")).min_size(egui::vec2(80.0, 30.0)))
+                        if widgets::secondary_button(ui, "Cancel", true, 80.0)
                             .clicked()
                         {
                             outcome = Outcome::Cancel;
@@ -803,7 +816,7 @@ impl RepoTab {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(crate::i18n::tr("Pull request message")).font(theme::semibold(13.0)));
                         let config = crate::settings::Settings::get(ui.ctx()).commit_ai;
-                        if config.enabled && config.provider.available() && !crate::enterprise::managed(ui.ctx())
+                        if config.enabled && config.provider.available() && crate::enterprise::permissions(ui.ctx()).personal_ai && crate::enterprise::permissions(ui.ctx()).pull_requests
                             && ui.add_enabled(ai.receiver.is_none(), egui::Button::new(crate::i18n::tr("Generate with AI"))).clicked() {
                             if !source_remote.is_empty() && !target_remote.is_empty() && !branch.is_empty() && !base.is_empty() {
                                 ai.preview = None;
@@ -816,18 +829,17 @@ impl RepoTab {
                     ai.poll(pr_title, body, &format!("refs/remotes/{target_remote}/{base}"), &format!("refs/remotes/{source_remote}/{branch}"));
                     if let Some(error) = &ai.error { ui.colored_label(t.warning, error); }
                     if ai.receiver.is_some() { ui.spinner(); }
-                    if let Some((key, diff, config)) = ai.preview.clone() {
+                    if let Some((key, diff, config, size)) = ai.preview.clone() {
                         ui.label(crate::i18n::tr("Review the diff before sending it to AI."));
                         ui.label(crate::i18n::tr("Generated text will replace the title and description."));
-                        egui::ScrollArea::vertical().id_salt("pr-ai-preview").max_height(160.0).show(ui, |ui| {
-                            ui.add(egui::TextEdit::multiline(&mut diff.as_str()).code_editor().desired_width(f32::INFINITY).desired_rows(6));
-                        });
+                        ui.label(size.label());
+                        ui.push_id("pr-ai-preview", |ui| Self::ai_diff_preview(ui, &diff, 160.0));
                         ui.horizontal(|ui| {
-                            if ui.button(crate::i18n::tr("Send to AI")).clicked() {
+                            if widgets::primary_button(ui, "Send to AI", true, 110.0).clicked() {
                                 ai.preview = None;
                                 ai.start_generate(key, diff, config, ui.ctx());
                             }
-                            if ui.button(crate::i18n::tr("Cancel")).clicked() { ai.preview = None; }
+                            if widgets::secondary_button(ui, "Cancel", true, 80.0).clicked() { ai.preview = None; }
                         });
                     }
                     field(ui, pr_title, "Title", focus);
@@ -921,14 +933,7 @@ impl RepoTab {
                     ui.add_space(14.0);
                     let mut outcome = Outcome::Open;
                     ui.horizontal(|ui| {
-                        let danger = egui::Button::new(
-                            RichText::new(crate::i18n::tr(button.as_str()))
-                                .color(egui::Color32::WHITE)
-                                .font(theme::medium(12.5)),
-                        )
-                        .fill(t.danger)
-                        .min_size(egui::vec2(90.0, 30.0));
-                        if ui.add(danger).clicked() {
+                        if widgets::danger_button(ui, button, true, 90.0).clicked() {
                             let steps = match (alternative, *use_alternative) {
                                 (Some((_, alt)), true) => alt.clone(),
                                 _ => ops.clone(),
@@ -947,8 +952,7 @@ impl RepoTab {
                                 },
                             });
                         }
-                        if ui
-                            .add(egui::Button::new(crate::i18n::tr("Cancel")).min_size(egui::vec2(80.0, 30.0)))
+                        if widgets::secondary_button(ui, "Cancel", true, 80.0)
                             .clicked()
                         {
                             outcome = Outcome::Cancel;
@@ -1017,10 +1021,7 @@ fn buttons(
         if widgets::primary_button(ui, label, valid, 90.0).clicked() || (enter && valid) {
             outcome = Outcome::Done(done());
         }
-        if ui
-            .add(egui::Button::new(crate::i18n::tr("Cancel")).min_size(egui::vec2(80.0, 30.0)))
-            .clicked()
-        {
+        if widgets::secondary_button(ui, "Cancel", true, 80.0).clicked() {
             outcome = Outcome::Cancel;
         }
     });
@@ -1056,14 +1057,19 @@ mod cherry_pick_tests {
 #[derive(Default)]
 pub struct PrAi {
     receiver: Option<std::sync::mpsc::Receiver<PrAiResult>>,
-    preview: Option<((String, String), String, crate::commit_ai::Config)>,
+    preview: Option<(
+        (String, String),
+        String,
+        crate::commit_ai::Config,
+        crate::commit_ai::DiffSize,
+    )>,
     error: Option<String>,
 }
 
 enum PrAiResult {
     Preview(
         (String, String),
-        Result<(String, crate::commit_ai::Config), String>,
+        Result<(String, crate::commit_ai::Config, crate::commit_ai::DiffSize), String>,
     ),
     Generated(
         (String, String),
@@ -1119,10 +1125,14 @@ impl PrAi {
                 if diff.trim().is_empty() {
                     return Err("No changes between the selected branches.".to_owned());
                 }
-                if diff.len() > config.max_diff_kib.clamp(1, 16384) * 1024 {
-                    return Err("The diff exceeds the configured AI limit.".to_owned());
-                }
-                Ok((diff, config))
+                let original = diff.len();
+                let diff = crate::commit_ai::compact_diff(&diff);
+                let size = crate::commit_ai::DiffSize {
+                    original,
+                    compact: diff.len(),
+                };
+
+                Ok((diff, config, size))
             })();
             let _ = tx.send(PrAiResult::Preview(key, result));
             ctx.request_repaint();
@@ -1156,7 +1166,7 @@ impl PrAi {
         if self
             .preview
             .as_ref()
-            .is_some_and(|(key, _, _)| key.0 != base || key.1 != head)
+            .is_some_and(|(key, _, _, _)| key.0 != base || key.1 != head)
         {
             self.preview = None;
         }
@@ -1173,7 +1183,7 @@ impl PrAi {
         self.receiver = None;
         match result {
             PrAiResult::Preview(key, result) if key.0 == base && key.1 == head => match result {
-                Ok((diff, config)) => self.preview = Some((key, diff, config)),
+                Ok((diff, config, size)) => self.preview = Some((key, diff, config, size)),
                 Err(error) => self.error = Some(error),
             },
             PrAiResult::Generated(key, result) if key.0 == base && key.1 == head => match result {

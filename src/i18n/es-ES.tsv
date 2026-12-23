@@ -400,6 +400,12 @@ Theirs	Sus cambios
 Delete remote tag	Eliminar etiqueta remota
 Delete tag	Eliminar etiqueta
 Delete branch	Eliminar rama
+Delete local branch group	Eliminar grupo de ramas locales
+Delete remote branch group	Eliminar grupo de ramas remotas
+Delete local branch group…	Eliminar grupo de ramas locales…
+Delete group from remote…	Eliminar grupo del remoto…
+Delete {count} local branches under {group}/? Branches checked out in worktrees are skipped ({protected}).	¿Eliminar {count} ramas locales bajo {group}/? Se omiten las ramas abiertas en worktrees ({protected}).
+Delete all {count} branches under {group}/ from {remote}? This changes the remote for everyone.	¿Eliminar las {count} ramas bajo {group}/ de {remote}? Esto cambia el remoto para todos.
 Delete remote branch	Eliminar rama remota
 Remove remote	Eliminar remoto
 Remove worktree	Eliminar worktree
@@ -886,7 +892,7 @@ Staged changes changed before sending; review them again.	Los cambios preparados
 The enterprise destination changed; review the request again.	El destino empresarial ha cambiado. Revisa de nuevo la solicitud.
 Preparing or generating the enterprise commit message…	Preparando o generando el mensaje de commit empresarial…
 Enterprise AI checks the company policy and asks before sending the diff.	La IA empresarial comprueba la política de empresa y pide confirmación antes de enviar el diff.
-In enterprise mode, the machine policy defines each company's approved AI provider. Review the provider and staged diff before sending.	En modo empresa, la política del equipo define el proveedor de IA autorizado para cada empresa. Revisa el proveedor y el diff preparado antes de enviarlo.
+In Settings › Enterprise security, import an enterprise JSON policy and restart Ramal. The policy defines allowed features, optional branch names and approved company AI providers. Review the provider and staged diff before sending.	En Configuración › Seguridad empresarial, importa una política JSON y reinicia Ramal. La política define las funciones permitidas, los nombres de rama opcionales y los proveedores de IA corporativos. Revisa el proveedor y el diff preparado antes de enviar.
 Go to current commit	Ir al commit actual
 A house marks the current commit. Use the floating house button to return to it when it is loaded.	Una casa señala el commit actual. Usa el botón flotante de la casa para volver a él cuando esté cargado.
 Same commit on both branches	El mismo commit en ambas ramas
@@ -1001,7 +1007,7 @@ New commit	Nuevo commit
 Commit D	Commit D
 Reset target	Destino del reset
 Example based on checked steps	Ejemplo según los pasos marcados
-For GitHub and Gitea, right-click a pull request and choose Pull request details to inspect its description, branches and status. Files and Comments show changed files and conversations with automatic pagination; GitHub limits the file list to 3000. Diff shows up to 2 MiB of changes. Request changes, publish a general comment or close an open request without merging, with confirmation. Closing keeps the branches. Merge an open request after choosing a method and confirming; check its state because the forge may queue it. Use the pull requests + button to create a request from published source and target remote branches without pushing. Approve an open request with an optional comment and confirmation using the signed-in CLI account. Gitea may also publish pending review comments. Managed enterprise mode disables these details.	En GitHub y Gitea, haz clic derecho en una pull request y elige Detalles de la pull request para consultar su descripción, ramas y estado. Archivos y Comentarios muestran los cambios y conversaciones con paginación automática; GitHub limita la lista a 3000 archivos. Diff muestra hasta 2 MiB de cambios. Solicita cambios, publica un comentario general o cierra una solicitud abierta sin fusionarla, con confirmación. El cierre conserva las ramas. Fusiona una solicitud abierta eligiendo un método y confirmando; comprueba su estado porque el forge puede ponerla en cola. Usa el botón + de pull requests para crear una solicitud desde ramas remotas publicadas de origen y destino sin hacer push. Aprueba una solicitud abierta con un comentario opcional y confirmación usando la cuenta de la CLI. Gitea también puede publicar comentarios de una revisión pendiente. El modo empresarial gestionado desactiva estos detalles.
+For GitHub and Gitea, right-click a pull request and choose Pull request details to inspect its description, branches and status. Files and Comments show changed files and conversations with automatic pagination; GitHub limits the file list to 3000. Select a file in Files to view its diff. The diff is limited to 2 MiB. Request changes, publish a general comment or close an open request without merging, with confirmation. Closing keeps the branches. Merge an open request after choosing a method and confirming; check its state because the forge may queue it. Use the pull requests + button to create a request from published source and target remote branches without pushing. Approve an open request with an optional comment and confirmation using the signed-in CLI account. Gitea may also publish pending review comments. In enterprise mode, these details require the pull requests permission.	En GitHub y Gitea, haz clic derecho en una pull request y elige Detalles de la pull request para consultar su descripción, ramas y estado. Archivos y Comentarios muestran los cambios y conversaciones con paginación automática; GitHub limita la lista a 3000 archivos. Selecciona un archivo en Archivos para ver su diff. El diff se limita a 2 MiB. Solicita cambios, publica un comentario general o cierra una solicitud abierta sin fusionarla, con confirmación. El cierre conserva las ramas. Fusiona una solicitud abierta eligiendo un método y confirmando; comprueba su estado porque el forge puede ponerla en cola. Usa el botón + de pull requests para crear una solicitud desde ramas remotas publicadas de origen y destino sin hacer push. Aprueba una solicitud abierta con un comentario opcional y confirmación usando la cuenta de la CLI. Gitea también puede publicar comentarios de una revisión pendiente. En modo empresa, estos detalles requieren el permiso de pull requests.
 Pull request details	Detalles de la pull request
 Approval submitted	Aprobación enviada
 Loading pull request…	Cargando pull request…
@@ -1093,3 +1099,129 @@ A changed file may contain secrets; generation was stopped.	Un archivo modificad
 No changes between the selected branches.	No hay cambios entre las ramas seleccionadas.
 The diff exceeds the configured AI limit.	El diff supera el límite configurado para la IA.
 AI generation failed.	Falló la generación con IA.
+Original: {original} bytes · AI: {compact} bytes · Saved: {saved}%	Original: {original} bytes · IA: {compact} bytes · Ahorro: {saved}%
+GLOBAL BRANCH NAMES	NOMBRES DE RAMA GLOBALES
+Repository branch names	Nombres de rama del repositorio
+Use repository branch names	Usar nombres de rama del repositorio
+Using global branch names.	Se usan los nombres de rama globales.
+Save repository branch names	Guardar nombres de rama del repositorio
+Use exact names such as main or prefixes ending in / such as feature/. Letters, numbers and hyphens are allowed.	Usa nombres exactos como main o prefijos terminados en / como feature/. Se permiten letras, números y guiones.
+Invalid branch rule	Regla de rama no válida
+Restore default branch names	Restablecer nombres de rama predeterminados
+No valid branch names configured	No hay nombres de rama válidos configurados
+Branch name	Nombre de la rama
+Use letters, numbers and hyphens; the name cannot start with a hyphen.	Usa letras, números y guiones. El nombre no puede empezar por guion.
+When creating a branch, select a configured name or prefix. The suffix accepts ASCII letters, numbers and hyphens and cannot start with a hyphen. Configure the global list in Settings or override it in repository settings; the same rules apply when creating a worktree branch.	Al crear una rama, selecciona un nombre o prefijo configurado. El sufijo admite letras ASCII, números y guiones y no puede empezar por guion. Configura la lista global en Ajustes o sustitúyela en la configuración del repositorio. Las mismas reglas se aplican al crear una rama para un worktree.
+Enterprise policy file	Archivo de política empresarial
+Import enterprise JSON…	Importar JSON de empresa…
+Remove imported policy	Retirar política importada
+A machine enterprise policy is installed.	Hay una política empresarial instalada por administración.
+Policy saved. Restart Ramal to apply it.	Política guardada. Reinicia Ramal para aplicarla.
+Enterprise mode. Permissions are defined by the policy.	Modo empresa. Los permisos se definen en la política.
+Restart Ramal after importing or removing the policy.	Reinicia Ramal después de importar o retirar la política.
+Branch names are defined by the enterprise policy.	Los nombres de rama se definen en la política empresarial.
+Clone credentials	Credenciales de clonación
+Personal AI	IA personal
+Enterprise AI	IA de empresa
+Allowed	Permitido
+Enterprise AI is disabled by the policy.	La IA empresarial está deshabilitada por la política.
+Could not find the application data directory.	No se pudo encontrar el directorio de datos de la aplicación.
+Disabled	Desactivado
+Pull requests	Pull requests
+Disabled by the enterprise policy.	Desactivado por la política empresarial.
+AI generation is disabled by the enterprise policy.	La generación con IA está desactivada por la política empresarial.
+Codex rejected the configured model. Check the model ID and account access.	Codex rechazó el modelo configurado. Comprueba su identificador y el acceso de la cuenta.
+Sign in to the AI CLI with your work account and try again.	Inicia sesión en la CLI de IA con tu cuenta de trabajo y vuelve a intentarlo.
+The AI CLI could not connect. Check the network and proxy settings.	La CLI de IA no pudo conectarse. Comprueba la red y la configuración del proxy.
+The AI CLI rejected an option. Check that the CLI is up to date.	La CLI de IA rechazó una opción. Comprueba que esté actualizada.
+Could not verify the Codex account email. Sign in with an authorised account.	No se pudo verificar el correo de Codex. Inicia sesión con una cuenta autorizada.
+The signed-in AI account is not authorised by the enterprise policy.	La política empresarial no autoriza la cuenta de IA conectada.
+The AI provider rejected the request because the input exceeds its context limit.	El proveedor de IA rechazó la petición porque supera su límite de contexto.
+Forge CLIs	CLI de forges
+This forge CLI is disabled by the enterprise policy.	Esta CLI de forge está deshabilitada por la política empresarial.
+Check authenticated accounts	Consultar cuentas autenticadas
+No authenticated accounts found.	No se encontraron cuentas autenticadas.
+Active account	Cuenta activa
+Other account	Otra cuenta
+Authenticated	Autenticada
+Authentication failed or unverified	Autenticación fallida o sin verificar
+Could not read authentication status. Check the CLI in a terminal.	No se pudo consultar la autenticación. Comprueba la CLI en una terminal.
+Forge CLI setup has a tab for each tool. Check authenticated accounts to see the host, user and authentication status. Enterprise policies can restrict the tools Ramal may run.	La configuración de CLI de forges tiene una pestaña por herramienta. Consulta las cuentas autenticadas para ver el servidor, usuario y estado. La política empresarial puede restringir las herramientas que ejecuta Ramal.
+AI setup guide	Guía de configuración de IA
+Run commands in a terminal in the same environment as Ramal. Installation does not change enterprise permissions.	Ejecuta los comandos en una terminal del mismo entorno que Ramal. La instalación no modifica los permisos empresariales.
+Install using npm	Instalar con npm
+Install Node.js for the npm command, then sign in with Codex in a terminal.	Instala Node.js para usar npm y después inicia sesión con Codex en una terminal.
+The npm command requires Node.js 22 or later. Sign in with an account that has Copilot access.	El comando npm requiere Node.js 22 o posterior. Inicia sesión con una cuenta que tenga acceso a Copilot.
+Install Ollama for your system, start its server and download the model approved for use.	Instala Ollama para tu sistema, inicia el servidor y descarga el modelo autorizado.
+Download a model with ollama pull followed by its name, then enter that name and the server URL in Ramal.	Descarga un modelo con ollama pull seguido de su nombre e introduce ese nombre y la URL del servidor en Ramal.
+Ask your administrator for the HTTPS gateway URL, model and session authentication instructions. Configure them in the enterprise policy.	Pide a la administración la URL HTTPS de la pasarela, el modelo y las instrucciones de autenticación de sesión. Configúralos en la política empresarial.
+Enterprise security shows allowed and disabled features with icons. Open AI setup guide for installation and sign-in instructions for Codex, Copilot, Ollama or a company gateway.	Seguridad empresarial muestra las funciones permitidas y desactivadas con iconos. Abre la guía de IA para consultar la instalación y el inicio de sesión de Codex, Copilot, Ollama o una pasarela de empresa.
+Companies	Empresas
+Authorised repositories	Repositorios autorizados
+Authorised Git emails	Correos Git autorizados
+Authorised AI emails	Correos de IA autorizados
+General permissions	Permisos generales
+The enterprise signature is missing, invalid or expired.	La firma empresarial falta, no es válida o ha caducado.
+No enterprise public key is installed.	No hay una clave pública empresarial instalada.
+The email does not match the company's permitted patterns.	El correo no coincide con los patrones permitidos por la empresa.
+Select an authorised AI email in enterprise security.	Selecciona un correo de IA autorizado en Seguridad empresarial.
+Permitted email patterns	Patrones de correo permitidos
+Git email	Correo de Git
+AI email	Correo de IA
+Save email	Guardar correo
+Email saved.	Correo guardado.
+Configure Git to use this email for the author and committer.	Configura Git para usar este correo como autor y confirmador.
+Paste signed policy	Pegar política firmada
+Import signed policy	Importar política firmada
+Enterprise policy	Política empresarial
+Import enterprise policy…	Importar política empresarial…
+Install the enterprise public key before importing a signed policy.	Instala la clave pública empresarial antes de importar una política firmada.
+To use a signed policy, have IT install the trusted public key, then paste the JWT in Enterprise security and restart Ramal. Select a company tab to save your email addresses. Repository tabs show the associated company.	Para usar una política firmada, pide a TI que instale la clave pública de confianza, pega el JWT en Seguridad empresarial y reinicia Ramal. Selecciona la pestaña de una empresa para guardar tus correos. Las pestañas de repositorio muestran la empresa asociada.
+Trusted public key fingerprint	Huella de la clave pública de confianza
+Add a trusted public key before importing a JWT, or open an RPOL file.	Añade una clave pública de confianza antes de importar un JWT, o abre un archivo RPOL.
+Paste public key (base64url or PEM)	Pega la clave pública (base64url o PEM)
+I have verified this key with my administrator.	He verificado esta clave con mi administrador.
+Trust public key	Confiar en la clave pública
+The public key is invalid.	La clave pública no es válida.
+Open RPOL file…	Abrir archivo RPOL…
+Bundle public key fingerprint	Huella de la clave pública del archivo
+Import RPOL	Importar RPOL
+Import JWT file…	Importar archivo JWT…
+Remove the local key and policy and return to personal mode.	Eliminar la clave y la política locales y volver al modo personal.
+Reset local trust	Restablecer confianza local
+A locally trusted key can be changed by the user. For enforced policy, IT must install the key at machine level.	El usuario puede cambiar una clave local. Para imponer la política, TI debe instalar la clave a nivel de equipo.
+JSON import is disabled while a trusted key is installed.	La importación JSON está deshabilitada mientras haya una clave de confianza instalada.
+Unsigned JSON policies are intended for local use.	Las políticas JSON sin firma están destinadas al uso local.
+The signed-in Codex email is checked against these patterns.	El correo de la cuenta conectada de Codex se comprueba con estos patrones.
+The public key differs from the trusted key.	La clave pública difiere de la clave de confianza.
+A trusted enterprise key is already installed.	Ya hay una clave empresarial de confianza instalada.
+In Settings › Enterprise security, use JWT / RPOL for signed policies or JSON for local unsigned policies. Verify the public key fingerprint with your administrator before trusting it. Review the provider and staged diff before sending.	En Configuración › Seguridad empresarial, usa JWT / RPOL para políticas firmadas o JSON para políticas locales sin firma. Verifica la huella de la clave pública con tu administrador antes de confiar en ella. Revisa el proveedor y el diff preparado antes de enviar.
+Import an RPOL file to load its signed policy and public key together. Company AI email patterns are checked against the signed-in Codex account. Repository tabs show the associated company.	Importa un archivo RPOL para cargar juntos la política firmada y su clave pública. Los patrones de correo de IA se comparan con la cuenta conectada de Codex. Las pestañas de repositorio muestran la empresa asociada.
+Enterprise settings updated.	Configuración empresarial actualizada.
+Local enterprise audit	Auditoría empresarial local
+Records policy observations while Ramal is running. Local records can be deleted or replaced by the user.	Registra observaciones de la política mientras Ramal está abierto. El usuario puede borrar o sustituir los registros locales.
+Export audit file…	Exportar archivo de auditoría…
+Copy audit public key	Copiar clave pública de auditoría
+Local audit error.	Error de auditoría local.
+Audit export saved.	Exportación de auditoría guardada.
+Local audit updated.	Auditoría local actualizada.
+Export a local audit file in Enterprise security to review signed policy observations. The audit uses the local clock and cannot prove uninterrupted use.	Exporta un archivo de auditoría local en Seguridad empresarial para revisar las observaciones firmadas. La auditoría usa el reloj local y no demuestra un uso ininterrumpido.
+Records startup, shutdown and policy changes. Local records can be deleted or replaced by the user.	Registra la apertura, el cierre y los cambios de política. El usuario puede borrar o sustituir los registros locales.
+Save HTML verifier…	Guardar verificador HTML…
+HTML verifier saved.	Verificador HTML guardado.
+In Settings › Enterprise security, open an RPOL file and verify its public key fingerprint with your administrator. If the policy requires an email, enter it before working. The email is included in the local audit.	En Configuración › Seguridad empresarial, abre un RPOL y verifica su huella con tu administrador. Si la política exige un correo, introdúcelo antes de trabajar. El correo se incluye en la auditoría local.
+Required email	Correo obligatorio
+Enter your required email to use Ramal.	Introduce tu correo para utilizar Ramal.
+Enterprise security	Seguridad empresarial
+Repository access	Acceso al repositorio
+Checking repository access…	Comprobando el acceso al repositorio…
+Cannot check repository remotes against the enterprise policy.	No se pueden comprobar los remotos del repositorio con la política empresarial.
+The enterprise policy does not allow this repository's remotes.	La política empresarial no permite los remotos de este repositorio.
+All repositories	Todos los repositorios
+Only repositories with authorised remotes	Solo repositorios con remotos autorizados
+Local repositories or authorised remotes	Repositorios locales o con remotos autorizados
+An enterprise policy can allow only repositories with authorised remotes, or also allow repositories with no remotes. Ramal checks the effective fetch and push URLs periodically and blocks the repository when they no longer comply. These restrictions do not control Git outside Ramal.	Una política empresarial puede permitir solo repositorios con remotos autorizados o admitir también repositorios sin remotos. Ramal comprueba periódicamente las URL efectivas de lectura y escritura y bloquea el repositorio si dejan de cumplir la política. Estas restricciones no controlan Git fuera de Ramal.
+Update channel	Canal de actualizaciones
+Stable	Estable
+Latest, including release candidates	Más reciente, incluidas las candidatas
+Settings › Updates: choose the stable channel or the latest channel, which also includes release candidates. Changing the channel checks again when updates are enabled.	En Ajustes › Actualizaciones, elige el canal estable o el más reciente, que también incluye candidatas. Al cambiar de canal se realiza otra consulta si las actualizaciones están activadas.

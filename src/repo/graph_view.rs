@@ -107,7 +107,7 @@ fn timeline_controls(ui: &Ui, head_available: bool) -> (f32, bool, bool) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let button = |icon: &str, fill: Color32| {
-                    egui::Button::image(icons::image(icon, 19.0, t.accent_text))
+                    egui::Button::image(icons::image(icon, 19.0, theme::contrasting_text(fill)))
                         .fill(fill)
                         .min_size(vec2(38.0, 38.0))
                 };
@@ -162,6 +162,112 @@ struct TimelineLink {
     source: usize,
     kind: TimelineLinkKind,
     points: Vec<Pos2>,
+}
+
+/// Clip a polyline to the edge of its endpoint commit markers.
+fn trim_timeline_start(points: &[Pos2], radius: f32) -> Vec<Pos2> {
+    let Some(&center) = points.first() else {
+        return Vec::new();
+    };
+    for (i, pair) in points.windows(2).enumerate() {
+        if (pair[1] - center).length() < radius {
+            continue;
+        }
+        let segment = pair[1] - pair[0];
+        let offset = pair[0] - center;
+        let a = segment.length_sq();
+        if a <= f32::EPSILON {
+            continue;
+        }
+        let b = 2.0 * offset.dot(segment);
+        let c = offset.length_sq() - radius * radius;
+        let fraction = ((-b + (b * b - 4.0 * a * c).max(0.0).sqrt()) / (2.0 * a)).clamp(0.0, 1.0);
+        let mut trimmed = vec![pair[0] + segment * fraction];
+        trimmed.extend_from_slice(&points[i + 1..]);
+        return trimmed;
+    }
+    Vec::new()
+}
+
+/// Relation paths start at the destination commit and end at their source.
+fn paint_timeline_relation(p: &egui::Painter, points: &[Pos2], stroke: Stroke, dashed: bool) {
+    let mut path = trim_timeline_start(points, 9.5);
+    path.reverse();
+    path = trim_timeline_start(&path, 9.5);
+    path.reverse();
+    if path.len() < 2 {
+        return;
+    }
+    if dashed {
+        p.add(egui::Shape::dashed_line(&path, stroke, 5.0, 4.0));
+    } else {
+        p.add(egui::Shape::line(path.clone(), stroke));
+    }
+    let tip = path[0];
+    let Some(next) = path
+        .iter()
+        .copied()
+        .find(|point| (*point - tip).length() >= 3.0)
+    else {
+        return;
+    };
+    let direction = (tip - next).normalized();
+    let base = tip - direction * 8.0;
+    let side = egui::vec2(-direction.y, direction.x) * 4.0;
+    p.add(egui::Shape::convex_polygon(
+        vec![tip, base + side, base - side],
+        stroke.color,
+        Stroke::NONE,
+    ));
+}
+
+/// Lay out commits in Git's existing order, reserving room for each day label.
+/// A day can occur in more than one run when author dates disagree with history order.
+fn timeline_day_positions(
+    commits: &[git::Commit],
+    zoom: f32,
+) -> (Vec<f32>, Vec<(f32, String)>, f32) {
+    let step = 36.0 * zoom;
+    let mut positions = vec![0.0; commits.len()];
+    let mut days: Vec<(f32, String)> = Vec::new();
+    let mut last_position = None::<f32>;
+    for (row, commit) in commits
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, c)| c.hash != WIP_HASH)
+    {
+        let day = commit.date.split_whitespace().next().unwrap_or_default();
+        let day = if day.len() == 10
+            && day.as_bytes().get(4) == Some(&b'-')
+            && day.as_bytes().get(7) == Some(&b'-')
+        {
+            day
+        } else {
+            ""
+        };
+        let position = if days.last().is_none_or(|(_, previous)| previous != day) {
+            let start = match (days.last(), last_position) {
+                (Some((start, _)), Some(last)) => (last + step * 0.5).max(*start + 90.0),
+                _ => 0.0,
+            };
+            days.push((start, day.to_owned()));
+            start + step * 0.5
+        } else {
+            last_position.unwrap_or(0.0) + step
+        };
+        positions[row] = position;
+        last_position = Some(position);
+    }
+    let mut end = match (days.last(), last_position) {
+        (Some((start, _)), Some(last)) => (last + step * 0.5).max(*start + 90.0),
+        _ => 0.0,
+    };
+    if let Some(row) = commits.iter().position(|c| c.hash == WIP_HASH) {
+        positions[row] = end + step * 0.5;
+        end = positions[row] + step * 0.5;
+    }
+    (positions, days, end)
 }
 
 /// Pack unrelated, non-overlapping branches together, keeping connected lanes apart.
@@ -380,6 +486,17 @@ fn timeline_parent_lane(
 fn dark_graph(t: Tokens) -> bool {
     u32::from(t.dock.r()) * 299 + u32::from(t.dock.g()) * 587 + u32::from(t.dock.b()) * 114
         < 128_000
+}
+
+/// A muted blue for the timeline on dark backgrounds.
+fn timeline_accent(t: Tokens) -> Color32 {
+    if t.kind == crate::theme::ThemeKind::MediumGray {
+        Color32::from_rgb(159, 184, 199)
+    } else if dark_graph(t) {
+        Color32::from_rgb(133, 166, 185)
+    } else {
+        t.accent
+    }
 }
 
 fn row_background(t: Tokens, index: usize, hovered: bool, selected: bool) -> Color32 {
@@ -619,6 +736,9 @@ impl RepoTab {
                 ui.collapsing(crate::i18n::tr("Repository branch styles"), |ui| {
                     self.branch_styles_settings(ui)
                 });
+                ui.collapsing(crate::i18n::tr("Repository branch names"), |ui| {
+                    self.branch_names_settings(ui)
+                });
                 ui.collapsing(crate::i18n::tr("Repository branch priorities"), |ui| {
                     self.branch_priorities_settings(ui)
                 });
@@ -627,7 +747,7 @@ impl RepoTab {
                 });
             });
         if self.confirm_repo_settings_reset {
-            egui::Modal::new(egui::Id::new("confirm-repo-settings-reset")).show(ui.ctx(), |ui| {
+            theme::modal(ui.ctx(), egui::Id::new("confirm-repo-settings-reset")).show(ui.ctx(), |ui| {
                 ui.heading(crate::i18n::tr("Reset repository settings?"));
                 ui.label(crate::i18n::tr("This removes repository styles, priorities, author colours, task link selection and Git/SSH overrides. Global settings will apply. Restart Ramal to apply Git and SSH changes."));
                 ui.horizontal(|ui| {
@@ -651,6 +771,7 @@ impl RepoTab {
         for name in [
             "branch-styles.json",
             "branch-priorities.json",
+            "branch-names.json",
             "author-colors.json",
             "task-link.json",
         ] {
@@ -671,6 +792,11 @@ impl RepoTab {
                     self.branch_priorities = None;
                     self.branch_priorities_error = None;
                     self.branch_priorities_load_failed = false;
+                }
+                "branch-names.json" => {
+                    self.branch_names = None;
+                    self.branch_names_error = None;
+                    self.branch_names_load_failed = false;
                 }
                 "author-colors.json" => {
                     self.author_colors = Default::default();
@@ -696,6 +822,56 @@ impl RepoTab {
         };
         self.repo_git_error = None;
         self.repo_settings_reset_error = (!errors.is_empty()).then(|| errors.join("\n"));
+    }
+
+    fn branch_names_settings(&mut self, ui: &mut Ui) {
+        if let Some(rules) = crate::enterprise::branch_names(ui.ctx()) {
+            ui.label(crate::i18n::tr(
+                "Branch names are defined by the enterprise policy.",
+            ));
+            for rule in rules {
+                ui.monospace(rule);
+            }
+            return;
+        }
+        let global = Settings::get(ui.ctx()).branch_names;
+        let mut enabled = self.branch_names.is_some();
+        if ui
+            .add_enabled(
+                !self.branch_names_load_failed,
+                egui::Checkbox::new(&mut enabled, crate::i18n::tr("Use repository branch names")),
+            )
+            .changed()
+        {
+            self.branch_names = enabled.then(|| global.clone());
+        }
+        if let Some(rules) = &mut self.branch_names {
+            crate::branch_names::editor(ui, rules);
+        } else {
+            ui.label(crate::i18n::tr("Using global branch names."));
+        }
+        if ui
+            .add_enabled(
+                !self.branch_names_load_failed,
+                egui::Button::new(crate::i18n::tr("Save repository branch names")),
+            )
+            .clicked()
+        {
+            self.branch_names_error = self
+                .branch_style_path
+                .as_ref()
+                .ok_or_else(|| crate::i18n::tr("Could not find the Git directory").to_owned())
+                .and_then(|path| {
+                    crate::branch_styles::save_priorities(
+                        &path.with_file_name("branch-names.json"),
+                        &self.branch_names,
+                    )
+                })
+                .err();
+        }
+        if let Some(error) = &self.branch_names_error {
+            ui.colored_label(Tokens::get(ui.ctx()).danger, error);
+        }
     }
 
     fn branch_priorities_settings(&mut self, ui: &mut Ui) {
@@ -937,16 +1113,18 @@ impl RepoTab {
             let previous_view = self.branch_history_view;
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
-                ui.selectable_value(
-                    &mut self.branch_history_view,
-                    false,
-                    crate::i18n::tr("Graph"),
-                );
-                ui.selectable_value(
-                    &mut self.branch_history_view,
-                    true,
-                    crate::i18n::tr("Branches"),
-                );
+                for (view, icon, label) in [
+                    (false, "history-graph", "Graph"),
+                    (true, "branch-timeline", "Branches"),
+                ] {
+                    let button = icons::small_button(ui, icon, label);
+                    if self.branch_history_view == view {
+                        widgets::active_underline(ui, button.rect, t.accent);
+                    }
+                    if button.clicked() {
+                        self.branch_history_view = view;
+                    }
+                }
             });
             if previous_view != self.branch_history_view && !self.history_view_load_failed {
                 let view = if self.branch_history_view {
@@ -1447,22 +1625,8 @@ impl RepoTab {
                 owner[row] = Some(lane);
             }
         }
-        // Git's date-order is newest first and preserves parent-before-child relationships
-        // when reversed, even if clocks disagree. Each loaded commit gets its own slot.
-        let mut positions = vec![0.0; self.commits.len()];
-        let mut slot = 0usize;
-        for (row, commit) in self.commits.iter().enumerate().rev() {
-            if commit.hash != WIP_HASH {
-                positions[row] = slot as f32 * 36.0 * zoom;
-                slot += 1;
-            }
-        }
-        if let Some(&row) = index.get(WIP_HASH) {
-            positions[row] = slot as f32 * 36.0 * zoom;
-            slot += 1;
-        }
+        let (positions, day_starts, timeline_w) = timeline_day_positions(&self.commits, zoom);
         let left = 96.0_f32;
-        let timeline_w = (slot.saturating_sub(1) as f32 * 36.0 * zoom).max(0.0);
         let canvas_w = (left + timeline_w + 160.0).max(ui.available_width());
         // Pack non-overlapping visual bounds (including labels) into the same row.
         let bounds: Vec<(f32, f32)> = branches
@@ -1736,12 +1900,49 @@ impl RepoTab {
             });
         }
         scroll.show(ui, |ui| {
+            let graph_accent = timeline_accent(t);
             let (rect, _) =
                 ui.allocate_exact_size(egui::vec2(canvas_w, canvas_h), egui::Sense::hover());
             let p = ui.painter_at(rect);
             let drag_id = ui.id().with("timeline-dragged-commit");
             let mut links = Vec::<TimelineLink>::new();
             let x_of = |row: usize| rect.left() + left + positions[row];
+            let day_end = index
+                .get(WIP_HASH)
+                .map_or(timeline_w, |row| positions[*row] - 18.0 * zoom);
+            let tint = if dark_graph(t) {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 9)
+            } else {
+                Color32::from_rgba_unmultiplied(0, 0, 0, 8)
+            };
+            for (i, (start, day)) in day_starts.iter().enumerate() {
+                let end = day_starts.get(i + 1).map_or(day_end, |(x, _)| *x);
+                let x = rect.left() + left + start;
+                let right = rect.left() + left + end;
+                if right < ui.clip_rect().left() || x > ui.clip_rect().right() {
+                    continue;
+                }
+                if i % 2 == 1 {
+                    p.rect_filled(
+                        Rect::from_min_max(pos2(x, rect.top()), pos2(right, rect.bottom())),
+                        0.0,
+                        tint,
+                    );
+                }
+                if !day.is_empty() {
+                    p.text(
+                        pos2(x + 4.0, rect.top() + 12.0),
+                        Align2::LEFT_CENTER,
+                        day,
+                        FontId::proportional(11.0),
+                        t.text_dim,
+                    );
+                }
+                p.line_segment(
+                    [pos2(x, rect.top() + 24.0), pos2(x, rect.bottom())],
+                    Stroke::new(1.0, t.separator),
+                );
+            }
             if let Some((row, lane)) = navigation_target {
                 let point = egui::pos2(
                     x_of(row),
@@ -1794,7 +1995,7 @@ impl RepoTab {
                                 ne: if i + 1 == lane_rows.len() { 8 } else { 0 },
                                 se: if i + 1 == lane_rows.len() { 8 } else { 0 },
                             },
-                            t.accent.gamma_multiply(0.30),
+                            graph_accent.gamma_multiply(0.20),
                         );
                     }
                 }
@@ -1871,7 +2072,7 @@ impl RepoTab {
                         let end = egui::pos2(x_of(to), target_y);
                         if parent_number == 0 {
                             let color = if remote_rows[row] {
-                                t.accent
+                                graph_accent
                             } else {
                                 t.warning
                             };
@@ -1885,7 +2086,7 @@ impl RepoTab {
                                 });
                             }
                         } else {
-                            // Sample a cubic curve and draw alternating segments for merge edges.
+                            // Sample the merge curve from the destination to its parent.
                             let control1 = egui::pos2(point.x + (end.x - point.x) * 0.55, point.y);
                             let control2 = egui::pos2(point.x + (end.x - point.x) * 0.45, end.y);
                             let sample = |t: f32| {
@@ -1904,12 +2105,12 @@ impl RepoTab {
                             let n = ((end - point).length() / 4.0).ceil().max(4.0) as usize;
                             let points: Vec<_> =
                                 (0..=n).map(|k| sample(k as f32 / n as f32)).collect();
-                            for k in (0..n).step_by(2) {
-                                p.line_segment(
-                                    [points[k], points[(k + 1).min(n)]],
-                                    egui::Stroke::new(1.6, t.text_dim),
-                                );
-                            }
+                            paint_timeline_relation(
+                                &p,
+                                &points,
+                                Stroke::new(1.8, t.success),
+                                false,
+                            );
                             links.push(TimelineLink {
                                 row,
                                 source: to,
@@ -1981,9 +2182,9 @@ impl RepoTab {
                             .colors
                             .get(&crate::author_colors::key(&c.email, &c.author))
                             .map(|&[r, g, b]| Color32::from_rgb(r, g, b))
-                            .unwrap_or(t.accent)
+                            .unwrap_or(graph_accent)
                     } else {
-                        t.accent
+                        graph_accent
                     };
                     p.circle_stroke(point, 8.0, egui::Stroke::new(1.5, color));
                     p.circle_stroke(point, 4.5, egui::Stroke::new(1.5, color));
@@ -2132,9 +2333,9 @@ impl RepoTab {
                             .colors
                             .get(&crate::author_colors::key(&c.email, &c.author))
                             .map(|&[r, g, b]| Color32::from_rgb(r, g, b))
-                            .unwrap_or(t.accent)
+                            .unwrap_or(graph_accent)
                     } else {
-                        t.accent
+                        graph_accent
                     };
                     p.circle_filled(point, 8.0, t.dock);
                     if selected {
@@ -2319,12 +2520,7 @@ impl RepoTab {
                             )
                         })
                         .collect();
-                    p.add(egui::Shape::dashed_line(
-                        &points,
-                        egui::Stroke::new(1.5, color),
-                        5.0,
-                        4.0,
-                    ));
+                    paint_timeline_relation(&p, &points, Stroke::new(1.5, color), true);
                     links.push(TimelineLink {
                         row,
                         source,
@@ -2362,11 +2558,29 @@ impl RepoTab {
                         && link.kind == *kind
                 })
             {
-                let stroke = Stroke::new(3.0, t.warning);
-                if link.kind == TimelineLinkKind::Parent {
-                    p.add(egui::Shape::line(link.points.clone(), stroke));
-                } else {
-                    p.add(egui::Shape::dashed_line(&link.points, stroke, 5.0, 4.0));
+                match link.kind {
+                    TimelineLinkKind::Parent => {
+                        p.add(egui::Shape::line(
+                            link.points.clone(),
+                            Stroke::new(3.0, t.warning),
+                        ));
+                    }
+                    TimelineLinkKind::Merge => {
+                        paint_timeline_relation(
+                            &p,
+                            &link.points,
+                            Stroke::new(3.0, t.success),
+                            false,
+                        );
+                    }
+                    TimelineLinkKind::CherryPick | TimelineLinkKind::Revert => {
+                        let color = if link.kind == TimelineLinkKind::CherryPick {
+                            t.accent
+                        } else {
+                            t.danger
+                        };
+                        paint_timeline_relation(&p, &link.points, Stroke::new(3.0, color), true);
+                    }
                 }
             }
             let active_link = if popup_open {
@@ -2504,36 +2718,6 @@ impl RepoTab {
                             );
                         }
                     });
-            }
-            // Use Git's formatted author dates, sampled at visible spatial intervals.
-            let mut dated: Vec<_> = self
-                .commits
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| c.hash != WIP_HASH && !c.date.is_empty())
-                .collect();
-            dated.sort_by_key(|(row, _)| std::cmp::Reverse(*row));
-            let mut last_x = f32::NEG_INFINITY;
-            for (row, c) in dated {
-                let x = x_of(row);
-                if x - last_x < 140.0 {
-                    continue;
-                }
-                last_x = x;
-                p.line_segment(
-                    [
-                        egui::pos2(x, rect.top() + 24.0),
-                        egui::pos2(x, rect.bottom()),
-                    ],
-                    egui::Stroke::new(1.0, t.separator),
-                );
-                p.text(
-                    egui::pos2(x + 4.0, rect.top() + 12.0),
-                    egui::Align2::LEFT_CENTER,
-                    &c.date,
-                    egui::FontId::proportional(11.0),
-                    t.text_dim,
-                );
             }
         });
         if self.has_more && ui.button("Load older commits…").clicked() {
@@ -3855,7 +4039,6 @@ fn ref_pill(
 ) -> Rect {
     const ICON: f32 = PILL_ICON;
     let t = Tokens::get(ui.ctx());
-    let white = Color32::WHITE;
     let fill = match badge.kind {
         BadgeKind::Branch if badge.local => lane,
         // Only on a remote: a darker shade of the lane.
@@ -3869,6 +4052,7 @@ fn ref_pill(
     } else {
         fill.lerp_to_gamma(Color32::BLACK, DIMMED)
     };
+    let white = theme::contrasting_text(fill);
     let (lead, trail, font) = pill_parts(badge, pr);
     let icons_w = (lead.len() + trail.len()) as f32 * ICON;
     let text_room = (max_w - 16.0 - icons_w).max(16.0);
@@ -3984,6 +4168,42 @@ fn edge(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn relation_ends_at_commit_rims() {
+        let points = [
+            super::pos2(0.0, 0.0),
+            super::pos2(20.0, 0.0),
+            super::pos2(40.0, 0.0),
+        ];
+        let trimmed = super::trim_timeline_start(&points, 9.5);
+        assert!(trimmed.first().is_some_and(|p| (p.x - 9.5).abs() < 0.01));
+        assert!(trimmed.last().is_some_and(|p| p.x == 40.0));
+        assert!(super::trim_timeline_start(&points[..1], 9.5).is_empty());
+    }
+
+    #[test]
+    fn timeline_groups_dates_without_showing_time_or_reordering_commits() {
+        let commit = |hash: &str, date: &str| crate::git::Commit {
+            hash: hash.into(),
+            date: date.into(),
+            ..Default::default()
+        };
+        let commits = vec![
+            commit(super::WIP_HASH, ""),
+            commit("c", "2026-12-23 17:20"),
+            commit("b", "2026-12-23 09:00"),
+            commit("a", "2026-12-22 11:00"),
+        ];
+        let (positions, days, end) = super::timeline_day_positions(&commits, 1.0);
+        assert_eq!(
+            days.iter().map(|(_, day)| day.as_str()).collect::<Vec<_>>(),
+            ["2026-12-22", "2026-12-23"]
+        );
+        assert!(positions[3] < positions[2] && positions[2] < positions[1]);
+        assert!(positions[1] < positions[0] && positions[0] < end);
+        assert!(days[1].0 - days[0].0 >= 90.0);
+    }
+
     #[test]
     fn connected_short_branches_do_not_share_a_visual_lane() {
         let bounds = [(0.0, 40.0), (100.0, 140.0), (200.0, 240.0)];

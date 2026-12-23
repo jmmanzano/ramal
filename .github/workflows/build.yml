@@ -69,7 +69,7 @@ jobs:
           New-Item -ItemType Directory ramal-windows | Out-Null
           Copy-Item target/release/ramal.exe, README.md, README.en.md, ATTRIBUTION.md, LICENSE-MIT, LICENSE-APACHE ramal-windows
           New-Item -ItemType Directory ramal-windows/docs | Out-Null
-          Copy-Item docs/manual-usuario.md, docs/modo-empresa.md ramal-windows/docs
+          Copy-Item docs/manual-usuario.md, docs/modo-empresa.md, docs/generador-empresa.html, docs/verificador-auditoria.html, scripts/enterprise-policy.py, scripts/verify-enterprise-audit.py ramal-windows/docs
           New-Item -ItemType Directory ramal-windows/licenses | Out-Null
           Copy-Item assets/fonts/OFL-Inter.txt, assets/fonts/OFL-JetBrainsMono.txt, assets/icons/LICENSE-lucide.txt ramal-windows/licenses
           Compress-Archive -Path ramal-windows -DestinationPath ramal-windows-x86_64.zip
@@ -85,7 +85,8 @@ jobs:
             $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           }
           if (-not (Test-Path -LiteralPath $iscc)) { throw 'Inno Setup compiler not found' }
-          & $iscc /Qp "/DAppVersion=$version" "/DOutputName=ramal-v$version-windows-x86_64-setup" packaging\windows\ramal.iss
+          $numericVersion = ($version -split '-')[0] + '.0'
+          & $iscc /Qp "/DAppVersion=$version" "/DAppNumericVersion=$numericVersion" "/DOutputName=ramal-v$version-windows-x86_64-setup" packaging\windows\ramal.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path -LiteralPath "dist/ramal-v$version-windows-x86_64-setup.exe")) { throw 'Installer was not generated' }
       - uses: actions/upload-artifact@v7
@@ -121,4 +122,6 @@ jobs:
             echo 'Release already exists; refusing to replace published assets.' >&2
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+          args=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes "${args[@]}"

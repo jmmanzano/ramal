@@ -63,7 +63,7 @@ impl RepoTab {
                 });
                 ui.separator();
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(self.busy_op.is_none() && self.patch_files.iter().any(|f| f.selected), egui::Button::new(crate::i18n::tr("Save patch…"))).clicked() {
+                    if super::widgets::primary_button(ui, "Save patch…", self.busy_op.is_none() && self.patch_files.iter().any(|f| f.selected), 110.0).clicked() {
                         match crate::desktop_integration::pick_patch(true, crate::settings::Settings::get(ctx).wsl_integration) {
                             Ok(Some(destination)) => {
                                 let mut paths = Vec::new();
@@ -78,7 +78,7 @@ impl RepoTab {
                             Err(e) => self.status = Some((e, true)),
                         }
                     }
-                    if ui.button(crate::i18n::tr("Cancel")).clicked() { close = true; }
+                    if super::widgets::secondary_button(ui, "Cancel", true, 80.0).clicked() { close = true; }
                 });
             });
         self.patch_open = open && !close;

@@ -2,5 +2,17 @@
 /dist
 /.codex/agents/
 /.codex/
-/docs/generador-empresa.html
 /docs/trabajo-pull-requests.md
+/docs/diseno/ramal.figcraft
+/.code-review-graph/
+__pycache__/
+*.py[cod]
+/ramal-linux-amd64.deb
+/ramal-linux-x86_64.rpm
+/ramal-windows/
+/ramal-windows-x86_64.zip
+# Archivos locales generados con el ejemplo de política empresarial.
+/empresa-private.pem
+/enterprise-public-key
+/enterprise.json
+/enterprise.rpol
