@@ -1,5 +1,6 @@
 //! ramal: a small, personal visual git client (egui front end over the git command line).
 
+mod ai_setup;
 pub mod app;
 pub mod askpass;
 mod author_colors;
@@ -12,6 +13,8 @@ mod commit_ai;
 mod desktop_entry;
 mod desktop_integration;
 mod enterprise;
+mod enterprise_audit;
+mod enterprise_signature;
 mod forge;
 mod forge_cli_setup;
 mod git;

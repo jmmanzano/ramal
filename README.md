@@ -14,6 +14,10 @@ Está escrito en Rust con [egui/eframe](https://github.com/emilk/egui), la misma
 
 Desde la raíz, ejecuta `scripts/bump-version.sh fix`, `minor` o `major`. En Windows usa `./scripts/bump-version.ps1 fix` con el nivel deseado. Se requiere Python 3. Añade `--dry-run` para previsualizar el cambio. Los scripts actualizan Cargo.toml, Cargo.lock y el instalador Windows. No crean commits ni etiquetas.
 
+Para preparar la candidata de la siguiente versión mayor, usa `scripts/bump-version.sh rc`; si ya existe una candidata, incrementa su número. `scripts/bump-version.sh release` elimina el sufijo de una candidata y prepara la versión estable. En Windows se usan los mismos argumentos con el script PowerShell. La versión RPM usa `~rc.N` para ordenar la candidata antes de la versión final.
+
+En Ajustes → Canal de actualizaciones puedes elegir **Estable** (predeterminado) o **Más reciente**, que también incluye candidatas publicadas en GitHub. Cambiar de canal inicia una nueva comprobación si las actualizaciones están habilitadas. Las candidatas de Gitea se publican como preliminares y no se suben al repositorio Debian estable.
+
 ## Capturas
 
 Historial de commits con el gráfico de ramas y el detalle de un commit:

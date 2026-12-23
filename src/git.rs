@@ -1943,6 +1943,18 @@ pub(crate) fn effective_remote_urls(repo: &Path) -> Result<Vec<String>, String> 
     Ok(urls)
 }
 
+/// Resolve Git's URL rewriting for a clone without contacting the remote.
+pub(crate) fn effective_clone_url(url: &str) -> Result<String, String> {
+    let output = run_bytes(None, &["ls-remote", "--get-url", "--", url])?;
+    let resolved = std::str::from_utf8(&output)
+        .map_err(|e| e.to_string())?
+        .trim();
+    if resolved.is_empty() || resolved.lines().count() != 1 {
+        return Err("Missing remote URL".into());
+    }
+    Ok(resolved.to_owned())
+}
+
 pub(crate) fn effective_email(repo: &Path, variable: &str) -> Option<String> {
     let output = run_bytes(Some(repo), &["var", variable]).ok()?;
     let ident = std::str::from_utf8(&output).ok()?.trim_end();

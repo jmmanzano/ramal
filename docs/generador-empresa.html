@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Ramal · Generador de configuración empresarial</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif;--bg:#fafafa;--card:#f0f0f0;--text:#141414;--muted:#404040;--line:#bababa;--accent:#1764b1;--error:#ad2732;--ok:#17733b}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text)}main{max-width:1060px;margin:auto;padding:32px 20px 70px}h1{font-size:clamp(1.7rem,4vw,2.4rem);line-height:1.15;margin:0 0 8px}h2{font-size:1.25rem;margin:0}h3{margin:0 0 8px}.intro{color:var(--muted);max-width:75ch}section,details.manual{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:22px;margin-top:18px;box-shadow:0 4px 20px #182b4910}.heading,.actions,.card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.actions{justify-content:flex-start}.button,button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:8px 14px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--text);font:inherit;font-weight:600;cursor:pointer}.primary{background:var(--accent);border-color:var(--accent);color:white}button:hover,.button:hover{filter:brightness(.94)}button:focus-visible,.button:focus-within,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button:disabled{opacity:.5;cursor:not-allowed}.file input{position:absolute;width:1px;height:1px;opacity:0}.hint,small{color:var(--muted)}.company{border:1px solid var(--line);border-radius:4px;padding:18px;margin-top:16px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}.wide{grid-column:1/-1}label.field{display:block;font-weight:650}label.field span{display:block;margin-bottom:5px}input:not([type=file]),textarea,select{width:100%;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--text);font:inherit;padding:9px 10px}textarea{resize:vertical;min-height:92px;font-family:ui-monospace,monospace;font-size:.9rem}small{display:block;font-weight:400;margin-top:4px}pre{overflow:auto;max-height:380px;padding:15px;background:var(--bg);border-radius:4px;font-size:.85rem;white-space:pre-wrap;overflow-wrap:anywhere}.status{border-left:4px solid var(--ok);padding:8px 12px;background:var(--bg);white-space:pre-line}.status.error{border-color:var(--error);color:var(--error)}summary{cursor:pointer;font-weight:700;font-size:1.2rem}code{overflow-wrap:anywhere}li+li{margin-top:7px}a{color:var(--accent)}@media(max-width:650px){main{padding:22px 12px}.grid{grid-template-columns:1fr}.wide{grid-column:auto}section,details.manual{padding:16px}}@media(prefers-color-scheme:dark){:root{--bg:#282828;--card:#323232;--text:#dedede;--muted:#b2b2b2;--line:#4a4a4a;--accent:#86b3dd;--error:#f08b92;--ok:#85caa1}.primary{color:#000}}
+.permissions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px;margin:12px 0}.permission{display:flex;align-items:flex-start;gap:8px;line-height:1.35}.permission input[type=checkbox]{width:auto;accent-color:var(--accent);margin-top:4px}.permission small{display:block}.company-tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line);margin-top:16px;padding-bottom:8px}.company-tabs button[aria-selected="true"]{border-color:var(--accent);box-shadow:inset 0 -3px var(--accent)}.company[hidden],.company-tabs[hidden]{display:none}.branch-list{margin-top:12px}@media(max-width:650px){.permissions{grid-template-columns:1fr}}
+</style>
+</head>
+<body><main>
+<header><h1>Configuración empresarial</h1><p class="intro">Crea archivos RPOL firmados para Ramal. Todo se procesa en este navegador, sin conexiones de red.</p></header>
+<section aria-labelledby="start"><div class="heading"><h2 id="start">1. Política base</h2></div><p class="hint">Puedes comenzar desde cero o importar un RPOL firmado. La importación sustituye el contenido actual.</p><div class="actions"><label class="button file">Importar RPOL<input id="import" type="file" accept=".rpol"></label><button id="add" type="button">Añadir empresa</button></div><p id="import-status" role="status" class="hint">Nueva política, sin empresas.</p></section>
+<section aria-labelledby="permissions-title"><h2 id="permissions-title">2. Funciones permitidas</h2><p class="hint">Activa las capacidades que podrá utilizar Ramal. Las funciones periódicas también respetan las preferencias del usuario.</p><div id="permissions" class="permissions"></div>
+<h3>Acceso a repositorios</h3><label class="field"><span>Repositorios permitidos en Ramal</span><select id="repository-access"><option value="unrestricted">Sin restricción adicional</option><option value="company_only">Solo repositorios con remotos autorizados</option><option value="company_or_local">Repositorios locales o con remotos autorizados</option></select></label><p class="hint">Se comprueban todas las URL de lectura y escritura. Esta opción solo afecta a Ramal; no impide usar Git fuera de la aplicación.</p>
+<h3>Correo obligatorio</h3><label class="permission"><input id="required-mail" type="checkbox" checked><span>Exigir un correo antes de trabajar en Ramal</span></label>
+<label class="field"><span>Patrones de correo permitidos</span><textarea id="required-mail-patterns" placeholder="*@empresa.example"></textarea></label><p class="hint">Uno por línea. Si no se indican patrones, se acepta cualquier correo válido. El correo se incluye en la auditoría.</p><h3>CLI de forges permitidas</h3><p class="hint">Selecciona las herramientas que Ramal puede ejecutar. Sin selección se bloquean todas las CLI de forges.</p><div id="forge-clis" class="permissions"></div></section>
+<section aria-labelledby="branches-title"><h2 id="branches-title">3. Nombres de rama</h2><p class="hint">Define la lista corporativa para crear ramas. Los nombres exactos se crean directamente y los prefijos terminados en / requieren un sufijo. Se permiten letras ASCII, números y guiones, sin guion inicial.</p><label class="permission"><input id="enforce-branches" type="checkbox" checked><span>Aplicar esquema corporativo en todos los repositorios</span></label><div class="branch-list" id="branches-fields"><label class="field"><span>Nombres y prefijos permitidos (uno por línea)</span><textarea id="branch-names" rows="8"></textarea></label><button id="branch-default" type="button">Restaurar lista predeterminada</button></div><p class="hint">Si se desactiva, se aplican los ajustes globales o del repositorio. Una lista vacía con el esquema activo impide crear ramas.</p></section>
+<section aria-labelledby="companies-title"><div class="heading"><h2 id="companies-title">4. Empresas autorizadas</h2><button id="add-bottom" type="button">Añadir empresa</button></div><p class="hint">Los correos identifican el autor y el confirmador de Git. Introduce uno por línea; ambos deben estar autorizados para la empresa.</p><div id="company-tabs" class="company-tabs" role="tablist" aria-label="Empresas autorizadas" hidden></div><div id="companies"></div><p id="empty" class="hint">Sin empresas autorizadas para la IA corporativa.</p></section>
+<section aria-labelledby="output-title"><h2 id="output-title">5. Revisar y descargar</h2><p class="hint">Revisa las reglas y el proveedor antes de instalar el archivo. La validación no comprueba credenciales ni conectividad.</p><div id="status" class="status" role="status" aria-live="polite"></div><pre id="preview" aria-label="Vista previa del JSON"></pre>
+<h3 style="margin-top:20px">Firmar y descargar RPOL</h3><p class="hint">Usa la clave privada RSA de la administración en formato PEM PKCS#8 o PKCS#1. El archivo RPOL contiene el JWT y la clave pública derivada. La clave privada permanece en este navegador y nunca se incluye en el archivo.</p>
+<label class="field"><span>Clave privada PEM</span><textarea id="signing-key" autocomplete="off" spellcheck="false" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></label>
+<label class="field"><span>Validez en días</span><input id="valid-days" type="number" min="1" max="3650" value="90"></label>
+<div class="actions"><button class="primary" id="download-rpol" type="button">Firmar y descargar .rpol</button></div><p id="sign-status" role="status" class="hint" aria-live="polite"></p></section>
+<details class="manual"><summary>Manual de uso e instalación</summary>
+<h3>Preparar la política</h3><ol><li>Importa un RPOL de referencia o añade una empresa. La importación reemplaza el formulario; se rechazan formatos y campos desconocidos para evitar perder datos.</li><li>Para cada empresa indica un identificador único (minúsculas, números y guiones), un nombre, los correos Git autorizados y al menos una regla de repositorio. Usa patrones para compartir una política entre personas.</li><li>Elige el proveedor y, cuando corresponda, su dirección y modelo. Revisa la vista previa y descarga el archivo. No incluyas contraseñas ni tokens.</li></ol>
+<h3>Reglas de repositorio</h3><p>Una regla acepta una URL HTTPS o SSH exacta, o un prefijo de ruta terminado en <code>/*</code>; también admite el formato SSH de Git <code>git@servidor:grupo/repositorio.git</code>. Configura HTTPS y SSH por separado cuando se utilicen. Ramal compara los remotos efectivos de lectura y escritura, incluidos los cambios de URL aplicados por Git. Sin remoto, con algún remoto no autorizado o si una URL coincide con varias empresas, se bloquea el envío. El sufijo <code>.git</code> es opcional al comparar.</p>
+<h3>Proveedores</h3><ul><li><strong>Codex y Copilot:</strong> necesitan la CLI instalada y autenticada en el entorno donde se ejecuta Ramal. El modelo es opcional. El correo Git no verifica la cuenta que utiliza la CLI.</li><li><strong>Ollama:</strong> requiere modelo. La URL es opcional y por defecto es <code>http://127.0.0.1:11434</code>. Usa HTTPS o HTTP local (loopback).</li><li><strong>Pasarela:</strong> requiere modelo y URL HTTPS completa. La autenticación se configura por separado mediante un token de sesión, que no debe incluirse en este archivo. Se admiten políticas antiguas con <code>gateway</code> sin <code>provider</code>.</li></ul>
+<h3>Importar en Ramal</h3><ol><li>Firma y descarga el RPOL.</li><li>En Configuración → Seguridad empresarial, importa el archivo RPOL firmado. Verifica la huella con administración antes de confiar en su clave.</li><li>Para imponer la política, TI debe instalar la clave pública a nivel de máquina. Una clave aceptada localmente puede ser modificada por el usuario.</li></ol><p>Si habilitas IA personal, se utiliza el proveedor personal. Cuando IA personal está desactivada, IA de empresa permite mensajes de commit con los proveedores autorizados.</p></details>
+</main>
+<script>
+'use strict';
+(() => {
+  const $ = id => document.getElementById(id);
+  const companies = $('companies');
+  let activeCompany = 0;
+  const validKeys = new Set(['id','name','git_emails','git_email_patterns','ai_emails','ai_email_patterns','repositories','provider','url','ollama_url','gateway','model']);
+  const defaultBranches = ['feature/','fix/','hotfix/','release/','chore/','docs/','main','develop'];
+  const permissionLabels = {
+    avatars: ['Avatares','Consultar imágenes de autor externas.'],
+    updates: ['Actualizaciones','Comprobar versiones de Ramal.'],
+    background_fetch: ['Fetch periódico','Actualizar remotos en segundo plano.'],
+    pull_requests: ['Pull requests','Consultar, crear, comentar, aprobar, cerrar y fusionar mediante las CLI.'],
+    clone_credentials: ['Credenciales al clonar','Permitir introducir credenciales en el diálogo de clonación.'],
+    personal_ai: ['IA personal','Usar el proveedor configurado por la persona (commits y PR).'],
+    enterprise_ai: ['IA de empresa','Permitir generar commits con los proveedores autorizados cuando IA personal está desactivada.']
+  };
+  const legacyPermissions = {avatars:false,updates:false,background_fetch:false,pull_requests:false,clone_credentials:false,personal_ai:false,enterprise_ai:true};
+  const forgeClis = ['gh','glab','gt'];
+  let policy = {version:1, required_mail:true, required_mail_patterns:[], permissions:{...legacyPermissions,avatars:true,updates:true,background_fetch:true,pull_requests:true,clone_credentials:true}, forge_clis:[...forgeClis], branch_names:[...defaultBranches], companies:[]};
+  const lines = value => value.split(/\r?\n/).filter(line => line !== '');
+  const isStringArray = value => Array.isArray(value) && value.every(item => typeof item === 'string');
+  function readPolicy(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !['version','companies','permissions','branch_names','forge_clis','required_mail','required_mail_patterns','repository_access'].includes(k)) || value.version !== 1 || !Array.isArray(value.companies)) throw Error('Se esperaba una política versión 1 con el campo companies y sin campos desconocidos.');
+    if (value.repository_access != null && !['unrestricted','company_only','company_or_local'].includes(value.repository_access)) throw Error('Modo de acceso a repositorios inválido.');
+    if (value.forge_clis != null && (!isStringArray(value.forge_clis) || value.forge_clis.some(cli => !forgeClis.includes(cli)))) throw Error('forge_clis solo admite gh, glab y gt.');
+    if ('permissions' in value && (!value.permissions || typeof value.permissions !== 'object' || Array.isArray(value.permissions) || Object.entries(value.permissions).some(([k,v]) => !Object.hasOwn(permissionLabels,k) || typeof v !== 'boolean'))) throw Error('Permisos desconocidos o inválidos.');
+    if ('branch_names' in value && value.branch_names !== null && !isStringArray(value.branch_names)) throw Error('branch_names debe ser una lista de texto o null.');
+    if (value.required_mail != null && typeof value.required_mail !== 'boolean') throw Error('required_mail debe ser booleano.');
+    if (value.required_mail_patterns != null && !isStringArray(value.required_mail_patterns)) throw Error('required_mail_patterns debe ser una lista.');
+    value.required_mail ??= false;
+    value.required_mail_patterns ??= [];
+    value.permissions = {...legacyPermissions, ...value.permissions};
+        for (const [i, company] of value.companies.entries()) {
+      if (!company || typeof company !== 'object' || Array.isArray(company) || Object.keys(company).some(k => !validKeys.has(k))) throw Error(`Empresa ${i+1}: hay campos desconocidos o datos que no son un objeto.`);
+      if (['id','name'].some(k => typeof company[k] !== 'string') || (company.git_emails != null && !isStringArray(company.git_emails)) || !isStringArray(company.repositories)) throw Error(`Empresa ${i+1}: faltan id, name, git_emails o repositories con el tipo correcto.`);
+      company.git_emails ??= [];
+      if (company.ai_email_patterns != null && !isStringArray(company.ai_email_patterns)) throw Error('ai_email_patterns debe ser una lista de texto.');
+      if (company.git_email_patterns != null && !isStringArray(company.git_email_patterns)) throw Error('git_email_patterns debe ser una lista de texto.');
+      if (company.ai_emails != null && !isStringArray(company.ai_emails)) throw Error('ai_emails debe ser una lista de texto.');
+      if (['provider','url','ollama_url','gateway','model'].some(k => k in company && company[k] !== null && typeof company[k] !== 'string')) throw Error(`Empresa ${i+1}: los campos opcionales deben ser texto o null.`);
+      if ('url' in company && 'ollama_url' in company) throw Error(`Empresa ${i+1}: no se pueden usar url y ollama_url a la vez.`);
+      if (company.provider != null && !['codex','copilot','ollama','gateway'].includes(company.provider)) throw Error(`Empresa ${i+1}: proveedor desconocido.`);
+    }
+    return value;
+  }
+  function repository(rule) {
+    if (typeof rule !== 'string' || /[\s\x00-\x1f\x7f%\\?#]/.test(rule)) return false;
+    let value = rule.endsWith('/*') ? rule.slice(0,-2) : rule;
+    if (value.split(/[/:]/).some(s => s === '.' || s === '..')) return false;
+    if (!value.includes('://')) {
+      const match = /^([^/:]+@[^/:]+):([^/].*)$/.exec(value);
+      if (!match) return false;
+      value = `ssh://${match[1]}/${match[2]}`;
+    }
+    try {
+      const url = new URL(value);
+      if (!['https:','ssh:'].includes(url.protocol) || !url.hostname || url.hostname.startsWith('[') || /^\d+(?:\.\d+){3}$/.test(url.hostname) || url.password || url.search || url.hash || (url.protocol === 'https:' && url.username)) return false;
+      let path = url.pathname.replace(/^\//,'').replace(/\/+$/,'').replace(/\.git$/,'');
+      return path.split('/').every(part => /^[A-Za-z0-9._-]+$/.test(part) && part !== '.' && part !== '..');
+    } catch { return false; }
+  }
+  function serviceUrl(value, localAllowed) {
+    try {
+      if (typeof value !== 'string' || /[?#]/.test(value)) return false;
+      const url = new URL(value);
+      const host = url.hostname.toLowerCase();
+      const local = host === 'localhost' || host === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(host);
+      return !!url.hostname && !url.username && !url.password && !url.search && !url.hash && (url.protocol === 'https:' || (localAllowed && url.protocol === 'http:' && local));
+    } catch { return false; }
+  }
+  function errors() {
+    const issues = [], ids = new Set();
+    if ((policy.required_mail_patterns ?? []).some(p => p.length > 254 || !/^[A-Za-z0-9._+*\-]+@[A-Za-z0-9.*\-]+$/.test(p) || !p.split('@')[1].includes('.') || !/[A-Za-z0-9]/.test(p.split('@')[1]))) issues.push('Revisa los patrones de correo obligatorio.');
+    if (policy.branch_names != null && policy.branch_names.some(name => name === 'HEAD' || !/^[A-Za-z0-9][A-Za-z0-9-]*\/?$/.test(name))) issues.push('Los nombres de rama deben contener letras, números y guiones, con / opcional al final.');
+    policy.companies.forEach((c,i) => {
+      const label = `Empresa ${i+1}${c.name ? ` (${c.name})` : ''}`;
+      const add = text => issues.push(`${label}: ${text}`);
+      if (!/^[a-z0-9-]+$/.test(c.id)) add('el identificador debe contener solo minúsculas, números o guiones.');
+      if (ids.has(c.id)) add('el identificador está repetido.'); ids.add(c.id);
+      if (!c.name.trim()) add('indica un nombre.');
+      if ((!c.git_emails.length && !c.git_email_patterns?.length) || c.git_emails.some(e => !e.includes('@') || /[\s\x00-\x1f\x7f]/.test(e))) add('indica correos o patrones válidos, uno por línea.');
+      if ((c.git_email_patterns ?? []).some(p => p.length > 254 || !/^[A-Za-z0-9._+*\-]+@[A-Za-z0-9.*\-]+$/.test(p) || !p.split('@')[1].includes('.') || !/[A-Za-z0-9]/.test(p.split('@')[1]))) add('los patrones requieren un dominio y solo admiten * como comodín.');
+      if (!c.repositories.length || c.repositories.some(rule => !repository(rule))) add('indica reglas de repositorio válidas, una por línea.');
+      const provider = c.provider ?? (c.gateway != null ? 'gateway' : '');
+      if (!['codex','copilot','ollama','gateway'].includes(provider)) add('selecciona un proveedor.');
+      if (c.ai_email_patterns?.length && (provider !== 'codex' || c.ai_email_patterns.some(p => p.length > 254 || !/^[A-Za-z0-9._+*\-]+@[A-Za-z0-9.*\-]+$/.test(p) || !p.split('@')[1].includes('.') || !/[A-Za-z0-9]/.test(p.split('@')[1])))) add('los patrones de IA requieren Codex y un dominio válido.');
+      if (c.ai_emails?.length && (provider !== 'codex' || !c.ai_emails.length || c.ai_emails.some(e => !e.includes('@') || /[\s\x00-\x1f\x7f]/.test(e)))) add('los correos de IA requieren Codex y al menos un correo válido.');
+      if (c.model != null && (!c.model.trim() || c.model.trimStart().startsWith('-') || /\p{Cc}/u.test(c.model))) add('el modelo no puede estar vacío, empezar por guion ni contener caracteres de control.');
+      if (['ollama','gateway'].includes(provider) && c.model == null) add('el proveedor requiere un modelo.');
+      if (['codex','copilot'].includes(provider) && (c.url != null || c.ollama_url != null || c.gateway != null)) add('este proveedor no admite URL ni pasarela.');
+      if (provider === 'ollama' && (c.gateway != null || ((c.url ?? c.ollama_url) != null && !serviceUrl(c.url ?? c.ollama_url,true)))) add('Ollama requiere HTTPS o HTTP en loopback y no admite pasarela.');
+      if (provider === 'gateway' && (c.url != null || c.ollama_url != null || !serviceUrl(c.gateway,false))) add('la pasarela requiere una URL HTTPS completa y no admite URL de Ollama.');
+    });
+    if (new TextEncoder().encode(JSON.stringify({...policy,companies:policy.companies.map(c => { const copy = {...c}; if (!copy.ai_emails?.length) delete copy.ai_emails; return copy; })},null,2)+'\n').length > 65536) issues.push('El archivo supera el límite de 64 KiB de Ramal.');
+    return issues;
+  }
+  function update() {
+    for (const tab of $('company-tabs').children) {
+      const company = policy.companies[Number(tab.dataset.index)];
+      if (company) tab.textContent = company.name.trim() || `Empresa ${Number(tab.dataset.index)+1}`;
+    }
+    const issues = errors();
+    $('preview').textContent = JSON.stringify({...policy,companies:policy.companies.map(c => { const copy = {...c}; if (!copy.ai_emails?.length) delete copy.ai_emails; return copy; })},null,2);
+    $('status').textContent = issues.length ? `Corrige los siguientes problemas:\n${issues.join('\n')}` : (policy.companies.length || policy.permissions.personal_ai ? 'Configuración válida para descargar. Revisa los permisos y las reglas.' : 'Política válida sin empresas autorizadas para IA.');
+    $('status').classList.toggle('error', issues.length > 0);
+    $('download-rpol').disabled = issues.length > 0;
+    $('empty').hidden = policy.companies.length > 0;
+  }
+  function field(parent, label, name, company, options = {}) {
+    const wrapper = document.createElement('label'); wrapper.className = 'field' + (options.wide ? ' wide' : '');
+    const title = document.createElement('span'); title.textContent = label; wrapper.append(title);
+    const input = document.createElement(options.multiline ? 'textarea' : options.select ? 'select' : 'input');
+    if (options.select) for (const [value,text] of options.select) { const opt = document.createElement('option'); opt.value=value; opt.textContent=text; input.append(opt); }
+    input.value = options.multiline ? (company[name] ?? []).join('\n') : (company[name] ?? '');
+    if (options.placeholder) input.placeholder = options.placeholder;
+    input.addEventListener('input', () => {
+      if (options.multiline) company[name] = lines(input.value);
+      else if (options.optional && !input.value) delete company[name];
+      else company[name] = input.value;
+      if (name === 'provider') render(); else update();
+    });
+    wrapper.append(input);
+    if (options.hint) { const hint = document.createElement('small'); hint.textContent = options.hint; wrapper.append(hint); }
+    parent.append(wrapper);
+  }
+  function selectCompany(index, focus = false) {
+    activeCompany = Math.max(0, Math.min(index, policy.companies.length - 1));
+    for (const tab of $('company-tabs').children) {
+      const selected = Number(tab.dataset.index) === activeCompany;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      if (selected && focus) tab.focus();
+    }
+    for (const panel of companies.children) panel.hidden = Number(panel.dataset.index) !== activeCompany;
+  }
+  function render() {
+    $('repository-access').value=policy.repository_access ?? 'unrestricted';
+    $('required-mail').checked=policy.required_mail ?? false;
+    $('required-mail-patterns').value=(policy.required_mail_patterns ?? []).join('\n');
+    $('permissions').replaceChildren();
+    for (const [key,[label,description]] of Object.entries(permissionLabels)) {
+      const row = document.createElement('label'); row.className='permission';
+      const box = document.createElement('input'); box.type='checkbox'; box.checked=policy.permissions[key];
+      box.addEventListener('change',()=> {policy.permissions[key]=box.checked;update();});
+      const caption = document.createElement('span'); caption.textContent=label;
+      const hint = document.createElement('small'); hint.textContent=description; caption.append(hint);
+      row.append(box,caption); $('permissions').append(row);
+    }
+    $('forge-clis').replaceChildren();
+    for (const cli of forgeClis) {
+      const row = document.createElement('label'); row.className='permission';
+      const box = document.createElement('input'); box.type='checkbox'; box.checked=(policy.forge_clis ?? forgeClis).includes(cli);
+      box.addEventListener('change',()=> {
+        const selected = new Set(policy.forge_clis ?? forgeClis);
+        if (box.checked) selected.add(cli); else selected.delete(cli);
+        policy.forge_clis=forgeClis.filter(tool => selected.has(tool)); update();
+      });
+      const caption = document.createElement('span'); caption.textContent=cli;
+      row.append(box,caption); $('forge-clis').append(row);
+    }
+    $('enforce-branches').checked = policy.branch_names != null;
+    $('branches-fields').hidden = policy.branch_names == null;
+    $('branch-names').value = (policy.branch_names ?? defaultBranches).join('\n');
+    companies.replaceChildren();
+    const tabs = $('company-tabs');
+    tabs.replaceChildren();
+    tabs.hidden = policy.companies.length === 0;
+    policy.companies.forEach((company,index) => {
+      const tab = document.createElement('button');
+      tab.type='button'; tab.id=`company-tab-${index}`; tab.dataset.index=index;
+      tab.setAttribute('role','tab'); tab.setAttribute('aria-controls',`company-panel-${index}`);
+      tab.addEventListener('click',()=>selectCompany(index));
+      tab.addEventListener('keydown',event => {
+        let next;
+        if (event.key === 'ArrowRight') next=(index+1)%policy.companies.length;
+        else if (event.key === 'ArrowLeft') next=(index+policy.companies.length-1)%policy.companies.length;
+        else if (event.key === 'Home') next=0;
+        else if (event.key === 'End') next=policy.companies.length-1;
+        else return;
+        event.preventDefault(); selectCompany(next,true);
+      });
+      tabs.append(tab);
+      const card = document.createElement('article'); card.className='company';
+      card.id=`company-panel-${index}`; card.dataset.index=index;
+      card.setAttribute('role','tabpanel'); card.setAttribute('aria-labelledby',tab.id);
+      const header = document.createElement('div'); header.className='card-head';
+      const heading = document.createElement('h3'); heading.textContent=`Empresa ${index+1}`; header.append(heading);
+      const remove = document.createElement('button'); remove.type='button'; remove.textContent='Eliminar empresa'; remove.setAttribute('aria-label',`Eliminar empresa ${index+1}`); remove.addEventListener('click',()=>{policy.companies.splice(index,1);activeCompany=Math.max(0,index-1);render();}); header.append(remove); card.append(header);
+      const grid = document.createElement('div'); grid.className='grid';
+      field(grid,'Identificador *','id',company,{placeholder:'empresa-a'});
+      field(grid,'Nombre *','name',company,{placeholder:'Empresa A'});
+      field(grid,'Correos Git exactos','git_emails',company,{multiline:true,wide:true,placeholder:'persona@empresa.example'});
+      field(grid,'Patrones de correo Git','git_email_patterns',company,{multiline:true,wide:true,placeholder:'*@empresa.example',hint:'Uno por línea. El usuario elige su correo en Ramal. El único comodín es *.'});
+      field(grid,'Reglas de repositorio *','repositories',company,{multiline:true,wide:true,placeholder:'https://git.empresa.example/equipo/*\nssh://git@git.empresa.example/equipo/*'});
+      field(grid,'Proveedor de IA *','provider',company,{optional:true,select:[['','Selecciona un proveedor'],['codex','Codex CLI'],['copilot','GitHub Copilot CLI'],['ollama','Ollama'],['gateway','Pasarela']],hint:company.provider == null && company.gateway != null ? 'Política antigua: se utiliza la pasarela existente.' : ''});
+      if (company.provider === 'codex' || company.ai_emails != null || company.ai_email_patterns?.length) {
+        company.ai_emails ??= [];
+        field(grid,'Patrones de correo de IA','ai_email_patterns',company,{multiline:true,wide:true,hint:'Codex compara la cuenta autenticada con estos patrones. Puedes autorizar el dominio de otra empresa, por ejemplo *@empresa-a.example.'});
+        field(grid,'Correos de IA autorizados','ai_emails',company,{multiline:true,wide:true,hint:'Opcional. Si queda vacío no se verifica la cuenta.'});
+      }
+      field(grid,'Modelo','model',company,{optional:true,placeholder:'Por ejemplo, gpt-6-luna',hint:'Codex usa el identificador del modelo. Es opcional para Codex y Copilot y obligatorio para Ollama y pasarela.'});
+      // Preserve all imported destination fields, including invalid combinations, until explicitly edited.
+      if (company.provider === 'ollama' || company.url != null || company.ollama_url != null) field(grid,'URL de Ollama','url' in company || !('ollama_url' in company) ? 'url' : 'ollama_url',company,{wide:true,optional:true,placeholder:'http://127.0.0.1:11434'});
+      if (company.provider === 'gateway' || company.gateway != null) field(grid,'URL de pasarela','gateway',company,{wide:true,optional:true,placeholder:'https://ia.empresa.example/api/generate'});
+      card.append(grid); companies.append(card);
+    }); selectCompany(activeCompany); update();
+  }
+  function add() {policy.companies.push({id:'',name:'',git_emails:[],git_email_patterns:[],repositories:[],provider:'copilot'});activeCompany=policy.companies.length-1;render();companies.lastElementChild?.querySelector('input')?.focus();}
+  $('repository-access').addEventListener('change',()=>{policy.repository_access=$('repository-access').value;update();});
+  $('required-mail').addEventListener('change',()=>{policy.required_mail=$('required-mail').checked;update();});
+  $('required-mail-patterns').addEventListener('input',()=>{policy.required_mail_patterns=lines($('required-mail-patterns').value);update();});
+  $('enforce-branches').addEventListener('change',()=>{policy.branch_names=$('enforce-branches').checked ? [...defaultBranches] : null;render();});
+  $('branch-names').addEventListener('input',()=>{policy.branch_names=lines($('branch-names').value);update();});
+  $('branch-default').addEventListener('click',()=>{policy.branch_names=[...defaultBranches];render();});
+  $('add').addEventListener('click',add); $('add-bottom').addEventListener('click',add);
+  $('import').addEventListener('change', async event => {
+    const file = event.target.files[0]; if (!file) return;
+    try {
+      if (file.size > 65536) throw Error('El archivo supera el límite de 64 KiB de Ramal.');
+      const bundle = JSON.parse(await file.text());
+      if (bundle.format !== 'ramal-policy' || bundle.version !== 1) throw Error('Formato RPOL inválido.');
+      const [h,p,s,...extra] = bundle.jwt.split('.');
+      const decode = value => Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-value.length%4)%4)), c=>c.charCodeAt(0));
+      const json = value => JSON.parse(new TextDecoder().decode(decode(value)));
+      if (extra.length || json(h).alg !== 'PS256' || json(h).typ !== 'JWT') throw Error('JWT inválido.');
+      const key = await crypto.subtle.importKey('spki',decode(bundle.public_key),{name:'RSA-PSS',hash:'SHA-256'},false,['verify']);
+      if (!await crypto.subtle.verify({name:'RSA-PSS',saltLength:32},key,decode(s),new TextEncoder().encode(h+'.'+p))) throw Error('Firma inválida.');
+      const claims=json(p);
+      if (claims.iss !== 'ramal-enterprise' || claims.aud !== 'ramal') throw Error('Emisor o destinatario inválido.');
+      const imported = readPolicy(claims.policy);
+      policy = imported; activeCompany=0; render();
+      $('import-status').textContent = `Importado: ${file.name}. Revisa la configuración antes de descargarla.`;
+      $('import-status').classList.remove('error');
+    } catch (error) { $('import-status').textContent = `No se ha importado el archivo: ${error.message}`; $('import-status').classList.add('error'); }
+    event.target.value='';
+  });
+  $('download-rpol').addEventListener('click', async () => {
+    const status = $('sign-status');
+    const button = $('download-rpol');
+    if (errors().length) { status.textContent = 'Corrige la política antes de firmarla.'; return; }
+    const days = Number($('valid-days').value);
+    if (!Number.isInteger(days) || days < 1 || days > 3650) { status.textContent = 'Indica una validez entre 1 y 3650 días.'; return; }
+    button.disabled = true;
+    try {
+      if (!globalThis.crypto?.subtle) throw Error('Este navegador no permite WebCrypto en este contexto.');
+      const pem = $('signing-key').value.trim();
+      const match = /^-----BEGIN (RSA )?PRIVATE KEY-----([\s\S]+)-----END (RSA )?PRIVATE KEY-----$/.exec(pem);
+      if (!match || match[1] !== match[3]) throw Error('Se requiere una clave privada RSA en formato PEM.');
+      let der = Uint8Array.from(atob(match[2].replace(/\s/g,'')), c => c.charCodeAt(0));
+      if (match[1]) {
+        const wrap = (tag, bytes) => {
+          const n = bytes.length;
+          const length = n < 128 ? [n] : n < 256 ? [0x81,n] : [0x82,n >> 8,n & 255];
+          return Uint8Array.from([tag,...length,...bytes]);
+        };
+        const alg = [0x02,0x01,0x00,0x30,0x0d,0x06,0x09,0x2a,0x86,0x48,0x86,0xf7,0x0d,0x01,0x01,0x01,0x05,0x00];
+        der = wrap(0x30, [...alg,...wrap(0x04, der)]);
+      }
+      const key = await crypto.subtle.importKey('pkcs8', der, {name:'RSA-PSS',hash:'SHA-256'}, true, ['sign']);
+      if (key.algorithm.modulusLength < 2048 || key.algorithm.modulusLength > 8192) throw Error('La clave RSA debe tener entre 2048 y 8192 bits.');
+      const jwk = await crypto.subtle.exportKey('jwk', key);
+      const publicKey = await crypto.subtle.importKey('jwk', {kty:'RSA',n:jwk.n,e:jwk.e,ext:true}, {name:'RSA-PSS',hash:'SHA-256'}, true, ['verify']);
+      const publicDer = await crypto.subtle.exportKey('spki', publicKey);
+      const encoder = new TextEncoder();
+      const b64 = bytes => {
+        let binary = '';
+        for (const byte of bytes) binary += String.fromCharCode(byte);
+        return btoa(binary).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');
+      };
+      const cleanPolicy = {...policy,companies:policy.companies.map(c => { const copy = {...c}; if (!copy.ai_emails?.length) delete copy.ai_emails; return copy; })};
+      const now = Math.floor(Date.now()/1000);
+      const header = b64(encoder.encode('{"alg":"PS256","typ":"JWT"}'));
+      const payload = b64(encoder.encode(JSON.stringify({iss:'ramal-enterprise',aud:'ramal',iat:now,exp:now+days*86400,policy:cleanPolicy})));
+      const input = header + '.' + payload;
+      const signature = await crypto.subtle.sign({name:'RSA-PSS',saltLength:32}, key, encoder.encode(input));
+      const bundle = JSON.stringify({format:'ramal-policy',version:1,public_key:b64(new Uint8Array(publicDer)),jwt:input+'.'+b64(new Uint8Array(signature))});
+      if (encoder.encode(bundle).length > 65536) throw Error('El RPOL supera el límite de 64 KiB.');
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([bundle],{type:'application/json'}));
+      link.download = 'enterprise.rpol'; link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+      $('signing-key').value = '';
+      status.textContent = 'RPOL firmado y descargado. Verifica la huella de la clave pública con el administrador antes de confiar en ella.';
+    } catch (error) {
+      status.textContent = 'No se pudo firmar. Comprueba el soporte RSA-PSS del navegador y la clave PEM. ' + error.message;
+    } finally { button.disabled = false; }
+  });
+  render();
+})();
+</script></body></html>

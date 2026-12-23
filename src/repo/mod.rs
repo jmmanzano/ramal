@@ -164,6 +164,7 @@ struct Loaded {
     worktrees: Vec<Worktree>,
     stashes: Vec<Stash>,
     remotes: Vec<Remote>,
+    company_name: Option<String>,
     forge: Option<Forge>,
     identity: Identity,
     /// How many commits were asked for (more exist when that many came back).
@@ -578,8 +579,12 @@ fn stash_selection(
 pub struct RepoTab {
     pub path: PathBuf,
     pub name: String,
+    pub company_name: Option<String>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
+    policy_check: Option<Receiver<Result<(), String>>>,
+    policy_checked: Option<Instant>,
+    policy_result: Option<Result<(), String>>,
 
     loading: bool,
     load_error: Option<String>,
@@ -820,6 +825,9 @@ impl RepoTab {
             name,
             tx,
             rx,
+            policy_check: None,
+            policy_checked: None,
+            policy_result: None,
             loading: false,
             load_error: None,
             refs: Refs::default(),
@@ -861,6 +869,7 @@ impl RepoTab {
             worktrees: Vec::new(),
             stashes: Vec::new(),
             remotes: Vec::new(),
+            company_name: None,
             identity: Identity::default(),
             forge: None,
             prs: Vec::new(),
@@ -970,9 +979,10 @@ impl RepoTab {
         // Keep the pages already loaded.
         let count = self.history.len().clamp(git::LOG_PAGE, MAX_HISTORY);
         let revs = self.graph_filter.revs();
-        let managed = !crate::enterprise::permissions(ctx).pull_requests;
+        let pull_requests = crate::enterprise::permissions(ctx).pull_requests;
         spawn(&self.tx, ctx, move || {
             Msg::Loaded((|| {
+                crate::enterprise::repository_allowed(&path)?;
                 let refs = git::refs(&path)?;
                 let history = git::log(&path, &revs, 0, count)?;
                 let work = git::status(&path)?;
@@ -980,11 +990,12 @@ impl RepoTab {
                 let worktrees = git::worktrees(&path).unwrap_or_default();
                 let stashes = git::stashes(&path).unwrap_or_default();
                 let remotes = git::remotes(&path).unwrap_or_default();
+                let company_name = crate::enterprise::company_name(&remotes);
                 let identity = git::identity(&path);
-                let forge = if managed {
-                    forge::detect(&remotes)
-                } else {
+                let forge = if pull_requests {
                     forge::detect_with_gt(&path, &remotes)
+                } else {
+                    None
                 };
                 Ok(Box::new(Loaded {
                     refs,
@@ -993,6 +1004,7 @@ impl RepoTab {
                     worktrees,
                     stashes,
                     remotes,
+                    company_name,
                     forge,
                     identity,
                     requested: count,
@@ -2389,8 +2401,47 @@ impl RepoTab {
         }
     }
 
+    fn check_repository_policy(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.policy_check {
+            match rx.try_recv() {
+                Ok(result) => {
+                    self.policy_result = Some(result);
+                    self.policy_check = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.policy_result = Some(Err(
+                        "Cannot check repository remotes against the enterprise policy.".into(),
+                    ));
+                    self.policy_check = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if self.policy_check.is_none()
+            && self
+                .policy_checked
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(2))
+        {
+            let (tx, rx) = channel();
+            let path = self.path.clone();
+            let repaint = ctx.clone();
+            std::thread::spawn(move || {
+                let result = crate::enterprise::repository_allowed(&path);
+                let _ = tx.send(result);
+                repaint.request_repaint();
+            });
+            self.policy_check = Some(rx);
+            self.policy_checked = Some(Instant::now());
+        }
+        ctx.request_repaint_after(Duration::from_secs(2));
+    }
+
     /// Drains finished background work and file-system events.
     pub fn poll(&mut self, ctx: &egui::Context) {
+        self.check_repository_policy(ctx);
+        if !matches!(self.policy_result, Some(Ok(()))) {
+            return;
+        }
         while let Ok(msg) = self.rx.try_recv() {
             self.handle(msg, ctx);
         }
@@ -2519,6 +2570,7 @@ impl RepoTab {
                         self.identity = loaded.identity;
                         let forge = loaded.forge;
                         self.remotes = loaded.remotes;
+                        self.company_name = loaded.company_name;
                         if forge != self.forge {
                             self.forge = forge;
                             self.prs.clear();
@@ -2938,6 +2990,9 @@ impl RepoTab {
     }
 
     pub(crate) fn apply(&mut self, action: Action, ctx: &egui::Context) {
+        if self.policy_result.as_ref().is_some_and(Result::is_err) {
+            return;
+        }
         let plain = OpKind::Normal(Undo::None, String::new());
         match action {
             Action::OpenPr(number) => self.open_pr(number, ctx),
@@ -3658,6 +3713,20 @@ impl RepoTab {
 
     fn ui_inner(&mut self, ui: &mut Ui, detached: bool) {
         let ctx = ui.ctx().clone();
+        self.check_repository_policy(&ctx);
+        if !matches!(self.policy_result, Some(Ok(()))) {
+            self.queued.clear();
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.heading(crate::i18n::tr("Repository access"));
+                if let Some(Err(error)) = &self.policy_result {
+                    ui.label(crate::i18n::tr(error));
+                } else {
+                    ui.spinner();
+                    ui.label(crate::i18n::tr("Checking repository access…"));
+                }
+            });
+            return;
+        }
         self.poll(&ctx);
         if !detached
             && !self.keys_blocked

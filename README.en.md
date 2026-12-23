@@ -14,6 +14,10 @@ It is written in Rust with [egui/eframe](https://github.com/emilk/egui), the sam
 
 From the repository root, run `scripts/bump-version.sh fix`, replacing `fix` with `minor` or `major` as needed. On Windows use `./scripts/bump-version.ps1 fix`. Python 3 is required. Add `--dry-run` to preview the change. The scripts update Cargo.toml, Cargo.lock and the Windows installer. They do not create commits or tags.
 
+Run `scripts/bump-version.sh rc` to prepare a release candidate for the next major version, or to increment an existing candidate. Run `scripts/bump-version.sh release` to promote a candidate to its stable version. On Windows, pass the same arguments to the PowerShell script. The RPM version uses `~rc.N` so the candidate sorts before the final release.
+
+In Settings → Update channel, choose **Stable** (the default) or **Latest**, which also includes candidates published on GitHub. Changing the channel starts a new check when updates are enabled. Gitea candidates are marked as prereleases and are not uploaded to the stable Debian repository.
+
 ## Screenshots
 
 Commit history, branch graph and commit details:

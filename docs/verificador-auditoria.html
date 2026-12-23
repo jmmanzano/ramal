@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Ramal · Verificador de auditoría</title>
+<style>
+:root{color-scheme:light dark;font:16px/1.5 system-ui,sans-serif;--line:#929292;--accent:#397bb6}
+body{margin:0}main{max-width:980px;margin:auto;padding:28px 18px 60px}h1,h2{line-height:1.2}
+section{border:1px solid var(--line);border-radius:8px;padding:18px;margin:18px 0}
+label{display:block;font-weight:600;margin:10px 0}textarea,input,button{font:inherit;box-sizing:border-box}
+textarea{width:100%;min-height:72px;font-family:monospace}button{padding:9px 16px;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+small,.hint{font-weight:400;opacity:.8}pre,code{overflow-wrap:anywhere;white-space:pre-wrap}
+table{width:100%;border-collapse:collapse;font-size:.92rem}th,td{text-align:left;vertical-align:top;padding:9px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.scroll{overflow:auto}.ok{color:#168044}.error{color:#d34545}.warning{border-left:4px solid #bd8621;padding-left:12px}
+</style>
+</head>
+<body><main>
+<h1>Verificador de auditoría de Ramal</h1>
+<p>Comprueba un archivo <code>.raudit</code> en el navegador. Los datos se procesan localmente y no se envían a ningún servidor.</p>
+<section>
+<label>Archivo de auditoría <input id="file" type="file" accept=".raudit,application/json"></label>
+<div class="grid">
+<label>Clave pública de auditoría <small>Opcional. Base64url registrada por un canal independiente.</small>
+<textarea id="audit-key" spellcheck="false" placeholder="Clave pública Ed25519"></textarea></label>
+<label>Clave pública de la política <small>Opcional. PEM SPKI o base64url proporcionada por TI.</small>
+<textarea id="policy-key" spellcheck="false" placeholder="-----BEGIN PUBLIC KEY-----"></textarea></label>
+</div>
+<div class="grid">
+<label>Desde (UTC) <input id="from" type="date"></label>
+<label>Hasta (UTC) <input id="to" type="date"></label>
+</div>
+<button id="verify" type="button">Verificar auditoría</button>
+<p id="status" role="status" aria-live="polite"></p>
+</section>
+<section id="results" hidden>
+<h2>Resultado</h2>
+<p id="fingerprint"></p>
+<p id="warnings" class="warning"></p>
+<div class="scroll"><table><thead><tr><th>Política SHA-256</th><th>Correo</th><th>Inicio UTC</th><th>Último registro UTC</th><th>Estado</th></tr></thead><tbody id="sessions"></tbody></table></div>
+<h2>Configuraciones</h2><div id="configs"></div>
+</section>
+<p class="hint">Las firmas locales permiten detectar alteraciones del archivo con una clave de confianza. El reloj y la clave privada locales están bajo el control del usuario. Los registros no prueban uso continuo ni impiden borrar o reconstruir el historial.</p>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const enc = new TextEncoder(), dec = new TextDecoder('utf-8',{fatal:true});
+const bytes = s => enc.encode(s);
+function b64(s) {
+  if(typeof s!=='string' || !/^[A-Za-z0-9_-]+$/.test(s)) throw Error('Base64url inválido.');
+  const raw=atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4));
+  return Uint8Array.from(raw,c=>c.charCodeAt(0));
+}
+function hex(buf){return Array.from(new Uint8Array(buf),b=>b.toString(16).padStart(2,'0')).join('');}
+async function hash(data){return hex(await crypto.subtle.digest('SHA-256',data));}
+function publicDer(text) {
+  const match=/^-----BEGIN PUBLIC KEY-----([\s\S]+)-----END PUBLIC KEY-----$/.exec(text.trim());
+  if(!match) return b64(text.trim());
+  return Uint8Array.from(atob(match[1].replace(/\s/g,'')),c=>c.charCodeAt(0));
+}
+function stable(value) {
+  if(Array.isArray(value)) return '['+value.map(stable).join(',')+']';
+  if(value && typeof value==='object') return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+stable(value[k])).join(',')+'}';
+  return JSON.stringify(value);
+}
+function header(part, alg) {
+  const h=JSON.parse(dec.decode(b64(part)));
+  if(h.alg!==alg || h.typ!=='JWT' || Object.keys(h).length!==2) throw Error('Cabecera JWT no admitida.');
+}
+function matches(pattern,email) {
+  const escaped=pattern.replace(/[.+?^${}()|[\]\\]/g,'\\$&').replace(/\*/g,'.*');
+  return new RegExp('^'+escaped+'$','i').test(email);
+}
+function addCell(row,text){const cell=document.createElement('td');cell.textContent=text;row.append(cell);}
+async function verify() {
+  $('results').hidden=true; $('sessions').replaceChildren(); $('configs').replaceChildren();
+  $('status').className=''; $('status').textContent='Verificando…'; $('verify').disabled=true;
+  try {
+    if(!globalThis.crypto?.subtle) throw Error('Se requiere WebCrypto en un contexto seguro o un archivo local compatible.');
+    const file=$('file').files[0];
+    if(!file || file.size>350*1024*1024) throw Error('Selecciona un archivo de auditoría válido (máximo 350 MiB).');
+    const bundle=JSON.parse(await file.text());
+    if(bundle.format!=='ramal-audit'||bundle.version!==1||!Array.isArray(bundle.records)||!bundle.records.length) throw Error('Formato de auditoría inválido.');
+    const raw=b64(bundle.public_key);
+    if(raw.length!==32) throw Error('Clave de auditoría inválida.');
+    const pinnedAudit=$('audit-key').value.trim(), pinnedPolicy=$('policy-key').value.trim();
+    if(pinnedAudit && hex(b64(pinnedAudit))!==hex(raw)) throw Error('La clave de auditoría no coincide con la clave de confianza.');
+    const auditKey=await crypto.subtle.importKey('raw',raw,{name:'Ed25519'},false,['verify']);
+    const policyDer=pinnedPolicy ? publicDer(pinnedPolicy) : null;
+    const policyKey=policyDer ? await crypto.subtle.importKey('spki',policyDer,{name:'RSA-PSS',hash:'SHA-256'},false,['verify']) : null;
+    const start=$('from').value ? Date.parse($('from').value+'T00:00:00Z') : -Infinity;
+    const end=$('to').value ? Date.parse($('to').value+'T23:59:59.999Z') : Infinity;
+    if(start>end) throw Error('La fecha inicial debe preceder a la final.');
+    let previous=null,lastTime=null,currentState=null,currentHash=null,unsigned=false,last;
+    const runs=[],active=new Map(),configs=new Map();
+    for(let i=0;i<bundle.records.length;i++) {
+      const token=bundle.records[i], parts=token.split('.');
+      if(parts.length!==3) throw Error('JWT de auditoría inválido.');
+      const [h,p,s]=parts; header(h,'EdDSA');
+      if(!await crypto.subtle.verify('Ed25519',auditKey,b64(s),bytes(h+'.'+p))) throw Error('Firma de auditoría inválida en el registro '+i+'.');
+      const entry=JSON.parse(dec.decode(b64(p))), stamp=Date.parse(entry.utc);
+      if(entry.iss!=='ramal-local-audit'||entry.sequence!==i||entry.previous_sha256!==previous||
+         !Number.isFinite(stamp)||Math.floor(stamp/1000)!==entry.iat||
+         (lastTime!==null && entry.iat<lastTime)) throw Error('Cadena o fecha inválida en el registro '+i+'.');
+      const state=entry.state, policy=entry.policy_sha256;
+      if(!['managed','personal','blocked'].includes(state)) throw Error('Estado desconocido.');
+      if(state==='managed' && (state!==currentState || policy!==currentHash)) {
+        const documentText=entry.policy_document, config=entry.configuration_json;
+        if(typeof documentText!=='string'||typeof config!=='string'||await hash(bytes(documentText))!==policy) throw Error('Documento de política inválido.');
+        let original, token=documentText.trim(), verificationKey=policyKey;
+        if(token.startsWith('{')) {
+          const object=JSON.parse(token);
+          if(object.format==='ramal-policy' && object.version===1) {
+            const embedded=b64(object.public_key);
+            if(policyDer && hex(embedded)!==hex(policyDer)) throw Error('La clave de política no coincide con la de confianza.');
+            verificationKey=await crypto.subtle.importKey('spki',embedded,{name:'RSA-PSS',hash:'SHA-256'},false,['verify']);
+            token=object.jwt;
+          } else {original=object;unsigned=true;token=null;}
+        }
+        if(token!==null) {
+          const parts=token.split('.');
+          if(parts.length!==3) throw Error('JWT de política inválido.');
+          const [ph,pp,ps]=parts; header(ph,'PS256');
+          const claims=JSON.parse(dec.decode(b64(pp)));
+          if(claims.iss!=='ramal-enterprise'||claims.aud!=='ramal'||claims.exp<=entry.iat||claims.iat>entry.iat+60) throw Error('La política no era válida al registrarse.');
+          if(verificationKey && !await crypto.subtle.verify({name:'RSA-PSS',saltLength:32},verificationKey,b64(ps),bytes(ph+'.'+pp))) throw Error('Firma de política inválida.');
+          original=claims.policy;
+        }
+        const parsed=JSON.parse(config);
+        if(stable(original)!==stable(parsed)) throw Error('La configuración no coincide con la política.');
+        configs.set(policy,parsed);
+      }
+      if(state==='managed' && configs.get(policy)?.required_mail) {
+        const email=entry.user_email, patterns=configs.get(policy).required_mail_patterns||[];
+        if(typeof email!=='string'|| !/^[A-Za-z0-9._+\-]+@[A-Za-z0-9.\-]+$/.test(email) ||
+           (patterns.length && !patterns.some(p=>matches(p,email)))) throw Error('Correo obligatorio ausente o no autorizado.');
+      }
+      const session=entry.session_id||'legacy';
+      let run=active.get(session);
+      if(run && (state!=='managed'||run.policy!==policy||run.email!==(entry.user_email||''))) {run.status='Cambio de política o correo';run.end=entry.utc;active.delete(session);run=null;}
+      if(state==='managed') {
+        if(!run) {run={policy,email:entry.user_email||'',start:entry.utc,end:entry.utc,status:'Sin cierre registrado'};runs.push(run);active.set(session,run);}
+        run.end=entry.utc;
+        if(entry.event==='session_closed') {run.status='Cerrada';active.delete(session);}
+      }
+      currentState=state;currentHash=policy;lastTime=entry.iat;last=entry;
+      previous=await hash(bytes(token));
+    }
+    if(last.event!=='export') throw Error('Falta el registro final de exportación.');
+    const warnings=[];
+    if(!pinnedAudit) warnings.push('La clave de auditoría no se ha contrastado con una clave de confianza.');
+    if(!policyKey) warnings.push('No se ha contrastado la clave RSA de las políticas con una clave de confianza.');
+    if(unsigned) warnings.push('Hay políticas JSON sin firma.');
+    warnings.push('Los intervalos reflejan registros locales. No acreditan uso continuo.');
+    $('fingerprint').textContent=bundle.records.length+' registros verificados. Huella SHA-256 de la clave de auditoría '+await hash(raw)+'.';
+    $('warnings').textContent=warnings.join(' ');
+    const shown=runs.filter(r=>Date.parse(r.end)>=start&&Date.parse(r.start)<=end);
+    for(const run of shown) {
+      const row=document.createElement('tr');
+      for(const value of [run.policy,run.email||'—',run.start,run.end,run.status]) addCell(row,value);
+      $('sessions').append(row);
+    }
+    for(const [key,config] of configs) {
+      const detail=document.createElement('details'), summary=document.createElement('summary'), pre=document.createElement('pre');
+      summary.textContent=key;pre.textContent=JSON.stringify(config,null,2);detail.append(summary,pre);$('configs').append(detail);
+    }
+    $('results').hidden=false;$('status').className='ok';$('status').textContent='Cadena de firmas verificada.'+(shown.length?'':' No hay intervalos en el período seleccionado.');
+  } catch(error) {
+    $('status').className='error';$('status').textContent='No se pudo verificar: '+error.message+' Comprueba también el soporte WebCrypto Ed25519 del navegador.';
+  } finally { $('verify').disabled=false; }
+}
+$('verify').addEventListener('click',verify);
+</script>
+</main></body></html>

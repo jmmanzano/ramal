@@ -3,7 +3,10 @@
 ; Installs per user (no administrator rights needed) unless the user picks "all users".
 
 #ifndef AppVersion
-  #define AppVersion "1.4.6"
+  #define AppVersion "2.0.0-rc.1"
+#endif
+#ifndef AppNumericVersion
+  #define AppNumericVersion "2.0.0.0"
 #endif
 #ifndef OutputName
   #define OutputName "ramal-setup"
@@ -22,6 +25,7 @@ AppUpdatesURL=https://github.com/jmmanzano/ramal/releases
 VersionInfoCompany=José Miguel Manzano
 VersionInfoProductName=ramal
 VersionInfoDescription=Instalador de ramal
+VersionInfoVersion={#AppNumericVersion}
 DefaultDirName={autopf}\ramal
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -49,6 +53,10 @@ Source: "{#Root}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\README.en.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\docs\manual-usuario.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "{#Root}\docs\modo-empresa.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "{#Root}\docs\generador-empresa.html"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "{#Root}\scripts\enterprise-policy.py"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "{#Root}\scripts\verify-enterprise-audit.py"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "{#Root}\docs\verificador-auditoria.html"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "{#Root}\ATTRIBUTION.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\LICENSE-MIT"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\LICENSE-APACHE"; DestDir: "{app}"; Flags: ignoreversion

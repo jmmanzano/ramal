@@ -867,7 +867,7 @@ pub(crate) fn generate_for_company(
     if cancelled.load(Ordering::Relaxed) {
         return Err("Generation cancelled".into());
     }
-    if let Some(allowed) = &target.ai_emails {
+    if target.ai_emails.is_some() || !target.ai_email_patterns.is_empty() {
         if !matches!(target.destination, Destination::Codex) {
             return Err("This provider cannot verify the AI account email.".into());
         }
@@ -877,9 +877,14 @@ pub(crate) fn generate_for_company(
             )
             .to_owned()
         })?;
-        if !allowed
+        if !target.ai_emails.as_ref().is_some_and(|allowed| {
+            allowed
+                .iter()
+                .any(|allowed| allowed.eq_ignore_ascii_case(&email))
+        }) && !target
+            .ai_email_patterns
             .iter()
-            .any(|allowed| allowed.eq_ignore_ascii_case(&email))
+            .any(|pattern| crate::enterprise::email_matches(pattern, &email))
         {
             return Err(crate::i18n::tr(
                 "The signed-in AI account is not authorised by the enterprise policy.",
@@ -1691,6 +1696,7 @@ mod tests {
             ))?),
             model: Some("mock".into()),
             ai_emails: None,
+            ai_email_patterns: Vec::new(),
         };
         assert_eq!(
             generate_for_company(&target, "+hello", false, &AtomicBool::new(false))?.summary,

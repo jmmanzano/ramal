@@ -72,6 +72,9 @@ struct CloneForm {
 }
 
 pub struct App {
+    audit_ctx: egui::Context,
+    deferred_repos: Vec<PathBuf>,
+    deferred_active: Option<usize>,
     git_version: Result<String, String>,
     tabs: Vec<Tab>,
     diff_windows: Vec<Box<crate::repo::RepoTab>>,
@@ -92,6 +95,7 @@ pub struct App {
     /// A newer release than this build.
     update: Option<update::Release>,
     update_rx: Option<Receiver<Result<update::Release, String>>>,
+    update_check_channel: update::UpdateChannel,
     update_checked: i64,
     skipped_version: String,
     tab_looks: BTreeMap<PathBuf, TabLook>,
@@ -190,6 +194,9 @@ impl App {
         crate::desktop_entry::refresh();
 
         let mut app = Self {
+            audit_ctx: ctx.clone(),
+            deferred_repos: Vec::new(),
+            deferred_active: None,
             git_version: git::version(),
             tabs: Vec::new(),
             diff_windows: Vec::new(),
@@ -223,30 +230,40 @@ impl App {
             cloning_form: None,
             update: None,
             update_rx: None,
+            update_check_channel: saved.settings.update_channel,
             update_checked: saved.update_checked,
             skipped_version: saved.skipped_version,
             tab_looks: saved.tab_looks,
             branch_filters: saved.branch_filters,
         };
         app.apply_theme(ctx);
-        if crate::enterprise::permissions(ctx).updates
+        if !crate::enterprise::access_blocked(ctx)
+            && crate::enterprise::permissions(ctx).updates
             && saved.settings.check_updates
             && git::now() - saved.update_checked > update::INTERVAL
         {
             let (tx, rx) = channel();
             let ctx2 = ctx.clone();
+            let channel = saved.settings.update_channel;
             std::thread::spawn(move || {
-                let _ = tx.send(update::latest());
+                let _ = tx.send(update::latest(channel));
                 ctx2.request_repaint();
             });
             app.update_rx = Some(rx);
         }
         for path in saved.open {
             if path.is_dir() {
+                if crate::enterprise::access_blocked(ctx) {
+                    app.deferred_repos.push(path);
+                    continue;
+                }
                 let filter = app.branch_filters.get(&path).cloned().unwrap_or_default();
                 app.tabs
                     .push(Tab::Repo(Box::new(RepoTab::with_filter(path, filter, ctx))));
             }
+        }
+        if !app.deferred_repos.is_empty() {
+            app.deferred_active = Some(saved.active);
         }
         if app.tabs.is_empty() {
             app.tabs.push(Tab::Home);
@@ -265,6 +282,12 @@ impl App {
 
     /// Opens `path` in the active tab if it's a start page, otherwise in a new tab.
     fn open_repo(&mut self, path: &Path, ctx: &egui::Context) {
+        if crate::enterprise::access_blocked(ctx) {
+            if !self.deferred_repos.iter().any(|p| p == path) {
+                self.deferred_repos.push(path.to_owned());
+            }
+            return;
+        }
         let root = match git::toplevel(path) {
             Ok(root) => root,
             Err(e) => {
@@ -532,8 +555,21 @@ impl App {
                     };
                     let color = if active { t.text } else { t.text_dim };
                     let galley = ui.painter().layout_no_wrap(title, font, color);
-                    let w = (galley.size().x + 66.0).clamp(110.0, 260.0);
-                    (galley, color, w)
+                    let subtitle = match tab {
+                        Tab::Repo(repo) => repo.company_name.as_ref().map(|name| {
+                            ui.painter().layout_no_wrap(
+                                name.clone(),
+                                egui::FontId::proportional(10.0),
+                                t.text_faint,
+                            )
+                        }),
+                        _ => None,
+                    };
+                    let text_width = subtitle
+                        .as_ref()
+                        .map_or(galley.size().x, |s| s.size().x.max(galley.size().x));
+                    let w = (text_width + 66.0).clamp(110.0, 260.0);
+                    (galley, color, w, subtitle)
                 })
                 .collect();
             let width = |i: usize| titles.get(i).map_or(0.0, |g| g.2);
@@ -590,7 +626,7 @@ impl App {
                 })
                 .collect();
             for i in paint_order {
-                let (Some(tab), Some((galley, color, w)), Some(&id)) =
+                let (Some(tab), Some((galley, color, w, subtitle)), Some(&id)) =
                     (self.tabs.get(i), titles.get(i), ids.get(i))
                 else {
                     continue;
@@ -672,11 +708,23 @@ impl App {
                     pos2(rect.left() + 32.0, rect.top()),
                     pos2(rect.right() - 28.0, rect.bottom()),
                 );
+                let subtitle_height = subtitle.as_ref().map_or(0.0, |s| s.size().y + 1.0);
+                let title_height = galley.size().y;
                 ui.painter().with_clip_rect(text_clip).galley(
-                    pos2(text_clip.left(), y - galley.size().y / 2.0),
+                    pos2(text_clip.left(), y - (title_height + subtitle_height) / 2.0),
                     galley,
                     color,
                 );
+                if let Some(subtitle) = subtitle {
+                    ui.painter().with_clip_rect(text_clip).galley(
+                        pos2(
+                            text_clip.left(),
+                            y - (title_height + subtitle_height) / 2.0 + title_height + 1.0,
+                        ),
+                        subtitle.clone(),
+                        t.text_faint,
+                    );
+                }
 
                 let close_rect =
                     Rect::from_center_size(pos2(rect.right() - 15.0, y), vec2(18.0, 18.0));
@@ -1244,7 +1292,9 @@ impl App {
             let ctx2 = ctx.clone();
             let dest2 = dest.clone();
             std::thread::spawn(move || {
-                let _ = tx.send(git::clone(&url, &dest2, creds.as_ref()));
+                let result = crate::enterprise::clone_allowed(&url)
+                    .and_then(|()| git::clone(&url, &dest2, creds.as_ref()));
+                let _ = tx.send(result);
                 ctx2.request_repaint();
             });
             self.cloning = Some((dest, rx));
@@ -1320,6 +1370,11 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn on_exit(&mut self) {
+        crate::enterprise_audit::closed(&self.audit_ctx);
+        crate::enterprise_audit::flush();
+    }
+
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         if input.viewport_id != egui::ViewportId::ROOT {
             return;
@@ -1339,6 +1394,31 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let t = Tokens::get(&ctx);
+        if crate::enterprise::access_blocked(&ctx) {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::new().fill(t.dock))
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.add_space((ui.available_height() * 0.18).max(24.0));
+                        ui.vertical_centered(|ui| {
+                            egui::Frame::group(ui.style())
+                                .inner_margin(24)
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width().min(440.0));
+                                    crate::settings::policy_gate_ui(ui);
+                                });
+                        });
+                    });
+                });
+            return;
+        }
+        let had_deferred = !self.deferred_repos.is_empty();
+        for path in std::mem::take(&mut self.deferred_repos) {
+            self.open_repo(&path, &ctx);
+        }
+        if had_deferred && let Some(index) = self.deferred_active.take() {
+            self.active = index.min(self.tabs.len().saturating_sub(1));
+        }
         // Settings changed outside the Settings tab (the diff view's options, the column widths
         // dragged in a graph header) live in the context; keep them for saving.
         self.settings = Settings::get(&ctx);
@@ -1363,7 +1443,28 @@ impl eframe::App for App {
         }
 
         self.poll_clone(&ctx);
-        self.poll_update();
+        if self.update_check_channel != self.settings.update_channel {
+            self.update_check_channel = self.settings.update_channel;
+            self.update = None;
+            self.update_rx = None;
+            self.update_checked = 0;
+            if self.settings.check_updates && crate::enterprise::permissions(&ctx).updates {
+                let (tx, rx) = channel();
+                let ctx2 = ctx.clone();
+                let channel = self.settings.update_channel;
+                std::thread::spawn(move || {
+                    let _ = tx.send(update::latest(channel));
+                    ctx2.request_repaint();
+                });
+                self.update_rx = Some(rx);
+            }
+        }
+        if self.settings.check_updates && crate::enterprise::permissions(&ctx).updates {
+            self.poll_update();
+        } else {
+            self.update = None;
+            self.update_rx = None;
+        }
 
         if ctx.input(|input| input.viewport().close_requested())
             && let Some(index) = self.tabs.iter_mut().position(|tab| match tab {
@@ -1556,7 +1657,7 @@ impl eframe::App for App {
                 }
             }
         }
-        let open: Vec<PathBuf> = self
+        let mut open: Vec<PathBuf> = self
             .tabs
             .iter()
             .filter_map(|t| match t {
@@ -1564,14 +1665,22 @@ impl eframe::App for App {
                 Tab::Home | Tab::Settings => None,
             })
             .collect();
+        open.extend(
+            self.deferred_repos
+                .iter()
+                .filter(|p| !open.contains(p))
+                .cloned()
+                .collect::<Vec<_>>(),
+        );
         // Index of the active tab among the saved (repo) tabs.
-        let active = self
-            .tabs
-            .iter()
-            .take(self.active + 1)
-            .filter(|t| matches!(t, Tab::Repo(_)))
-            .count()
-            .saturating_sub(1);
+        let active = self.deferred_active.unwrap_or_else(|| {
+            self.tabs
+                .iter()
+                .take(self.active + 1)
+                .filter(|t| matches!(t, Tab::Repo(_)))
+                .count()
+                .saturating_sub(1)
+        });
         let saved = Saved {
             open,
             active,

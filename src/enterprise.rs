@@ -1,4 +1,5 @@
 //! Machine policy for commit message generation. Repository settings cannot grant access.
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -8,14 +9,28 @@ use url::{Host, Url};
 const MAX_POLICY: u64 = 64 * 1024;
 const INVALID_POLICY: &str = "The enterprise policy is invalid or unreadable.";
 const NO_PROFILE: &str = "The repository remotes do not belong to one authorised company.";
+const REMOTE_NOT_ALLOWED: &str = "The enterprise policy does not allow this repository's remotes.";
 const WRONG_IDENTITY: &str = "Use an authorised Git email for this company before generating.";
 const NO_SESSION: &str = "Sign in through your company's AI gateway to generate a message.";
 
 #[derive(Clone, Debug)]
 pub(crate) enum Mode {
     Personal,
-    Managed(Vec<String>),
+    Managed(Vec<CompanySummary>),
     Blocked,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct CompanySummary {
+    pub id: String,
+    pub name: String,
+    pub provider: String,
+    pub model: Option<String>,
+    pub repositories: Vec<String>,
+    pub git_emails: Vec<String>,
+    pub git_email_patterns: Vec<String>,
+    pub ai_emails: Option<Vec<String>>,
+    pub ai_email_patterns: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -27,6 +42,24 @@ struct Policy {
     permissions: Permissions,
     #[serde(default)]
     branch_names: Option<Vec<String>>,
+    /// Omitted policies allow all forge CLIs for backwards compatibility.
+    #[serde(default)]
+    forge_clis: Option<Vec<String>>,
+    #[serde(default)]
+    required_mail: bool,
+    #[serde(default)]
+    required_mail_patterns: Vec<String>,
+    #[serde(default)]
+    repository_access: RepositoryAccess,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum RepositoryAccess {
+    #[default]
+    Unrestricted,
+    CompanyOnly,
+    CompanyOrLocal,
 }
 
 /// Omitted permissions retain the behavior of existing version 1 policies.
@@ -75,9 +108,14 @@ impl Permissions {
 struct Company {
     id: String,
     name: String,
+    #[serde(default)]
     git_emails: Vec<String>,
     #[serde(default)]
+    git_email_patterns: Vec<String>,
+    #[serde(default)]
     ai_emails: Option<Vec<String>>,
+    #[serde(default)]
+    ai_email_patterns: Vec<String>,
     repositories: Vec<String>,
     provider: Option<Provider>,
     #[serde(alias = "ollama_url")]
@@ -128,6 +166,7 @@ pub(crate) struct Target {
     pub destination: Destination,
     pub model: Option<String>,
     pub ai_emails: Option<Vec<String>>,
+    pub ai_email_patterns: Vec<String>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -235,6 +274,145 @@ fn service_url(value: &str, allow_loopback_http: bool) -> Option<Url> {
     .then_some(url)
 }
 
+fn valid_email(email: &str) -> bool {
+    let Some((local, domain)) = email.split_once('@') else {
+        return false;
+    };
+    email.len() <= 254
+        && !local.is_empty()
+        && !domain.is_empty()
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
+        && local
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b))
+        && domain
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
+}
+
+fn valid_email_pattern(pattern: &str) -> bool {
+    let Some((local, domain)) = pattern.split_once('@') else {
+        return false;
+    };
+    pattern.len() <= 254
+        && !local.is_empty()
+        && domain.contains('.')
+        && local
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._+-*".contains(&b))
+        && domain
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-*".contains(&b))
+        && domain.bytes().any(|b| b.is_ascii_alphanumeric())
+}
+
+/// Anchored, case-insensitive matching. Only * has a special meaning.
+pub(crate) fn email_matches(pattern: &str, email: &str) -> bool {
+    if !valid_email_pattern(pattern) || !valid_email(email) {
+        return false;
+    }
+    let p = pattern.to_ascii_lowercase().into_bytes();
+    let e = email.to_ascii_lowercase().into_bytes();
+    let (mut i, mut j, mut star, mut retry) = (0, 0, None, 0);
+    while j < e.len() {
+        if i < p.len() && p[i] == e[j] {
+            i += 1;
+            j += 1;
+        } else if i < p.len() && p[i] == b'*' {
+            star = Some(i);
+            i += 1;
+            retry = j;
+        } else if let Some(s) = star {
+            retry += 1;
+            j = retry;
+            i = s + 1;
+        } else {
+            return false;
+        }
+    }
+    p[i..].iter().all(|b| *b == b'*')
+}
+
+fn identities_path() -> Option<PathBuf> {
+    user_path()?
+        .parent()
+        .map(|p| p.join("enterprise-identities.json"))
+}
+
+fn identities() -> BTreeMap<String, String> {
+    let Some(path) = identities_path() else {
+        return BTreeMap::new();
+    };
+    let mut bytes = Vec::new();
+    if std::fs::File::open(path)
+        .and_then(|f| f.take(MAX_POLICY + 1).read_to_end(&mut bytes))
+        .is_err()
+        || bytes.len() as u64 > MAX_POLICY
+    {
+        return BTreeMap::new();
+    }
+    serde_json::from_slice(&bytes).unwrap_or_default()
+}
+
+pub(crate) fn selected_email(id: &str, ai: bool) -> Option<String> {
+    let key = if ai {
+        format!("{id}:ai")
+    } else {
+        id.to_owned()
+    };
+    identities().remove(&key)
+}
+
+pub(crate) fn save_email(id: &str, email: &str, ai: bool) -> Result<(), String> {
+    let policy = load(&path())?.ok_or(INVALID_POLICY)?;
+    let company = policy
+        .companies
+        .iter()
+        .find(|c| c.id == id)
+        .ok_or(INVALID_POLICY)?;
+    let email = email.trim();
+    let patterns = if ai {
+        &company.ai_email_patterns
+    } else {
+        &company.git_email_patterns
+    };
+    if !patterns.iter().any(|p| email_matches(p, email)) {
+        return Err("The email does not match the company's permitted patterns.".into());
+    }
+    let mut values = identities();
+    values.insert(
+        if ai {
+            format!("{id}:ai")
+        } else {
+            id.to_owned()
+        },
+        email.to_owned(),
+    );
+    let bytes = serde_json::to_vec_pretty(&values).map_err(|e| e.to_string())?;
+    let path = identities_path().ok_or(INVALID_POLICY)?;
+    let parent = path.parent().ok_or(INVALID_POLICY)?;
+    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let temp = parent.join(format!("enterprise-identities-{}.tmp", std::process::id()));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(&temp).map_err(|e| e.to_string())?;
+    use std::io::Write;
+    let result = file.write_all(&bytes).and_then(|_| file.sync_all());
+    drop(file);
+    let result = result.and_then(|_| std::fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(temp);
+    }
+    result.map_err(|e| e.to_string())
+}
+
 impl Company {
     fn effective_model(&self) -> Option<String> {
         self.model.as_ref().map(|model| {
@@ -296,33 +474,161 @@ impl Company {
 
 fn machine_path() -> PathBuf {
     #[cfg(windows)]
-    return PathBuf::from(r"C:\ProgramData\Ramal\enterprise.json");
+    return PathBuf::from(r"C:\ProgramData\Ramal\enterprise.rpol");
     #[cfg(not(windows))]
-    PathBuf::from("/etc/ramal/enterprise.json")
+    PathBuf::from("/etc/ramal/enterprise.rpol")
 }
 
 fn user_path() -> Option<PathBuf> {
-    eframe::storage_dir("ramal").map(|dir| dir.join("enterprise.json"))
+    eframe::storage_dir("ramal").map(|dir| dir.join("enterprise.rpol"))
 }
 
-/// A machine policy takes precedence when present. The ordinary application may
-/// otherwise use an explicitly imported user policy.
+fn legacy_path(path: &Path) -> PathBuf {
+    path.with_file_name("enterprise.json")
+}
+
+fn exists(path: &Path) -> bool {
+    !matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// Legacy policies remain visible as invalid until replaced with an RPOL.
 pub(crate) fn machine_policy_present() -> bool {
-    !matches!(std::fs::symlink_metadata(machine_path()), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+    exists(&machine_path()) || exists(&legacy_path(&machine_path()))
 }
 
 pub(crate) fn path() -> PathBuf {
-    if machine_policy_present() {
+    let path = if machine_policy_present() {
         machine_path()
     } else {
         user_path().unwrap_or_else(machine_path)
+    };
+    if exists(&path) || !exists(&legacy_path(&path)) {
+        path
+    } else {
+        legacy_path(&path)
+    }
+}
+
+#[derive(Clone, Debug)]
+struct MailRequirement {
+    patterns: Vec<String>,
+    email: Option<String>,
+}
+
+fn mail_path() -> Option<PathBuf> {
+    user_path()?
+        .parent()
+        .map(|p| p.join("enterprise-required-mail.txt"))
+}
+
+fn saved_mail() -> Option<String> {
+    let path = mail_path()?;
+    let mut value = String::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(256)
+        .read_to_string(&mut value)
+        .ok()?;
+    let value = value.trim();
+    valid_email(value).then(|| value.to_owned())
+}
+
+fn permitted_mail(email: &str, patterns: &[String]) -> bool {
+    valid_email(email) && (patterns.is_empty() || patterns.iter().any(|p| email_matches(p, email)))
+}
+
+pub(crate) fn mail_required(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<MailRequirement>(egui::Id::new("enterprise-required-mail")))
+        .is_some_and(|r| r.email.is_none())
+}
+
+pub(crate) fn access_blocked(ctx: &egui::Context) -> bool {
+    matches!(mode(ctx), Mode::Blocked) || mail_required(ctx)
+}
+
+pub(crate) fn mail_info(ctx: &egui::Context) -> Option<(Vec<String>, Option<String>)> {
+    ctx.data(|d| d.get_temp::<MailRequirement>(egui::Id::new("enterprise-required-mail")))
+        .map(|r| (r.patterns, r.email))
+}
+
+pub(crate) fn save_required_mail(ctx: &egui::Context, value: &str) -> Result<(), String> {
+    let (patterns, _) = mail_info(ctx).ok_or("This policy does not require an email.")?;
+    let email = value.trim();
+    if !permitted_mail(email, &patterns) {
+        return Err("The email does not match the company's permitted patterns.".into());
+    }
+    let path = mail_path().ok_or("Could not find the application data directory.")?;
+    let parent = path.parent().ok_or(INVALID_POLICY)?;
+    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let temp = parent.join(format!("enterprise-mail-{}.tmp", std::process::id()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&temp).map_err(|e| e.to_string())?;
+    use std::io::Write;
+    let result = file
+        .write_all(email.as_bytes())
+        .and_then(|_| file.sync_all());
+    drop(file);
+    let result = result.and_then(|_| std::fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(temp);
+    }
+    result.map_err(|e| e.to_string())?;
+    initialize(ctx);
+    Ok(())
+}
+
+/// Read the effective policy for the local audit. Invalid or incomplete policies
+/// are recorded as blocked, without treating them as an applied configuration.
+pub(crate) fn audit_snapshot()
+-> Result<(String, Option<Vec<u8>>, Option<String>, Option<String>), String> {
+    let path = path();
+    match load(&path) {
+        Ok(None) => Ok(("personal".into(), None, None, None)),
+        Err(_) => Ok(("blocked".into(), None, None, None)),
+        Ok(Some(policy)) => {
+            let email = if policy.required_mail {
+                let email =
+                    saved_mail().filter(|e| permitted_mail(e, &policy.required_mail_patterns));
+                if email.is_none() {
+                    return Ok(("blocked".into(), None, None, None));
+                }
+                email
+            } else {
+                None
+            };
+            let mut document = Vec::new();
+            std::fs::File::open(&path)
+                .and_then(|f| f.take(MAX_POLICY + 1).read_to_end(&mut document))
+                .map_err(|e| e.to_string())?;
+            if document.len() as u64 > MAX_POLICY {
+                return Err(INVALID_POLICY.into());
+            }
+            let policy = policy_from_bundle(&document)?;
+            parse_policy(&policy)?;
+            let value: serde_json::Value =
+                serde_json::from_slice(&policy).map_err(|e| e.to_string())?;
+            let config = serde_json::to_string(&value).map_err(|e| e.to_string())?;
+            Ok(("managed".into(), Some(document), Some(config), email))
+        }
     }
 }
 
 fn load(path: &Path) -> Result<Option<Policy>, &'static str> {
     let metadata = match std::fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return if crate::enterprise_signature::required() {
+                Err(INVALID_POLICY)
+            } else {
+                Ok(None)
+            };
+        }
         Err(_) => return Err(INVALID_POLICY),
     };
     if !metadata.is_file() || metadata.len() > MAX_POLICY {
@@ -331,7 +637,9 @@ fn load(path: &Path) -> Result<Option<Policy>, &'static str> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        if path == machine_path() && (metadata.uid() != 0 || metadata.mode() & 0o022 != 0) {
+        if (path == machine_path() || path == legacy_path(&machine_path()))
+            && (metadata.uid() != 0 || metadata.mode() & 0o022 != 0)
+        {
             return Err(INVALID_POLICY);
         }
     }
@@ -342,7 +650,8 @@ fn load(path: &Path) -> Result<Option<Policy>, &'static str> {
     if bytes.len() as u64 > MAX_POLICY {
         return Err(INVALID_POLICY);
     }
-    Ok(Some(parse_policy(&bytes)?))
+    let policy = policy_from_bundle(&bytes)?;
+    Ok(Some(parse_policy(&policy)?))
 }
 
 fn parse_policy(bytes: &[u8]) -> Result<Policy, &'static str> {
@@ -352,6 +661,15 @@ fn parse_policy(bytes: &[u8]) -> Result<Policy, &'static str> {
     let policy: Policy = serde_json::from_slice(bytes).map_err(|_| INVALID_POLICY)?;
     let mut ids = std::collections::HashSet::new();
     if policy.version != 1
+        || policy
+            .required_mail_patterns
+            .iter()
+            .any(|p| !valid_email_pattern(p))
+        || policy.forge_clis.as_ref().is_some_and(|tools| {
+            tools
+                .iter()
+                .any(|tool| !matches!(tool.as_str(), "gh" | "glab" | "gt"))
+        })
         || policy.branch_names.as_ref().is_some_and(|rules| {
             rules
                 .iter()
@@ -366,7 +684,17 @@ fn parse_policy(bytes: &[u8]) -> Result<Policy, &'static str> {
                 || !ids.insert(&company.id)
                 || company.name.trim().is_empty()
                 || company.destination().is_none()
-                || company.git_emails.is_empty()
+                || (company.git_emails.is_empty() && company.git_email_patterns.is_empty())
+                || company
+                    .git_email_patterns
+                    .iter()
+                    .any(|pattern| !valid_email_pattern(pattern))
+                || (!company.ai_email_patterns.is_empty()
+                    && (!matches!(company.provider, Some(Provider::Codex))
+                        || company
+                            .ai_email_patterns
+                            .iter()
+                            .any(|pattern| !valid_email_pattern(pattern))))
                 || company.git_emails.iter().any(|email| {
                     !email.contains('@')
                         || email
@@ -394,15 +722,57 @@ fn parse_policy(bytes: &[u8]) -> Result<Policy, &'static str> {
     Ok(policy)
 }
 
-pub(crate) fn import_user_policy(source: &Path) -> Result<(), String> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PolicyBundle {
+    format: String,
+    version: u32,
+    public_key: String,
+    jwt: String,
+}
+
+/// Inspect a bundle without trusting its key or changing any settings.
+pub(crate) fn inspect_bundle(bytes: &[u8]) -> Result<(Vec<u8>, String), String> {
+    if bytes.len() as u64 > MAX_POLICY {
+        return Err(INVALID_POLICY.into());
+    }
+    let bundle: PolicyBundle = serde_json::from_slice(bytes).map_err(|_| INVALID_POLICY)?;
+    if bundle.format != "ramal-policy" || bundle.version != 1 {
+        return Err(INVALID_POLICY.into());
+    }
+    let key = crate::enterprise_signature::parse_public_key(&bundle.public_key)?;
+    let policy = crate::enterprise_signature::verify_with_key(&bundle.jwt, &key)?;
+    parse_policy(&policy)?;
+    crate::enterprise_signature::key_matches_or_absent(&key)?;
+    Ok((key, bundle.jwt))
+}
+
+fn policy_from_bundle(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
+    if !crate::enterprise_signature::required() {
+        return Err("No enterprise public key is installed.");
+    }
+    let (key, jwt) = inspect_bundle(bytes).map_err(|_| INVALID_POLICY)?;
+    crate::enterprise_signature::verify_with_key(&jwt, &key)
+}
+
+pub(crate) fn import_bundle(bytes: &[u8]) -> Result<(), String> {
     if machine_policy_present() {
         return Err("A machine enterprise policy is installed.".into());
     }
-    let mut bytes = Vec::new();
-    std::fs::File::open(source)
-        .and_then(|file| file.take(MAX_POLICY + 1).read_to_end(&mut bytes))
-        .map_err(|e| e.to_string())?;
-    parse_policy(&bytes)?;
+    let (key, _) = inspect_bundle(bytes)?;
+    let install_key = !crate::enterprise_signature::required();
+    if install_key {
+        crate::enterprise_signature::save_user_key(&key)?;
+    }
+    let result = store_bundle(bytes);
+    if result.is_err() && install_key {
+        let _ = crate::enterprise_signature::remove_user_key();
+    }
+    result
+}
+
+fn store_bundle(bytes: &[u8]) -> Result<(), String> {
+    policy_from_bundle(bytes)?;
     let target = user_path().ok_or("Could not find the application data directory.")?;
     let parent = target.parent().ok_or(INVALID_POLICY)?;
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -413,7 +783,7 @@ pub(crate) fn import_user_policy(source: &Path) -> Result<(), String> {
         .create_new(true)
         .open(&temp)
         .map_err(|e| e.to_string())?;
-    let result = file.write_all(&bytes).and_then(|_| file.sync_all());
+    let result = file.write_all(bytes).and_then(|_| file.sync_all());
     drop(file);
     let result = result.and_then(|_| std::fs::rename(&temp, &target));
     if result.is_err() {
@@ -422,25 +792,50 @@ pub(crate) fn import_user_policy(source: &Path) -> Result<(), String> {
     result.map_err(|e| e.to_string())
 }
 
-pub(crate) fn remove_user_policy() -> Result<(), String> {
-    if machine_policy_present() {
-        return Err("A machine enterprise policy is installed.".into());
-    }
-    let target = user_path().ok_or("Could not find the application data directory.")?;
-    match std::fs::remove_file(target) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.to_string()),
-    }
-}
-
 pub(crate) fn initialize(ctx: &egui::Context) {
-    let (mode, permissions, names) = match load(&path()) {
-        Ok(None) => (Mode::Personal, Permissions::personal(), None),
+    let loaded = load(&path());
+    let mail = match &loaded {
+        Ok(Some(policy)) if policy.required_mail => {
+            let email = saved_mail().filter(|e| permitted_mail(e, &policy.required_mail_patterns));
+            Some(MailRequirement {
+                patterns: policy.required_mail_patterns.clone(),
+                email,
+            })
+        }
+        _ => None,
+    };
+    ctx.data_mut(|d| {
+        let id = egui::Id::new("enterprise-required-mail");
+        d.remove::<MailRequirement>(id);
+        if let Some(mail) = mail {
+            d.insert_temp(id, mail);
+        }
+    });
+    let (mode, permissions, names, clis) = match loaded {
+        Ok(None) => (Mode::Personal, Permissions::personal(), None, None),
         Ok(Some(policy)) => (
-            Mode::Managed(policy.companies.into_iter().map(|c| c.name).collect()),
+            Mode::Managed(
+                policy
+                    .companies
+                    .iter()
+                    .filter_map(|company| {
+                        company.destination().map(|destination| CompanySummary {
+                            id: company.id.clone(),
+                            name: company.name.clone(),
+                            provider: destination.label().to_owned(),
+                            model: company.effective_model(),
+                            repositories: company.repositories.clone(),
+                            git_emails: company.git_emails.clone(),
+                            git_email_patterns: company.git_email_patterns.clone(),
+                            ai_emails: company.ai_emails.clone(),
+                            ai_email_patterns: company.ai_email_patterns.clone(),
+                        })
+                    })
+                    .collect(),
+            ),
             policy.permissions,
             policy.branch_names,
+            policy.forge_clis,
         ),
         Err(_) => (
             Mode::Blocked,
@@ -449,25 +844,86 @@ pub(crate) fn initialize(ctx: &egui::Context) {
                 ..Permissions::default()
             },
             None,
+            Some(Vec::new()),
         ),
     };
     ctx.data_mut(|d| {
         d.insert_temp(mode_id(), mode);
         d.insert_temp(mode_id(), permissions);
         d.insert_temp(mode_id(), names);
+        d.insert_temp(egui::Id::new("ramal-enterprise-forge-clis"), clis);
     });
+    crate::enterprise_audit::applied(ctx);
+}
+
+pub(crate) fn forge_clis(ctx: &egui::Context) -> Option<Vec<String>> {
+    ctx.data(|d| d.get_temp::<Option<Vec<String>>>(egui::Id::new("ramal-enterprise-forge-clis")))
+        .flatten()
+}
+
+/// Also check the policy at the process boundary, including background requests.
+pub(crate) fn forge_allowed(tool: &str) -> bool {
+    matches!(tool, "gh" | "glab" | "gt")
+        && match load(&path()) {
+            Ok(None) => true,
+            Ok(Some(policy)) => policy
+                .forge_clis
+                .is_none_or(|tools| tools.iter().any(|t| t == tool)),
+            Err(_) => false,
+        }
 }
 
 fn mode_id() -> egui::Id {
     egui::Id::new("ramal-machine-enterprise-policy")
 }
 
+/// Stop granting permissions when a signed policy expires while Ramal is running.
+fn check_signed_policy(ctx: &egui::Context) {
+    let id = egui::Id::new("enterprise-signature-check");
+    let now = std::time::Instant::now();
+    if ctx
+        .data(|d| d.get_temp::<std::time::Instant>(id))
+        .is_some_and(|last| now.duration_since(last) < std::time::Duration::from_secs(10))
+    {
+        return;
+    }
+    ctx.data_mut(|d| d.insert_temp(id, now));
+    if !crate::enterprise_signature::required() {
+        return;
+    }
+    if load(&path()).is_err() {
+        let already_blocked = ctx
+            .data(|d| d.get_temp::<Mode>(mode_id()))
+            .is_some_and(|mode| matches!(mode, Mode::Blocked));
+        ctx.data_mut(|d| {
+            d.insert_temp(mode_id(), Mode::Blocked);
+            d.insert_temp(
+                mode_id(),
+                Permissions {
+                    enterprise_ai: false,
+                    ..Permissions::default()
+                },
+            );
+            d.insert_temp(
+                egui::Id::new("ramal-enterprise-forge-clis"),
+                Some(Vec::<String>::new()),
+            );
+        });
+        if !already_blocked {
+            crate::enterprise_audit::applied(ctx);
+        }
+    }
+    ctx.request_repaint_after(std::time::Duration::from_secs(10));
+}
+
 pub(crate) fn mode(ctx: &egui::Context) -> Mode {
+    check_signed_policy(ctx);
     ctx.data(|d| d.get_temp::<Mode>(mode_id()))
         .unwrap_or(Mode::Personal)
 }
 
 pub(crate) fn permissions(ctx: &egui::Context) -> Permissions {
+    check_signed_policy(ctx);
     ctx.data(|d| d.get_temp::<Permissions>(mode_id()))
         .unwrap_or_else(Permissions::personal)
 }
@@ -486,12 +942,27 @@ pub(crate) fn personal_ai_allowed() -> bool {
 }
 
 impl Policy {
-    fn company(
-        &self,
-        urls: &[String],
-        author: &str,
-        committer: &str,
-    ) -> Result<Target, &'static str> {
+    fn repository_allowed(&self, urls: &[String]) -> Result<(), &'static str> {
+        match self.repository_access {
+            RepositoryAccess::Unrestricted => Ok(()),
+            RepositoryAccess::CompanyOrLocal if urls.is_empty() => Ok(()),
+            RepositoryAccess::CompanyOnly if urls.is_empty() => Err(REMOTE_NOT_ALLOWED),
+            _ => {
+                for value in urls {
+                    let remote = Repository::parse(value).ok_or(REMOTE_NOT_ALLOWED)?;
+                    if !self
+                        .companies
+                        .iter()
+                        .any(|company| company.repositories.iter().any(|rule| remote.matches(rule)))
+                    {
+                        return Err(REMOTE_NOT_ALLOWED);
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+    fn company_for_urls(&self, urls: &[String]) -> Result<&Company, &'static str> {
         let mut selected = None;
         for value in urls {
             let remote = Repository::parse(value).ok_or(NO_PROFILE)?;
@@ -504,12 +975,33 @@ impl Policy {
             }
             selected = Some(index);
         }
-        let company = &self.companies[selected.ok_or(NO_PROFILE)?];
+        Ok(&self.companies[selected.ok_or(NO_PROFILE)?])
+    }
+
+    fn company(
+        &self,
+        urls: &[String],
+        author: &str,
+        committer: &str,
+    ) -> Result<Target, &'static str> {
+        let company = self.company_for_urls(urls)?;
+        let selected = if company.git_email_patterns.is_empty() {
+            None
+        } else {
+            selected_email(&company.id, false)
+        };
         let allowed = |email: &str| {
             company
                 .git_emails
                 .iter()
                 .any(|e| e.eq_ignore_ascii_case(email))
+                || selected.as_ref().is_some_and(|chosen| {
+                    chosen.eq_ignore_ascii_case(email)
+                        && company
+                            .git_email_patterns
+                            .iter()
+                            .any(|pattern| email_matches(pattern, chosen))
+                })
         };
         if !allowed(author) || !allowed(committer) {
             return Err(WRONG_IDENTITY);
@@ -520,8 +1012,55 @@ impl Policy {
             destination: company.destination().ok_or(INVALID_POLICY)?,
             model: company.effective_model(),
             ai_emails: company.ai_emails.clone(),
+            ai_email_patterns: company.ai_email_patterns.clone(),
         })
     }
+}
+
+/// Evaluate every effective fetch and push URL, failing closed if Git cannot read them.
+pub(crate) fn repository_allowed(repo: &Path) -> Result<(), String> {
+    let Some(policy) = load(&path())? else {
+        return Ok(());
+    };
+    if policy.repository_access == RepositoryAccess::Unrestricted {
+        return Ok(());
+    }
+    let urls = crate::git::effective_remote_urls(repo)
+        .map_err(|_| "Cannot check repository remotes against the enterprise policy.")?;
+    policy.repository_allowed(&urls).map_err(str::to_owned)
+}
+
+pub(crate) fn clone_allowed(url: &str) -> Result<(), String> {
+    let Some(policy) = load(&path())? else {
+        return Ok(());
+    };
+    if policy.repository_access == RepositoryAccess::Unrestricted {
+        return Ok(());
+    }
+    let url = crate::git::effective_clone_url(url)
+        .map_err(|_| "Cannot check repository remotes against the enterprise policy.")?;
+    policy.repository_allowed(&[url]).map_err(str::to_owned)
+}
+
+pub(crate) fn repository_access_label() -> &'static str {
+    match load(&path()) {
+        Ok(Some(policy)) => match policy.repository_access {
+            RepositoryAccess::Unrestricted => "All repositories",
+            RepositoryAccess::CompanyOnly => "Only repositories with authorised remotes",
+            RepositoryAccess::CompanyOrLocal => "Local repositories or authorised remotes",
+        },
+        _ => "All repositories",
+    }
+}
+
+/// Display-only association. Authorization separately checks all effective fetch and push URLs.
+pub(crate) fn company_name(remotes: &[crate::git::Remote]) -> Option<String> {
+    let policy = load(&path()).ok().flatten()?;
+    let urls: Vec<_> = remotes.iter().map(|remote| remote.url.clone()).collect();
+    policy
+        .company_for_urls(&urls)
+        .ok()
+        .map(|company| company.name.clone())
 }
 
 pub(crate) fn authorize(repo: &Path) -> Result<Target, String> {
@@ -577,6 +1116,113 @@ pub(crate) fn token(target: &Target) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn repository_access_modes_cover_local_and_all_remote_urls()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut policy = example_policy()?;
+        let allowed = "https://git.example/group/repo.git".to_owned();
+        let other_company = "https://git.example/other/repo.git".to_owned();
+        let unknown = "https://evil.example/repo.git".to_owned();
+        assert!(
+            policy
+                .repository_allowed(std::slice::from_ref(&unknown))
+                .is_ok()
+        );
+        policy.repository_access = RepositoryAccess::CompanyOnly;
+        assert!(policy.repository_allowed(&[]).is_err());
+        assert!(
+            policy
+                .repository_allowed(&[allowed.clone(), other_company])
+                .is_ok()
+        );
+        assert!(
+            policy
+                .repository_allowed(&[allowed.clone(), unknown])
+                .is_err()
+        );
+        policy.repository_access = RepositoryAccess::CompanyOrLocal;
+        assert!(policy.repository_allowed(&[]).is_ok());
+        assert!(policy.repository_allowed(&[allowed]).is_ok());
+        assert!(
+            parse_policy(br#"{"version":1,"companies":[],"repository_access":"unknown"}"#).is_err()
+        );
+        Ok(())
+    }
+    #[test]
+    fn required_mail_patterns_are_validated() -> Result<(), &'static str> {
+        let policy = parse_policy(br#"{"version":1,"companies":[],"required_mail":true,"required_mail_patterns":["*@empresa.example"]}"#)?;
+        assert!(policy.required_mail);
+        assert!(permitted_mail(
+            "ana@empresa.example",
+            &policy.required_mail_patterns
+        ));
+        assert!(!permitted_mail(
+            "ana@empresa.example.evil",
+            &policy.required_mail_patterns
+        ));
+        assert!(!permitted_mail("", &policy.required_mail_patterns));
+        assert!(permitted_mail("ana@otra.example", &[]));
+        assert!(parse_policy(br#"{"version":1,"companies":[],"required_mail":true,"required_mail_patterns":["*"]}"#).is_err());
+        assert!(inspect_bundle(br#"{"version":1,"companies":[]}"#).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn email_patterns_are_anchored_and_validate_policy() -> Result<(), &'static str> {
+        assert!(email_matches("*@empresa.example", "Ana@Empresa.Example"));
+        assert!(email_matches(
+            "ana.*@empresa.example",
+            "ana.dev@empresa.example"
+        ));
+        for email in [
+            "ana@empresa.example.evil",
+            "ana@evil-empresa.example",
+            "ana@empresa.example@evil.example",
+            "ana dev@empresa.example",
+        ] {
+            assert!(!email_matches("*@empresa.example", email));
+        }
+        assert!(!email_matches("a?@empresa.example", "ab@empresa.example"));
+        assert!(parse_policy(br#"{"version":1,"companies":[{"id":"a","name":"A","git_email_patterns":["*@empresa.example"],"repositories":["https://git.example/group/repo"],"provider":"codex","ai_email_patterns":["*@empresa.example"]}]}"#).is_ok());
+        assert!(parse_policy(br#"{"version":1,"companies":[{"id":"a","name":"A","git_email_patterns":["*"],"repositories":["https://git.example/group/repo"],"provider":"codex"}]}"#).is_err());
+        assert!(parse_policy(br#"{"version":1,"companies":[{"id":"a","name":"A","git_email_patterns":["*@empresa.example"],"repositories":["https://git.example/group/repo"],"provider":"copilot","ai_email_patterns":["*@empresa.example"]}]}"#).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn company_can_authorise_another_companys_ai_domain() -> Result<(), &'static str> {
+        let policy = parse_policy(br#"{"version":1,"companies":[{"id":"b","name":"Empresa B","git_emails":["dev@empresa-b.example"],"repositories":["https://git.example/b/repo"],"provider":"codex","ai_email_patterns":["*@empresa-a.example","*@empresa-b.example"]}]}"#)?;
+        let target = policy.company(
+            &["https://git.example/b/repo".into()],
+            "dev@empresa-b.example",
+            "dev@empresa-b.example",
+        )?;
+        assert!(
+            target
+                .ai_email_patterns
+                .iter()
+                .any(|p| email_matches(p, "dev@empresa-a.example"))
+        );
+        assert!(
+            !target
+                .ai_email_patterns
+                .iter()
+                .any(|p| email_matches(p, "dev@empresa-a.example.evil"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn forge_cli_policy_is_optional_and_validated() -> Result<(), &'static str> {
+        let legacy = parse_policy(br#"{"version":1,"companies":[]}"#)?;
+        assert!(legacy.forge_clis.is_none());
+        let policy = parse_policy(br#"{"version":1,"companies":[],"forge_clis":["gh","gt"]}"#)?;
+        assert_eq!(policy.forge_clis, Some(vec!["gh".into(), "gt".into()]));
+        assert!(parse_policy(br#"{"version":1,"companies":[],"forge_clis":[]}"#).is_ok());
+        assert!(parse_policy(br#"{"version":1,"companies":[],"forge_clis":["other"]}"#).is_err());
+        Ok(())
+    }
+
     #[test]
     fn policy_permissions_and_branch_rules_are_optional_and_validated() -> Result<(), &'static str>
     {
