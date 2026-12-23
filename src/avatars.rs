@@ -207,7 +207,7 @@ fn fetch(agent: &ureq::Agent, email: &str, hint: Option<&Hint>) -> State {
 /// otherwise, so the caller keeps its initials.
 pub fn paint(ui: &egui::Ui, rect: Rect, email: &str) -> bool {
     if email.is_empty()
-        || crate::enterprise::managed(ui.ctx())
+        || !crate::enterprise::permissions(ui.ctx()).avatars
         || !crate::settings::Settings::get(ui.ctx()).avatars
     {
         return false;

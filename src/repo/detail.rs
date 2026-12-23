@@ -1013,7 +1013,10 @@ impl RepoTab {
         let mut file = String::new();
         let mut append_file = |file: &str| {
             let heading = file.lines().next().unwrap_or_default().to_owned();
-            rows.push(((heading.clone(), tokens.accent), (heading, tokens.accent)));
+            rows.push((
+                (heading.clone(), tokens.accent, egui::Color32::TRANSPARENT),
+                (heading, tokens.accent, egui::Color32::TRANSPARENT),
+            ));
             let lines = parse(file);
             let (_, pairs) = pair_lines(&lines);
             for (left, right) in pairs {
@@ -1021,16 +1024,16 @@ impl RepoTab {
                     .and_then(|i| lines.get(i))
                 {
                     Some(line) => {
-                        let color = match line.kind {
-                            Kind::Hunk => tokens.accent,
-                            Kind::Del if left_side => tokens.danger,
-                            Kind::Add if !left_side => tokens.success,
-                            Kind::Context | Kind::Meta => tokens.text,
-                            _ => return (String::new(), tokens.text),
+                        let (color, background) = match line.kind {
+                            Kind::Hunk => (tokens.accent, egui::Color32::TRANSPARENT),
+                            Kind::Del if left_side => (tokens.danger, tokens.diff_del_bg),
+                            Kind::Add if !left_side => (tokens.success, tokens.diff_add_bg),
+                            Kind::Context | Kind::Meta => (tokens.text, egui::Color32::TRANSPARENT),
+                            _ => return (String::new(), tokens.text, egui::Color32::TRANSPARENT),
                         };
-                        (line.text.clone(), color)
+                        (line.text.clone(), color, background)
                     }
-                    None => (String::new(), tokens.text),
+                    None => (String::new(), tokens.text, egui::Color32::TRANSPARENT),
                 };
                 rows.push((cell(left, true), cell(right, false)));
             }
@@ -1045,43 +1048,110 @@ impl RepoTab {
         if !file.is_empty() {
             append_file(&file);
         }
+        let painter = ui.painter().clone();
+        let divider = ui.available_rect_before_wrap().center().x;
+        let top = ui.cursor().top();
         ui.columns(2, |columns| {
             for (side, column) in columns.iter_mut().enumerate() {
                 column.strong(crate::i18n::tr(if side == 0 { "Before" } else { "After" }));
+                let viewport_width = column.available_width();
                 egui::ScrollArea::horizontal()
                     .id_salt(("ai-split-column", side))
                     .auto_shrink([false, true])
                     .show(column, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
                         for row in &rows {
-                            let (text, color) = if side == 0 { &row.0 } else { &row.1 };
+                            let (text, color, background) = if side == 0 { &row.0 } else { &row.1 };
                             let galley = ui.painter().layout_no_wrap(
                                 text.clone(),
                                 egui::FontId::monospace(13.0),
                                 *color,
                             );
                             let (rect, _) = ui.allocate_exact_size(
-                                egui::vec2(galley.size().x.max(1.0), 19.0),
+                                egui::vec2((galley.size().x + 12.0).max(viewport_width), 19.0),
                                 egui::Sense::hover(),
                             );
+                            ui.painter().rect_filled(rect, 0.0, *background);
                             ui.painter().galley(
-                                rect.left_center() - egui::vec2(0.0, galley.size().y * 0.5),
+                                rect.left_center() + egui::vec2(6.0, -galley.size().y * 0.5),
                                 galley,
                                 *color,
                             );
                         }
                     });
             }
-            let x = (columns[0].max_rect().right() + columns[1].max_rect().left()) * 0.5;
-            let top = columns[0].min_rect().top();
             let bottom = columns[0]
                 .min_rect()
                 .bottom()
                 .max(columns[1].min_rect().bottom());
-            columns[0].painter().line_segment(
-                [egui::pos2(x, top), egui::pos2(x, bottom)],
-                egui::Stroke::new(1.0, tokens.separator),
+            painter.line_segment(
+                [egui::pos2(divider, top), egui::pos2(divider, bottom)],
+                egui::Stroke::new(1.0, tokens.field_border),
             );
         });
+    }
+
+    pub(super) fn ai_diff_preview(ui: &mut egui::Ui, mut diff: &str, max_height: f32) {
+        let view_id = ui.id().with("ai-diff-layout");
+        let mut split = ui
+            .ctx()
+            .data(|d| d.get_temp::<bool>(view_id))
+            .unwrap_or(false);
+        ui.horizontal(|ui| {
+            if let Some(mode) = widgets::diff_layout_buttons(ui, split) {
+                split = mode;
+            }
+        });
+        ui.ctx().data_mut(|d| d.insert_temp(view_id, split));
+        if split {
+            egui::ScrollArea::vertical()
+                .id_salt("ai-review-split-scroll")
+                .auto_shrink([false, false])
+                .max_height(max_height)
+                .show(ui, |ui| Self::ai_split_preview(ui, diff));
+        } else {
+            let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, _width: f32| {
+                let mut job = egui::text::LayoutJob::default();
+                job.wrap.max_width = f32::INFINITY;
+                let font_id = egui::FontId::monospace(13.0);
+                let tokens = crate::theme::Tokens::get(ui.ctx());
+                for line in buffer.as_str().split_inclusive('\n') {
+                    let color = if line.starts_with("diff ") || line.starts_with("@@") {
+                        tokens.accent
+                    } else if line.starts_with('+') {
+                        tokens.success
+                    } else if line.starts_with('-') {
+                        tokens.danger
+                    } else {
+                        tokens.text
+                    };
+                    job.append(
+                        line,
+                        0.0,
+                        egui::TextFormat {
+                            font_id: font_id.clone(),
+                            color,
+                            ..Default::default()
+                        },
+                    );
+                }
+                ui.fonts_mut(|fonts| fonts.layout_job(job))
+            };
+            let editor_width = ui.available_width();
+            egui::ScrollArea::both()
+                .id_salt("ai-review-unified-scroll")
+                .auto_shrink([false, false])
+                .max_height(max_height)
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut diff)
+                            .code_editor()
+                            .desired_width(editor_width)
+                            .desired_rows(16)
+                            .layouter(&mut layouter),
+                    );
+                });
+        }
     }
 
     fn enterprise_review_ui(&mut self, ctx: &egui::Context) {
@@ -1090,7 +1160,7 @@ impl RepoTab {
         };
         let mut send = false;
         let mut cancel = false;
-        let dialog = egui::Modal::new(egui::Id::new("enterprise-ai-review")).show(ctx, |ui| {
+        let dialog = theme::modal(ctx, egui::Id::new("enterprise-ai-review")).show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 48.0).max(200.0));
             ui.heading(crate::i18n::tr("Review staged changes before sending"));
             if let Some(target) = &review.target {
@@ -1120,87 +1190,14 @@ impl RepoTab {
                     ui.monospace(path);
                 }
             }
-            let view_id = egui::Id::new("ai-review-split");
-            let mut split = ui
-                .ctx()
-                .data(|d| d.get_temp::<bool>(view_id))
-                .unwrap_or(false);
+            Self::ai_diff_preview(
+                ui,
+                &review.prepared.diff,
+                (ctx.content_rect().height() * 0.6).clamp(100.0, 700.0),
+            );
             ui.horizontal(|ui| {
-                let unified = icons::small_button(ui, "rows-2", "Unified");
-                if !split {
-                    widgets::active_underline(
-                        ui,
-                        unified.rect,
-                        crate::theme::Tokens::get(ui.ctx()).accent,
-                    );
-                }
-                if unified.clicked() {
-                    split = false;
-                }
-                let side_by_side = icons::small_button(ui, "columns-2", "Side by side");
-                if split {
-                    widgets::active_underline(
-                        ui,
-                        side_by_side.rect,
-                        crate::theme::Tokens::get(ui.ctx()).accent,
-                    );
-                }
-                if side_by_side.clicked() {
-                    split = true;
-                }
-            });
-            ui.ctx().data_mut(|d| d.insert_temp(view_id, split));
-            if split {
-                egui::ScrollArea::vertical()
-                    .id_salt("ai-review-split-scroll")
-                    .auto_shrink([false, false])
-                    .max_height((ctx.content_rect().height() * 0.6).clamp(100.0, 700.0))
-                    .show(ui, |ui| Self::ai_split_preview(ui, &review.prepared.diff));
-            } else {
-                let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, _width: f32| {
-                    let mut job = egui::text::LayoutJob::default();
-                    job.wrap.max_width = f32::INFINITY;
-                    let font_id = egui::FontId::monospace(13.0);
-                    let tokens = crate::theme::Tokens::get(ui.ctx());
-                    for line in buffer.as_str().split_inclusive('\n') {
-                        let color = if line.starts_with("diff ") || line.starts_with("@@") {
-                            tokens.accent
-                        } else if line.starts_with('+') {
-                            tokens.success
-                        } else if line.starts_with('-') {
-                            tokens.danger
-                        } else {
-                            tokens.text
-                        };
-                        job.append(
-                            line,
-                            0.0,
-                            egui::TextFormat {
-                                font_id: font_id.clone(),
-                                color,
-                                ..Default::default()
-                            },
-                        );
-                    }
-                    ui.fonts_mut(|fonts| fonts.layout_job(job))
-                };
-                let editor_width = ui.available_width();
-                egui::ScrollArea::both()
-                    .auto_shrink([false, false])
-                    .max_height((ctx.content_rect().height() * 0.6).clamp(100.0, 700.0))
-                    .show(ui, |ui| {
-                        ui.add(
-                            egui::TextEdit::multiline(&mut review.prepared.diff.as_str())
-                                .code_editor()
-                                .desired_width(editor_width)
-                                .desired_rows(16)
-                                .layouter(&mut layouter),
-                        );
-                    });
-            }
-            ui.horizontal(|ui| {
-                send = ui.button(crate::i18n::tr("Send to AI")).clicked();
-                cancel = ui.button(crate::i18n::tr("Cancel")).clicked();
+                send = widgets::primary_button(ui, "Send to AI", true, 110.0).clicked();
+                cancel = widgets::secondary_button(ui, "Cancel", true, 80.0).clicked();
             });
         });
         if send && let Some(review) = self.ai_review.take() {
@@ -1212,12 +1209,7 @@ impl RepoTab {
             let spanish = crate::i18n::is_spanish();
             super::spawn(&self.tx, ctx, move || {
                 let result = (|| {
-                    let limit = if review.target.is_some() {
-                        crate::commit_ai::MAX_DIFF
-                    } else {
-                        review.config.max_diff_kib.clamp(1, 16384) * 1024
-                    };
-                    if crate::commit_ai::prepare_diff(&repo, limit)? != review.prepared {
+                    if crate::commit_ai::prepare_diff(&repo)? != review.prepared {
                         return Err(
                             "Staged changes changed before sending; review them again.".into()
                         );
@@ -1244,7 +1236,7 @@ impl RepoTab {
                             &cancel,
                         )?
                     };
-                    if crate::commit_ai::prepare_diff(&repo, limit)? != review.prepared {
+                    if crate::commit_ai::prepare_diff(&repo)? != review.prepared {
                         return Err("Staged changes changed during generation; try again.".into());
                     }
                     Ok(message)
@@ -1260,9 +1252,11 @@ impl RepoTab {
         let t = Tokens::get(ui.ctx());
         let idle = self.busy_op.is_none();
         let rebasing = self.work.in_progress == Some(crate::git::InProgress::Rebase);
-        let enterprise = crate::enterprise::managed(ui.ctx());
+        let permissions = crate::enterprise::permissions(ui.ctx());
+        let enterprise = permissions.enterprise_ai && !permissions.personal_ai;
         let ai_config = Settings::get(ui.ctx()).commit_ai;
-        let ai_enabled = enterprise || (ai_config.enabled && ai_config.provider.available());
+        let ai_enabled = enterprise
+            || (permissions.personal_ai && ai_config.enabled && ai_config.provider.available());
         let ai_can_generate = ai_enabled
             && self.ai_cancel.is_none()
             && self.ai_review.is_none()
@@ -1331,30 +1325,7 @@ impl RepoTab {
                     } else {
                         None
                     };
-                    let limit = if enterprise {
-                        crate::commit_ai::MAX_DIFF
-                    } else {
-                        config.max_diff_kib.clamp(1, 16384) * 1024
-                    };
-                    let prepared = crate::commit_ai::prepare_diff(&repo, limit)?;
-                    let codex = target.as_ref().map_or(
-                        config.provider == crate::commit_ai::Provider::Codex,
-                        |target| {
-                            matches!(target.destination, crate::enterprise::Destination::Codex)
-                        },
-                    );
-                    if codex {
-                        let effective = if enterprise {
-                            crate::commit_ai::Config::default()
-                        } else {
-                            config.clone()
-                        };
-                        crate::commit_ai::check_codex_input(
-                            &effective,
-                            &prepared.diff,
-                            crate::i18n::is_spanish(),
-                        )?;
-                    }
+                    let prepared = crate::commit_ai::prepare_diff(&repo)?;
                     Ok(super::AiReview {
                         target,
                         config,

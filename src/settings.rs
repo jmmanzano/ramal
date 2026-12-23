@@ -352,7 +352,8 @@ impl Settings {
             ui.checkbox(&mut self.show_branch_timeline, crate::i18n::tr("Enable branch timeline"));
             ui.end_row();
             ui.label(crate::i18n::tr("Avatars"));
-            ui.checkbox(&mut self.avatars, crate::i18n::tr("Load from GitHub, GitLab or Gravatar"))
+            ui.add_enabled(crate::enterprise::permissions(ui.ctx()).avatars, egui::Checkbox::new(&mut self.avatars, crate::i18n::tr("Load from GitHub, GitLab or Gravatar")))
+                .on_disabled_hover_text(crate::i18n::tr("Disabled by the enterprise policy."))
                 .on_hover_text(crate::i18n::tr("On a GitHub repository, its commit list says which account each author is; on GitLab, the host is asked by email. Other authors: an MD5 hash of the email goes to gravatar.com. Cached on disk."));
             ui.end_row();
             ui.label(crate::i18n::tr("Notifications"));
@@ -377,7 +378,8 @@ impl Settings {
                 ui.end_row();
             }
             ui.label(crate::i18n::tr("Updates"));
-            ui.checkbox(&mut self.check_updates, crate::i18n::tr("Check GitHub for a new version every 12 hours"));
+            ui.add_enabled(crate::enterprise::permissions(ui.ctx()).updates, egui::Checkbox::new(&mut self.check_updates, crate::i18n::tr("Check GitHub for a new version every 12 hours")))
+                .on_disabled_hover_text(crate::i18n::tr("Disabled by the enterprise policy."));
             ui.end_row();
             #[cfg(target_os = "linux")]
             {
@@ -406,7 +408,16 @@ impl Settings {
         egui::CollapsingHeader::new(crate::i18n::tr("GLOBAL BRANCH NAMES"))
             .id_salt("settings-branch-names")
             .show(ui, |ui| {
-                crate::branch_names::editor(ui, &mut self.branch_names)
+                if let Some(rules) = crate::enterprise::branch_names(ui.ctx()) {
+                    ui.label(crate::i18n::tr(
+                        "Branch names are defined by the enterprise policy.",
+                    ));
+                    for rule in rules {
+                        ui.monospace(rule);
+                    }
+                } else {
+                    crate::branch_names::editor(ui, &mut self.branch_names)
+                }
             });
 
         egui::CollapsingHeader::new(crate::i18n::tr("TASK LINKS"))
@@ -442,11 +453,11 @@ impl Settings {
                 ui.end_row();
                 ui.label(crate::i18n::tr("Fetch in the background"));
                 ui.horizontal(|ui| {
-                    ui.add(
+                    ui.add_enabled(crate::enterprise::permissions(ui.ctx()).background_fetch,
                         egui::DragValue::new(&mut self.auto_fetch_minutes)
                             .range(0..=240)
                             .suffix(" min"),
-                    );
+                    ).on_disabled_hover_text(crate::i18n::tr("Disabled by the enterprise policy."));
                     ui.label(
                         RichText::new(crate::i18n::tr("0 = off"))
                             .color(t.text_faint)
@@ -480,9 +491,13 @@ impl Settings {
             .id_salt("settings-section-5")
             .default_open(false)
             .show(ui, |ui| {
-                if crate::enterprise::managed(ui.ctx()) {
+                if !crate::enterprise::permissions(ui.ctx()).personal_ai {
                     ui.label(crate::i18n::tr(
-                        "AI providers and models are defined by the enterprise policy.",
+                        if crate::enterprise::permissions(ui.ctx()).enterprise_ai {
+                            "AI providers and models are defined by the enterprise policy."
+                        } else {
+                            "AI generation is disabled by the enterprise policy."
+                        },
                     ));
                     return;
                 }
@@ -617,12 +632,6 @@ impl Settings {
                                 ui.horizontal_wrapped(|ui| self.ollama_models(ui, url_changed));
                                 ui.end_row();
                             }
-                            ui.label(crate::i18n::tr("Maximum diff size (KiB)"));
-                            ui.add(
-                                egui::DragValue::new(&mut self.commit_ai.max_diff_kib)
-                                    .range(1..=16384),
-                            );
-                            ui.end_row();
                             ui.label(crate::i18n::tr("Timeout (seconds)"));
                             ui.add(
                                 egui::DragValue::new(&mut self.commit_ai.timeout_seconds)
@@ -643,8 +652,51 @@ impl Settings {
         egui::CollapsingHeader::new(crate::i18n::tr("ENTERPRISE SECURITY"))
             .id_salt("enterprise-security")
             .show(ui, |ui| {
-                ui.label(crate::i18n::tr("Machine policy file"));
+                ui.label(crate::i18n::tr("Enterprise policy file"));
                 ui.monospace(crate::enterprise::path().display().to_string());
+                let machine = crate::enterprise::machine_policy_present();
+                let notice_id = egui::Id::new("enterprise-policy-import-notice");
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            !machine,
+                            egui::Button::new(crate::i18n::tr("Import enterprise JSON…")),
+                        )
+                        .clicked()
+                        && let Some(path) = rfd::FileDialog::new()
+                            .add_filter("JSON", &["json"])
+                            .pick_file()
+                    {
+                        let result = crate::enterprise::import_user_policy(&path);
+                        ui.data_mut(|d| d.insert_temp(notice_id, result));
+                    }
+                    if ui
+                        .add_enabled(
+                            !machine && crate::enterprise::path().is_file(),
+                            egui::Button::new(crate::i18n::tr("Remove imported policy")),
+                        )
+                        .clicked()
+                    {
+                        let result = crate::enterprise::remove_user_policy();
+                        ui.data_mut(|d| d.insert_temp(notice_id, result));
+                    }
+                });
+                if machine {
+                    ui.label(crate::i18n::tr("A machine enterprise policy is installed."));
+                }
+                if let Some(result) = ui.data(|d| d.get_temp::<Result<(), String>>(notice_id)) {
+                    match result {
+                        Ok(()) => {
+                            ui.colored_label(
+                                t.success,
+                                crate::i18n::tr("Policy saved. Restart Ramal to apply it."),
+                            );
+                        }
+                        Err(error) => {
+                            ui.colored_label(t.danger, crate::i18n::tr(&error));
+                        }
+                    }
+                }
                 match crate::enterprise::mode(ui.ctx()) {
                     crate::enterprise::Mode::Personal => {
                         ui.label(crate::i18n::tr(
@@ -659,7 +711,7 @@ impl Settings {
                     }
                     crate::enterprise::Mode::Managed(companies) => {
                         ui.label(crate::i18n::tr(
-                            "Enterprise mode. Automatic external queries are paused.",
+                            "Enterprise mode. Permissions are defined by the policy.",
                         ));
                         if companies.is_empty() {
                             ui.label(crate::i18n::tr("No companies are authorised for AI."));
@@ -667,10 +719,29 @@ impl Settings {
                         for company in companies {
                             ui.label(company);
                         }
+                        let permissions = crate::enterprise::permissions(ui.ctx());
+                        egui::Grid::new("enterprise-permissions").show(ui, |ui| {
+                            for (label, allowed) in [
+                                ("Avatars", permissions.avatars),
+                                ("Updates", permissions.updates),
+                                ("Fetch in the background", permissions.background_fetch),
+                                ("Pull requests", permissions.pull_requests),
+                                ("Clone credentials", permissions.clone_credentials),
+                                ("Personal AI", permissions.personal_ai),
+                                ("Enterprise AI", permissions.enterprise_ai),
+                            ] {
+                                ui.label(crate::i18n::tr(label));
+                                ui.colored_label(
+                                    if allowed { t.success } else { t.text_dim },
+                                    crate::i18n::tr(if allowed { "Allowed" } else { "Disabled" }),
+                                );
+                                ui.end_row();
+                            }
+                        });
                     }
                 }
                 ui.label(crate::i18n::tr(
-                    "Restart Ramal after installing or removing the machine policy.",
+                    "Restart Ramal after importing or removing the policy.",
                 ));
             });
 

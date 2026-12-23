@@ -12,6 +12,7 @@ pub fn defaults() -> Vec<String> {
 pub fn valid_rule(rule: &str) -> bool {
     let name = rule.strip_suffix('/').unwrap_or(rule);
     !name.is_empty()
+        && rule != "HEAD"
         && !name.starts_with('-')
         && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
 }
@@ -72,5 +73,6 @@ mod tests {
         }
         assert!(!valid_name("-bad/", "a"));
         assert!(!valid_name("main", "other"));
+        assert!(!valid_rule("HEAD"));
     }
 }

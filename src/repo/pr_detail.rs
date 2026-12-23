@@ -27,7 +27,9 @@ pub(super) struct View {
 
 impl RepoTab {
     pub(super) fn open_pr(&mut self, number: u64, ctx: &egui::Context) {
-        if crate::enterprise::managed(ctx) || self.pr_detail.as_ref().is_some_and(|v| v.sending) {
+        if !crate::enterprise::permissions(ctx).pull_requests
+            || self.pr_detail.as_ref().is_some_and(|v| v.sending)
+        {
             return;
         }
         let Some(forge @ (Forge::GitHub | Forge::Gitea)) = self.forge else {
@@ -241,16 +243,20 @@ impl RepoTab {
         let mut submit_close = false;
         let mut submit_merge = None;
         let mut load_diff = false;
-        let resp = egui::Modal::new(egui::Id::new(("pr-detail", &self.path)))
+        let resp = crate::theme::modal(ctx, egui::Id::new(("pr-detail", &self.path)))
             .show(ctx, |ui| {
-                ui.set_width(if view.tab == 1 {
-                    900.0_f32.min((ctx.content_rect().width() - 48.0).max(300.0))
-                } else {
-                    560.0
-                });
+                ui.set_width(900.0_f32.min((ctx.content_rect().width() - 48.0).max(280.0)));
                 ui.horizontal(|ui| {
-                    ui.heading(format!("#{} {}", view.number, view.title));
-                    if ui.add_enabled(!view.sending, egui::Button::new("×")).clicked() { close = true; }
+                    ui.add_sized(
+                        egui::vec2((ui.available_width() - 34.0).max(1.0), 24.0),
+                        egui::Label::new(egui::RichText::new(format!("#{} {}", view.number, view.title)).heading()).truncate(),
+                    )
+                        .on_hover_text(&view.title);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.add_enabled_ui(!view.sending, |ui| crate::icons::small_button(ui, "x", "Close (Esc)")).inner.clicked() {
+                            close = true;
+                        }
+                    });
                 });
                 let host = forge::location(&view.remote.url).map(|(host, path)| format!("{host}/{path}")).unwrap_or_else(|| view.remote.name.clone());
                 ui.label(format!("{} · {}", view.forge.tool(), host));
@@ -288,7 +294,7 @@ impl RepoTab {
                             }
                             files_and_diff_ui(ui, view);
                         } else {
-                        egui::ScrollArea::vertical().id_salt(("pr-content", view.tab)).max_height(360.0).show(ui, |ui| {
+                        egui::ScrollArea::vertical().id_salt(("pr-content", view.tab)).max_height((ctx.content_rect().height() * 0.32).clamp(120.0, 280.0)).show(ui, |ui| {
                             match view.tab {
                                 0 => { ui.label(if detail.body.is_empty() { crate::i18n::tr("No description") } else { &detail.body }); }
                                 _ => {
@@ -330,15 +336,15 @@ impl RepoTab {
                     });
                     ui.label(crate::i18n::tr("Ramal will not request branch deletion."));
                     ui.horizontal(|ui| {
-                        if ui.button(crate::i18n::tr("Cancel")).clicked() { view.merge_method = None; }
-                        if ui.button(crate::i18n::tr("Confirm merge")).clicked() { submit_merge = Some(method); }
+                        if super::widgets::secondary_button(ui, "Cancel", true, 80.0).clicked() { view.merge_method = None; }
+                        if super::widgets::primary_button(ui, "Confirm merge", true, 110.0).clicked() { submit_merge = Some(method); }
                     });
                 } else if view.confirm_close {
                     ui.colored_label(Tokens::get(ctx).warning, crate::i18n::tr("Close this pull request without merging? The branches will be kept."));
                     ui.label(format!("{host} · #{}", view.number));
                     ui.horizontal(|ui| {
-                        if ui.button(crate::i18n::tr("Cancel")).clicked() { view.confirm_close = false; }
-                        if ui.button(crate::i18n::tr("Confirm close")).clicked() { submit_close = true; }
+                        if super::widgets::secondary_button(ui, "Cancel", true, 80.0).clicked() { view.confirm_close = false; }
+                        if super::widgets::danger_button(ui, "Confirm close", true, 110.0).clicked() { submit_close = true; }
                     });
                 } else if let Some(action) = view.confirming {
                     let prompt = match action {
@@ -353,9 +359,9 @@ impl RepoTab {
                     ui.label(crate::i18n::tr(if action == forge::PrSubmission::Approve { "Review comment (optional)" } else { "Comment" }));
                     ui.text_edit_multiline(&mut view.body);
                     ui.horizontal(|ui| {
-                        if ui.button(crate::i18n::tr("Cancel")).clicked() { view.confirming = None; }
+                        if super::widgets::secondary_button(ui, "Cancel", true, 80.0).clicked() { view.confirming = None; }
                         let valid = action == forge::PrSubmission::Approve || !view.body.trim().is_empty();
-                        if ui.add_enabled(valid, egui::Button::new(crate::i18n::tr("Confirm submission"))).clicked() { submit = Some(action); }
+                        if super::widgets::primary_button(ui, "Confirm submission", valid, 110.0).clicked() { submit = Some(action); }
                     });
                 } else {
                     let enabled = !view.sending && view.result.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|d| d.state.eq_ignore_ascii_case("open")));

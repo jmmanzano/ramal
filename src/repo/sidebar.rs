@@ -637,7 +637,9 @@ impl RepoTab {
                 ui.close();
             }
         }
-        if let Some(forge) = self.forge {
+        if crate::enterprise::permissions(ui.ctx()).pull_requests
+            && let Some(forge) = self.forge
+        {
             let existing = self.prs.iter().find(|p| p.branch == b.name);
             match existing {
                 Some(pr) => {
@@ -1047,13 +1049,16 @@ impl RepoTab {
     }
 
     fn pr_section(&self, ui: &mut Ui, acts: &mut Vec<Action>, idle: bool) {
+        if !crate::enterprise::permissions(ui.ctx()).pull_requests {
+            return;
+        }
         let Some(forge) = self.forge else { return };
         let t = Tokens::get(ui.ctx());
         let title = match forge {
             crate::forge::Forge::GitHub | crate::forge::Forge::Gitea => "PULL REQUESTS",
             crate::forge::Forge::GitLab => "MERGE REQUESTS",
         };
-        let button = (!crate::enterprise::managed(ui.ctx())
+        let button = (crate::enterprise::permissions(ui.ctx()).pull_requests
             && matches!(
                 forge,
                 crate::forge::Forge::GitHub | crate::forge::Forge::Gitea

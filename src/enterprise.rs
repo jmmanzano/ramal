@@ -23,6 +23,51 @@ pub(crate) enum Mode {
 struct Policy {
     version: u32,
     companies: Vec<Company>,
+    #[serde(default)]
+    permissions: Permissions,
+    #[serde(default)]
+    branch_names: Option<Vec<String>>,
+}
+
+/// Omitted permissions retain the behavior of existing version 1 policies.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct Permissions {
+    pub avatars: bool,
+    pub updates: bool,
+    pub background_fetch: bool,
+    pub pull_requests: bool,
+    pub clone_credentials: bool,
+    pub personal_ai: bool,
+    pub enterprise_ai: bool,
+}
+
+impl Default for Permissions {
+    fn default() -> Self {
+        Self {
+            avatars: false,
+            updates: false,
+            background_fetch: false,
+            pull_requests: false,
+            clone_credentials: false,
+            personal_ai: false,
+            enterprise_ai: true,
+        }
+    }
+}
+
+impl Permissions {
+    fn personal() -> Self {
+        Self {
+            avatars: true,
+            updates: true,
+            background_fetch: true,
+            pull_requests: true,
+            clone_credentials: true,
+            personal_ai: true,
+            enterprise_ai: false,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -31,6 +76,8 @@ struct Company {
     id: String,
     name: String,
     git_emails: Vec<String>,
+    #[serde(default)]
+    ai_emails: Option<Vec<String>>,
     repositories: Vec<String>,
     provider: Option<Provider>,
     #[serde(alias = "ollama_url")]
@@ -80,6 +127,7 @@ pub(crate) struct Target {
     pub company: String,
     pub destination: Destination,
     pub model: Option<String>,
+    pub ai_emails: Option<Vec<String>>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -188,6 +236,26 @@ fn service_url(value: &str, allow_loopback_http: bool) -> Option<Url> {
 }
 
 impl Company {
+    fn effective_model(&self) -> Option<String> {
+        self.model.as_ref().map(|model| {
+            let trimmed = model.trim();
+            // Codex displays OpenAI model slugs with capital letters in the picker.
+            // Keep other providers and custom identifiers unchanged.
+            if matches!(self.provider, Some(Provider::Codex))
+                && trimmed
+                    .get(..4)
+                    .is_some_and(|p| p.eq_ignore_ascii_case("gpt-"))
+                && trimmed
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+            {
+                trimmed.to_ascii_lowercase()
+            } else {
+                trimmed.to_owned()
+            }
+        })
+    }
+
     fn destination(&self) -> Option<Destination> {
         if self.model.as_deref().is_some_and(|model| {
             model.trim().is_empty()
@@ -226,11 +294,29 @@ impl Company {
     }
 }
 
-pub(crate) fn path() -> PathBuf {
+fn machine_path() -> PathBuf {
     #[cfg(windows)]
     return PathBuf::from(r"C:\ProgramData\Ramal\enterprise.json");
     #[cfg(not(windows))]
     PathBuf::from("/etc/ramal/enterprise.json")
+}
+
+fn user_path() -> Option<PathBuf> {
+    eframe::storage_dir("ramal").map(|dir| dir.join("enterprise.json"))
+}
+
+/// A machine policy takes precedence when present. The ordinary application may
+/// otherwise use an explicitly imported user policy.
+pub(crate) fn machine_policy_present() -> bool {
+    !matches!(std::fs::symlink_metadata(machine_path()), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+}
+
+pub(crate) fn path() -> PathBuf {
+    if machine_policy_present() {
+        machine_path()
+    } else {
+        user_path().unwrap_or_else(machine_path)
+    }
 }
 
 fn load(path: &Path) -> Result<Option<Policy>, &'static str> {
@@ -245,7 +331,7 @@ fn load(path: &Path) -> Result<Option<Policy>, &'static str> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        if metadata.uid() != 0 || metadata.mode() & 0o022 != 0 {
+        if path == machine_path() && (metadata.uid() != 0 || metadata.mode() & 0o022 != 0) {
             return Err(INVALID_POLICY);
         }
     }
@@ -256,9 +342,21 @@ fn load(path: &Path) -> Result<Option<Policy>, &'static str> {
     if bytes.len() as u64 > MAX_POLICY {
         return Err(INVALID_POLICY);
     }
-    let policy: Policy = serde_json::from_slice(&bytes).map_err(|_| INVALID_POLICY)?;
+    Ok(Some(parse_policy(&bytes)?))
+}
+
+fn parse_policy(bytes: &[u8]) -> Result<Policy, &'static str> {
+    if bytes.len() as u64 > MAX_POLICY {
+        return Err(INVALID_POLICY);
+    }
+    let policy: Policy = serde_json::from_slice(bytes).map_err(|_| INVALID_POLICY)?;
     let mut ids = std::collections::HashSet::new();
     if policy.version != 1
+        || policy.branch_names.as_ref().is_some_and(|rules| {
+            rules
+                .iter()
+                .any(|rule| !crate::branch_names::valid_rule(rule))
+        })
         || policy.companies.iter().any(|company| {
             company.id.is_empty()
                 || !company
@@ -275,6 +373,16 @@ fn load(path: &Path) -> Result<Option<Policy>, &'static str> {
                             .bytes()
                             .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
                 })
+                || company.ai_emails.as_ref().is_some_and(|emails| {
+                    !matches!(company.provider, Some(Provider::Codex))
+                        || emails.is_empty()
+                        || emails.iter().any(|email| {
+                            !email.contains('@')
+                                || email
+                                    .bytes()
+                                    .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+                        })
+                })
                 || company.repositories.is_empty()
                 || company.repositories.iter().any(|rule| {
                     Repository::parse(rule.strip_suffix("/*").unwrap_or(rule)).is_none()
@@ -283,18 +391,70 @@ fn load(path: &Path) -> Result<Option<Policy>, &'static str> {
     {
         return Err(INVALID_POLICY);
     }
-    Ok(Some(policy))
+    Ok(policy)
+}
+
+pub(crate) fn import_user_policy(source: &Path) -> Result<(), String> {
+    if machine_policy_present() {
+        return Err("A machine enterprise policy is installed.".into());
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(source)
+        .and_then(|file| file.take(MAX_POLICY + 1).read_to_end(&mut bytes))
+        .map_err(|e| e.to_string())?;
+    parse_policy(&bytes)?;
+    let target = user_path().ok_or("Could not find the application data directory.")?;
+    let parent = target.parent().ok_or(INVALID_POLICY)?;
+    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let temp = parent.join(format!("enterprise-import-{}.tmp", std::process::id()));
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .map_err(|e| e.to_string())?;
+    let result = file.write_all(&bytes).and_then(|_| file.sync_all());
+    drop(file);
+    let result = result.and_then(|_| std::fs::rename(&temp, &target));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result.map_err(|e| e.to_string())
+}
+
+pub(crate) fn remove_user_policy() -> Result<(), String> {
+    if machine_policy_present() {
+        return Err("A machine enterprise policy is installed.".into());
+    }
+    let target = user_path().ok_or("Could not find the application data directory.")?;
+    match std::fs::remove_file(target) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 pub(crate) fn initialize(ctx: &egui::Context) {
-    let mode = match load(&path()) {
-        Ok(None) => Mode::Personal,
-        Ok(Some(policy)) => Mode::Managed(policy.companies.into_iter().map(|c| c.name).collect()),
-        Err(_) => Mode::Blocked,
+    let (mode, permissions, names) = match load(&path()) {
+        Ok(None) => (Mode::Personal, Permissions::personal(), None),
+        Ok(Some(policy)) => (
+            Mode::Managed(policy.companies.into_iter().map(|c| c.name).collect()),
+            policy.permissions,
+            policy.branch_names,
+        ),
+        Err(_) => (
+            Mode::Blocked,
+            Permissions {
+                enterprise_ai: false,
+                ..Permissions::default()
+            },
+            None,
+        ),
     };
     ctx.data_mut(|d| {
-        d.insert_temp(mode_id(), !matches!(mode, Mode::Personal));
         d.insert_temp(mode_id(), mode);
+        d.insert_temp(mode_id(), permissions);
+        d.insert_temp(mode_id(), names);
     });
 }
 
@@ -307,12 +467,22 @@ pub(crate) fn mode(ctx: &egui::Context) -> Mode {
         .unwrap_or(Mode::Personal)
 }
 
-pub(crate) fn managed(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(mode_id())).unwrap_or(false)
+pub(crate) fn permissions(ctx: &egui::Context) -> Permissions {
+    ctx.data(|d| d.get_temp::<Permissions>(mode_id()))
+        .unwrap_or_else(Permissions::personal)
+}
+
+pub(crate) fn branch_names(ctx: &egui::Context) -> Option<Vec<String>> {
+    ctx.data(|d| d.get_temp::<Option<Vec<String>>>(mode_id()))
+        .flatten()
 }
 
 pub(crate) fn personal_ai_allowed() -> bool {
-    matches!(load(&path()), Ok(None))
+    match load(&path()) {
+        Ok(None) => true,
+        Ok(Some(policy)) => policy.permissions.personal_ai,
+        Err(_) => false,
+    }
 }
 
 impl Policy {
@@ -348,13 +518,17 @@ impl Policy {
             id: company.id.clone(),
             company: company.name.clone(),
             destination: company.destination().ok_or(INVALID_POLICY)?,
-            model: company.model.clone(),
+            model: company.effective_model(),
+            ai_emails: company.ai_emails.clone(),
         })
     }
 }
 
 pub(crate) fn authorize(repo: &Path) -> Result<Target, String> {
     let policy = load(&path())?.ok_or(INVALID_POLICY)?;
+    if !policy.permissions.enterprise_ai {
+        return Err("Enterprise AI is disabled by the policy.".into());
+    }
     let urls = crate::git::effective_remote_urls(repo).map_err(|_| NO_PROFILE)?;
     let author = crate::git::effective_email(repo, "GIT_AUTHOR_IDENT").ok_or(WRONG_IDENTITY)?;
     let committer =
@@ -403,6 +577,37 @@ pub(crate) fn token(target: &Target) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn policy_permissions_and_branch_rules_are_optional_and_validated() -> Result<(), &'static str>
+    {
+        let legacy = parse_policy(br#"{"version":1,"companies":[]}"#)?;
+        assert_eq!(legacy.permissions, Permissions::default());
+        assert!(legacy.branch_names.is_none());
+        let config = parse_policy(
+            br#"{
+            "version":1,"companies":[],
+            "permissions":{"pull_requests":true,"personal_ai":true,"enterprise_ai":false},
+            "branch_names":["main","feature/","fix/"]
+        }"#,
+        )?;
+        assert!(config.permissions.pull_requests);
+        assert!(config.permissions.personal_ai);
+        assert!(!config.permissions.enterprise_ai);
+        assert!(!config.permissions.avatars);
+        assert_eq!(
+            config.branch_names,
+            Some(vec!["main".into(), "feature/".into(), "fix/".into()])
+        );
+        assert!(
+            parse_policy(br#"{"version":1,"companies":[],"branch_names":["feature/*"]}"#).is_err()
+        );
+        assert!(
+            parse_policy(br#"{"version":1,"companies":[],"permissions":{"unknown":true}}"#)
+                .is_err()
+        );
+        Ok(())
+    }
+
     use super::*;
 
     fn example_policy() -> Result<Policy, serde_json::Error> {
@@ -567,5 +772,40 @@ mod tests {
             assert!(company.destination().is_none());
         }
         Ok(())
+    }
+
+    #[test]
+    fn codex_uses_the_canonical_gpt_slug_without_changing_custom_models()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut policy = example_policy()?;
+        policy.companies[0].model = Some(" GPT-6-Luna ".into());
+        let target = policy.company(
+            &["https://git.example/group/repo.git".into()],
+            "dev@a.example",
+            "dev@a.example",
+        )?;
+        assert_eq!(target.model.as_deref(), Some("gpt-6-luna"));
+        policy.companies[0].model = Some("Custom/Model-A".into());
+        assert_eq!(
+            policy.companies[0].effective_model().as_deref(),
+            Some("Custom/Model-A")
+        );
+        policy.companies[0].provider = Some(Provider::Copilot);
+        policy.companies[0].model = Some("GPT-6-Luna".into());
+        assert_eq!(
+            policy.companies[0].effective_model().as_deref(),
+            Some("GPT-6-Luna")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn ai_email_rules_require_codex_and_valid_addresses() {
+        let valid = br#"{"version":1,"companies":[{"id":"a","name":"A","git_emails":["dev@example.com"],"ai_emails":["ai@example.com"],"repositories":["https://git.example/group/repo"],"provider":"codex"}]}"#;
+        assert!(parse_policy(valid).is_ok());
+        let invalid = String::from_utf8_lossy(valid).replace("\"codex\"", "\"copilot\"");
+        assert!(parse_policy(invalid.as_bytes()).is_err());
+        let invalid = String::from_utf8_lossy(valid).replace("ai@example.com", "invalid");
+        assert!(parse_policy(invalid.as_bytes()).is_err());
     }
 }

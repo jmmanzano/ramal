@@ -229,7 +229,7 @@ impl App {
             branch_filters: saved.branch_filters,
         };
         app.apply_theme(ctx);
-        if !crate::enterprise::managed(ctx)
+        if crate::enterprise::permissions(ctx).updates
             && saved.settings.check_updates
             && git::now() - saved.update_checked > update::INTERVAL
         {
@@ -1115,13 +1115,10 @@ impl App {
             return;
         };
         let t = Tokens::get(ctx);
-        let managed = crate::enterprise::managed(ctx);
-        let frame = theme::modal_frame(ctx, t);
+        let managed = !crate::enterprise::permissions(ctx).clone_credentials;
         let mut submit = false;
         let mut cancel = false;
-        let resp = egui::Modal::new(egui::Id::new("clone-dialog"))
-            .frame(frame)
-            .backdrop_color(egui::Color32::from_black_alpha(110))
+        let resp = theme::modal(ctx, egui::Id::new("clone-dialog"))
             .show(ctx, |ui| {
                 ui.set_width(460.0);
                 ui.label(RichText::new(crate::i18n::tr("Clone repository")).font(theme::semibold(15.0)));
@@ -1288,7 +1285,7 @@ impl App {
                 if let Some(form) = self
                     .cloning_form
                     .take()
-                    .filter(|f| f.auth && !crate::enterprise::managed(ctx))
+                    .filter(|f| f.auth && crate::enterprise::permissions(ctx).clone_credentials)
                     && let Some(Tab::Repo(repo)) = self.tabs.get_mut(self.active)
                 {
                     repo.set_credentials(git::Credentials {
@@ -1298,23 +1295,24 @@ impl App {
                 }
             }
             // Back to the form, asking for credentials.
-            Err(e) if git::is_auth_error(&e) => {
-                match self.cloning_form.take() {
-                    Some(mut form) => {
-                        form.error = Some(if crate::enterprise::managed(ctx) {
-                            crate::i18n::tr("Authenticate using the company's Git credential manager or SSH agent.").to_owned()
-                        } else if form.auth {
-                            "Those credentials were refused.".to_owned()
-                        } else {
-                            "This repository needs you to sign in.".to_owned()
-                        });
-                        form.auth = !crate::enterprise::managed(ctx);
-                        form.password.clear();
-                        self.clone_form = Some(form);
-                    }
-                    None => self.error = Some(format!("Clone failed: {e}")),
+            Err(e) if git::is_auth_error(&e) => match self.cloning_form.take() {
+                Some(mut form) => {
+                    form.error = Some(if !crate::enterprise::permissions(ctx).clone_credentials {
+                        crate::i18n::tr(
+                            "Authenticate using the company's Git credential manager or SSH agent.",
+                        )
+                        .to_owned()
+                    } else if form.auth {
+                        "Those credentials were refused.".to_owned()
+                    } else {
+                        "This repository needs you to sign in.".to_owned()
+                    });
+                    form.auth = crate::enterprise::permissions(ctx).clone_credentials;
+                    form.password.clear();
+                    self.clone_form = Some(form);
                 }
-            }
+                None => self.error = Some(format!("Clone failed: {e}")),
+            },
             Err(e) => self.error = Some(format!("Clone failed: {e}")),
         }
         self.cloning_form = None;
@@ -1525,7 +1523,7 @@ impl eframe::App for App {
         }
         if self.pending_import.is_some() || self.confirm_settings_reset {
             let importing = self.pending_import.is_some();
-            egui::Modal::new(egui::Id::new("confirm-global-settings"))
+            theme::modal(&ctx, egui::Id::new("confirm-global-settings"))
                 .show(&ctx, |ui| {
                     ui.heading(crate::i18n::tr(if importing { "Import settings?" } else { "Reset global settings?" }));
                     ui.label(crate::i18n::tr(if importing { "This replaces your portable global preferences. Repository settings and machine-specific settings are kept." } else { "This restores global settings to their defaults. Repository settings are kept. Restart Ramal to apply Git and SSH changes." }));
@@ -2142,62 +2140,58 @@ impl App {
             return;
         };
         let t = Tokens::get(ctx);
-        let frame = theme::modal_frame(ctx, t);
         let confirm = request.is_confirmation();
         let mut answer: Option<Option<String>> = None;
-        let resp = egui::Modal::new(egui::Id::new("askpass"))
-            .frame(frame)
-            .backdrop_color(egui::Color32::from_black_alpha(110))
-            .show(ctx, |ui| {
-                ui.set_width(460.0);
-                ui.horizontal(|ui| {
-                    icons::inline(ui, "server", 16.0, t.icon);
-                    let title = if confirm {
-                        "Trust this host?"
-                    } else if request.prompt.to_lowercase().contains("passphrase") {
-                        "SSH asks for your key's passphrase"
-                    } else {
-                        "SSH asks for a password"
-                    };
-                    ui.label(RichText::new(title).font(theme::semibold(15.0)));
-                });
-                ui.add_space(8.0);
-                ui.label(RichText::new(&request.prompt).color(t.text_dim));
-                ui.add_space(10.0);
-                if !confirm {
-                    let field = ui.add(
-                        egui::TextEdit::singleline(typed)
-                            .password(true)
-                            .desired_width(f32::INFINITY),
-                    );
-                    if !field.has_focus() {
-                        field.request_focus();
-                    }
-                    if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                        answer = Some(Some(typed.clone()));
-                    }
-                    ui.add_space(10.0);
-                }
-                ui.horizontal(|ui| {
-                    let ok = if confirm {
-                        crate::i18n::tr("Trust and connect")
-                    } else {
-                        "OK"
-                    };
-                    let primary =
-                        egui::Button::new(RichText::new(ok).color(t.accent_text)).fill(t.accent);
-                    if ui.add(primary).clicked() {
-                        answer = Some(Some(if confirm {
-                            "yes".to_owned()
-                        } else {
-                            typed.clone()
-                        }));
-                    }
-                    if ui.button(crate::i18n::tr("Cancel")).clicked() {
-                        answer = Some(None);
-                    }
-                });
+        let resp = theme::modal(ctx, egui::Id::new("askpass")).show(ctx, |ui| {
+            ui.set_width(460.0);
+            ui.horizontal(|ui| {
+                icons::inline(ui, "server", 16.0, t.icon);
+                let title = if confirm {
+                    "Trust this host?"
+                } else if request.prompt.to_lowercase().contains("passphrase") {
+                    "SSH asks for your key's passphrase"
+                } else {
+                    "SSH asks for a password"
+                };
+                ui.label(RichText::new(title).font(theme::semibold(15.0)));
             });
+            ui.add_space(8.0);
+            ui.label(RichText::new(&request.prompt).color(t.text_dim));
+            ui.add_space(10.0);
+            if !confirm {
+                let field = ui.add(
+                    egui::TextEdit::singleline(typed)
+                        .password(true)
+                        .desired_width(f32::INFINITY),
+                );
+                if !field.has_focus() {
+                    field.request_focus();
+                }
+                if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                    answer = Some(Some(typed.clone()));
+                }
+                ui.add_space(10.0);
+            }
+            ui.horizontal(|ui| {
+                let ok = if confirm {
+                    crate::i18n::tr("Trust and connect")
+                } else {
+                    "OK"
+                };
+                let primary =
+                    egui::Button::new(RichText::new(ok).color(t.accent_text)).fill(t.accent);
+                if ui.add(primary).clicked() {
+                    answer = Some(Some(if confirm {
+                        "yes".to_owned()
+                    } else {
+                        typed.clone()
+                    }));
+                }
+                if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                    answer = Some(None);
+                }
+            });
+        });
         if resp.should_close() && answer.is_none() {
             answer = Some(None);
         }
@@ -2213,41 +2207,35 @@ impl App {
             return;
         }
         let t = Tokens::get(ctx);
-        let frame = theme::modal_frame(ctx, t);
         let mut close = false;
         let mut detach = false;
-        let resp = egui::Modal::new(egui::Id::new("manual"))
-            .frame(frame)
-            .backdrop_color(egui::Color32::from_black_alpha(110))
-            .show(ctx, |ui| {
-                ui.set_width(640.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(crate::i18n::tr("Manual")).font(theme::semibold(16.0)));
-                    ui.label(
-                        RichText::new(format!("ramal {}", update::CURRENT)).color(t.text_faint),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icons::small_button(ui, "x", "Close (Esc)").clicked() {
-                            close = true;
-                        }
-                    });
+        let resp = theme::modal(ctx, egui::Id::new("manual")).show(ctx, |ui| {
+            ui.set_width(640.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(crate::i18n::tr("Manual")).font(theme::semibold(16.0)));
+                ui.label(RichText::new(format!("ramal {}", update::CURRENT)).color(t.text_faint));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if icons::small_button(ui, "x", "Close (Esc)").clicked() {
+                        close = true;
+                    }
                 });
-                crate::manual::navigation(ui, &mut self.manual_help);
-                if self.manual_help.situations
-                    && ui
-                        .button(crate::i18n::tr("Open help in a separate window"))
-                        .clicked()
-                {
-                    detach = true;
-                }
-                let max = (ctx.content_rect().height() - 140.0).max(240.0);
-                egui::ScrollArea::vertical()
-                    .id_salt(("manual-scroll", self.manual_help.situations))
-                    .auto_shrink([false, false])
-                    .max_height(max)
-                    .min_scrolled_height(max)
-                    .show(ui, |ui| crate::manual::contents(ui, &mut self.manual_help));
             });
+            crate::manual::navigation(ui, &mut self.manual_help);
+            if self.manual_help.situations
+                && ui
+                    .button(crate::i18n::tr("Open help in a separate window"))
+                    .clicked()
+            {
+                detach = true;
+            }
+            let max = (ctx.content_rect().height() - 140.0).max(240.0);
+            egui::ScrollArea::vertical()
+                .id_salt(("manual-scroll", self.manual_help.situations))
+                .auto_shrink([false, false])
+                .max_height(max)
+                .min_scrolled_height(max)
+                .show(ui, |ui| crate::manual::contents(ui, &mut self.manual_help));
+        });
         if detach {
             self.help_window_open = true;
         }
