@@ -850,7 +850,7 @@ impl RepoTab {
             self.work_tree(ui, acts, &root, selected, staged, head, "");
         } else {
             for f in files {
-                self.selectable_work_row(ui, acts, f, selected, staged, head, false);
+                self.selectable_work_row(ui, acts, f, selected, staged, head, false, false);
             }
         }
     }
@@ -903,8 +903,20 @@ impl RepoTab {
                 self.work_tree(ui, acts, folder, selected, staged, head, &path);
             });
         }
+        if !tree.files.is_empty() && (!parent.is_empty() || !tree.folders.is_empty()) {
+            ui.add_space(3.0);
+        }
         for f in &tree.files {
-            self.selectable_work_row(ui, acts, f, selected, staged, head, true);
+            self.selectable_work_row(
+                ui,
+                acts,
+                f,
+                selected,
+                staged,
+                head,
+                true,
+                !parent.is_empty(),
+            );
         }
     }
 
@@ -918,9 +930,13 @@ impl RepoTab {
         staged: bool,
         head: &str,
         tree: bool,
+        nested: bool,
     ) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
+            if nested {
+                ui.add_space(TREE_INDENT);
+            }
             let mut checked = selected.contains(&f.path);
             if ui
                 .checkbox(&mut checked, "")
