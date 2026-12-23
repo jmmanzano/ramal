@@ -734,6 +734,9 @@ impl RepoTab {
                 ui.collapsing(crate::i18n::tr("Repository branch styles"), |ui| {
                     self.branch_styles_settings(ui)
                 });
+                ui.collapsing(crate::i18n::tr("Repository branch names"), |ui| {
+                    self.branch_names_settings(ui)
+                });
                 ui.collapsing(crate::i18n::tr("Repository branch priorities"), |ui| {
                     self.branch_priorities_settings(ui)
                 });
@@ -766,6 +769,7 @@ impl RepoTab {
         for name in [
             "branch-styles.json",
             "branch-priorities.json",
+            "branch-names.json",
             "author-colors.json",
             "task-link.json",
         ] {
@@ -786,6 +790,11 @@ impl RepoTab {
                     self.branch_priorities = None;
                     self.branch_priorities_error = None;
                     self.branch_priorities_load_failed = false;
+                }
+                "branch-names.json" => {
+                    self.branch_names = None;
+                    self.branch_names_error = None;
+                    self.branch_names_load_failed = false;
                 }
                 "author-colors.json" => {
                     self.author_colors = Default::default();
@@ -811,6 +820,47 @@ impl RepoTab {
         };
         self.repo_git_error = None;
         self.repo_settings_reset_error = (!errors.is_empty()).then(|| errors.join("\n"));
+    }
+
+    fn branch_names_settings(&mut self, ui: &mut Ui) {
+        let global = Settings::get(ui.ctx()).branch_names;
+        let mut enabled = self.branch_names.is_some();
+        if ui
+            .add_enabled(
+                !self.branch_names_load_failed,
+                egui::Checkbox::new(&mut enabled, crate::i18n::tr("Use repository branch names")),
+            )
+            .changed()
+        {
+            self.branch_names = enabled.then(|| global.clone());
+        }
+        if let Some(rules) = &mut self.branch_names {
+            crate::branch_names::editor(ui, rules);
+        } else {
+            ui.label(crate::i18n::tr("Using global branch names."));
+        }
+        if ui
+            .add_enabled(
+                !self.branch_names_load_failed,
+                egui::Button::new(crate::i18n::tr("Save repository branch names")),
+            )
+            .clicked()
+        {
+            self.branch_names_error = self
+                .branch_style_path
+                .as_ref()
+                .ok_or_else(|| crate::i18n::tr("Could not find the Git directory").to_owned())
+                .and_then(|path| {
+                    crate::branch_styles::save_priorities(
+                        &path.with_file_name("branch-names.json"),
+                        &self.branch_names,
+                    )
+                })
+                .err();
+        }
+        if let Some(error) = &self.branch_names_error {
+            ui.colored_label(Tokens::get(ui.ctx()).danger, error);
+        }
     }
 
     fn branch_priorities_settings(&mut self, ui: &mut Ui) {

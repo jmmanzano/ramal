@@ -89,6 +89,8 @@ The commit context menu offers visible remote branches pointing to it for checko
 
 **Branches, remotes, worktrees, stashes and tags** (left)
 
+When creating branches, choose a configured exact name or prefix. Names accept ASCII letters, digits and hyphens, and cannot begin with a hyphen. Configure the global list in Settings or override it in repository settings. Repository rules are stored in `ramal/branch-names.json` in the common Git directory. The selection also applies to branches created with a worktree. Existing branches keep their names.
+
 Branches are grouped by their first name component (such as `feature/` or `release/`). Groups can be collapsed, and remote branches are grouped within each remote. Open a group header’s context menu to delete the group. The confirmation shows the number of branches. Local branches checked out in worktrees are skipped. Local deletion checks whether branches are merged and offers a force option. Successful local deletions can be undone even if some branches could not be deleted. Remote groups can be deleted from the server with confirmation.
 
 - Local branches show ahead and behind counts. Their menus can check out (including in another worktree), fast-forward, merge or rebase onto the current branch, push, create a pull request, rename or delete.

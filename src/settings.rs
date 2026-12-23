@@ -136,6 +136,7 @@ pub struct Settings {
     pub profiles: Vec<Profile>,
     pub branch_styles: Vec<crate::branch_styles::Rule>,
     pub branch_priorities: Vec<String>,
+    pub branch_names: Vec<String>,
     pub task_templates: Vec<crate::task_links::Template>,
 }
 
@@ -176,6 +177,7 @@ impl Default for Settings {
             profiles: Vec::new(),
             branch_styles: Vec::new(),
             branch_priorities: crate::branch_styles::default_priorities(),
+            branch_names: crate::branch_names::defaults(),
             task_templates: Vec::new(),
         }
     }
@@ -399,6 +401,12 @@ impl Settings {
             .id_salt("settings-branch-priorities")
             .show(ui, |ui| {
                 crate::branch_styles::priorities_editor(ui, &mut self.branch_priorities)
+            });
+
+        egui::CollapsingHeader::new(crate::i18n::tr("GLOBAL BRANCH NAMES"))
+            .id_salt("settings-branch-names")
+            .show(ui, |ui| {
+                crate::branch_names::editor(ui, &mut self.branch_names)
             });
 
         egui::CollapsingHeader::new(crate::i18n::tr("TASK LINKS"))

@@ -5,6 +5,7 @@ pub mod askpass;
 mod author_colors;
 mod avatars;
 mod branch_history;
+mod branch_names;
 mod branch_styles;
 mod code_theme;
 mod commit_ai;

@@ -68,6 +68,7 @@ const FEATURES: &[(&str, &[&str])] = &[
     (
         "Graph",
         &[
+            "When creating a branch, select a configured name or prefix. The suffix accepts ASCII letters, numbers and hyphens and cannot start with a hyphen. Configure the global list in Settings or override it in repository settings; the same rules apply when creating a worktree branch.",
             "In the branch timeline, background and line colours distinguish commits reachable from loaded remote-tracking refs from other local commits. This depends on the available history and the last fetch. Remote branches in the sidebar are collapsed by default.",
             "In Settings › Global branch priorities, order branch name patterns to choose which branch owns shared history in the branch timeline. In Repository settings › Repository branch priorities, enable and save a separate list to override the global one.",
             "A double line with a diamond connects branches pointing to the same commit; hover over the diamond to see the branch names.",

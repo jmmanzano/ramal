@@ -1100,3 +1100,15 @@ No changes between the selected branches.	No hay cambios entre las ramas selecci
 The diff exceeds the configured AI limit.	El diff supera el límite configurado para la IA.
 AI generation failed.	Falló la generación con IA.
 Original: {original} bytes · AI: {compact} bytes · Saved: {saved}%	Original: {original} bytes · IA: {compact} bytes · Ahorro: {saved}%
+GLOBAL BRANCH NAMES	NOMBRES DE RAMA GLOBALES
+Repository branch names	Nombres de rama del repositorio
+Use repository branch names	Usar nombres de rama del repositorio
+Using global branch names.	Se usan los nombres de rama globales.
+Save repository branch names	Guardar nombres de rama del repositorio
+Use exact names such as main or prefixes ending in / such as feature/. Letters, numbers and hyphens are allowed.	Usa nombres exactos como main o prefijos terminados en / como feature/. Se permiten letras, números y guiones.
+Invalid branch rule	Regla de rama no válida
+Restore default branch names	Restablecer nombres de rama predeterminados
+No valid branch names configured	No hay nombres de rama válidos configurados
+Branch name	Nombre de la rama
+Use letters, numbers and hyphens; the name cannot start with a hyphen.	Usa letras, números y guiones. El nombre no puede empezar por guion.
+When creating a branch, select a configured name or prefix. The suffix accepts ASCII letters, numbers and hyphens and cannot start with a hyphen. Configure the global list in Settings or override it in repository settings; the same rules apply when creating a worktree branch.	Al crear una rama, selecciona un nombre o prefijo configurado. El sufijo admite letras ASCII, números y guiones y no puede empezar por guion. Configura la lista global en Ajustes o sustitúyela en la configuración del repositorio. Las mismas reglas se aplican al crear una rama para un worktree.

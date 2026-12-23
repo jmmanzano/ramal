@@ -15,6 +15,7 @@ pub enum Dialog {
         /// How to show `at` (branch name or short hash).
         at_label: String,
         name: String,
+        prefix: String,
         checkout: bool,
         focus: bool,
     },
@@ -42,6 +43,7 @@ pub enum Dialog {
         new_branch: bool,
         branch: String,
         new_name: String,
+        new_prefix: String,
         /// Where a new branch starts (HEAD's commit).
         base: String,
         focus: bool,
@@ -122,6 +124,7 @@ impl Dialog {
             at: at.to_owned(),
             at_label: at_label.to_owned(),
             name: String::new(),
+            prefix: String::new(),
             checkout: true,
             focus: true,
         }
@@ -232,6 +235,7 @@ impl Dialog {
             new_branch: branch.is_none(),
             branch: branch.unwrap_or_default().to_owned(),
             new_name: String::new(),
+            new_prefix: String::new(),
             base: base.to_owned(),
             focus: true,
         };
@@ -248,13 +252,14 @@ impl Dialog {
             new_branch,
             branch,
             new_name,
+            new_prefix,
             ..
         } = self
         {
             let name = if *new_branch {
-                new_name.as_str()
+                format!("{new_prefix}{new_name}")
             } else {
-                branch.as_str()
+                branch.clone()
             };
             let repo_name = repo
                 .file_name()
@@ -289,6 +294,13 @@ enum Outcome {
 impl RepoTab {
     pub(super) fn dialogs(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
         let pr_remote = self.default_remote();
+        let branch_rules = if self.branch_names_load_failed {
+            Vec::new()
+        } else {
+            self.branch_names
+                .clone()
+                .unwrap_or_else(|| crate::settings::Settings::get(ctx).branch_names)
+        };
         let Some(dialog) = &mut self.dialog else {
             return;
         };
@@ -314,36 +326,39 @@ impl RepoTab {
                     at,
                     at_label,
                     name,
+                    prefix,
                     checkout,
                     focus,
                 } => {
                     ui.label(RichText::new(crate::i18n::tr("Create branch")).font(theme::semibold(15.0)));
                     ui.label(RichText::new(crate::i18n::message("Starting at {ref}", &[("ref", at_label)])).color(t.text_dim));
                     ui.add_space(10.0);
-                    let edit = ui.add(
-                        egui::TextEdit::singleline(name)
-                            .hint_text("feature/my-branch")
-                            .desired_width(f32::INFINITY)
-                            .margin(egui::Margin::symmetric(8, 6)),
-                    );
-                    if *focus {
-                        edit.request_focus();
-                        *focus = false;
+                    let options: Vec<&str> = branch_rules.iter().map(String::as_str).filter(|rule| crate::branch_names::valid_rule(rule)).collect();
+                    if !options.contains(&prefix.as_str()) { *prefix = options.first().copied().unwrap_or_default().to_owned(); }
+                    egui::ComboBox::from_id_salt("branch-name-prefix")
+                        .selected_text(if prefix.is_empty() { crate::i18n::tr("No valid branch names configured") } else { prefix.as_str() })
+                        .show_ui(ui, |ui| {
+                            for option in &options { ui.selectable_value(prefix, (*option).to_owned(), *option); }
+                        });
+                    if prefix.ends_with('/') {
+                        let edit = ui.add(egui::TextEdit::singleline(name)
+                            .hint_text(crate::i18n::tr("Branch name"))
+                            .desired_width(f32::INFINITY).margin(egui::Margin::symmetric(8, 6)));
+                        if *focus { edit.request_focus(); *focus = false; }
                     }
-                    // Spaces are never valid in a branch name; typing one gives a dash.
-                    if name.contains(' ') {
-                        *name = name.replace(' ', "-");
+                    let valid = crate::branch_names::valid_name(prefix, if prefix.ends_with('/') { name } else { "" });
+                    if !valid && !name.is_empty() {
+                        ui.colored_label(t.warning, crate::i18n::tr("Use letters, numbers and hyphens; the name cannot start with a hyphen."));
                     }
                     ui.add_space(6.0);
                     ui.checkbox(checkout, crate::i18n::tr("Check it out"));
                     ui.add_space(12.0);
-                    let valid = !name.trim().is_empty();
                     let mut outcome = Outcome::Open;
                     ui.horizontal(|ui| {
                         if widgets::primary_button(ui, "Create", valid, 90.0).clicked()
                             || (enter && valid)
                         {
-                            let name = name.trim().to_owned();
+                            let name = if prefix.ends_with('/') { format!("{prefix}{name}") } else { prefix.clone() };
                             let source = local.iter().find(|b| b.name == previous).map(|b| b.name.clone());
                             crate::branch_history::record_created(&self.path, &name, at, source);
                             let args: Vec<String> = if *checkout {
@@ -429,6 +444,7 @@ impl RepoTab {
                     new_branch,
                     branch,
                     new_name,
+                    new_prefix,
                     base,
                     focus,
                     ..
@@ -450,20 +466,20 @@ impl RepoTab {
                     });
                     ui.add_space(4.0);
                     if *new_branch {
-                        let edit = ui.add(
-                            egui::TextEdit::singleline(new_name)
-                                .hint_text("feature/my-branch")
-                                .desired_width(f32::INFINITY)
-                                .margin(egui::Margin::symmetric(8, 6)),
-                        );
-                        if *focus {
-                            edit.request_focus();
-                            *focus = false;
+                        let options: Vec<&str> = branch_rules.iter().map(String::as_str).filter(|rule| crate::branch_names::valid_rule(rule)).collect();
+                        if !options.contains(&new_prefix.as_str()) { *new_prefix = options.first().copied().unwrap_or_default().to_owned(); }
+                        egui::ComboBox::from_id_salt("worktree-branch-prefix")
+                            .selected_text(if new_prefix.is_empty() { crate::i18n::tr("No valid branch names configured") } else { new_prefix.as_str() })
+                            .show_ui(ui, |ui| { for option in &options { changed |= ui.selectable_value(new_prefix, (*option).to_owned(), *option).changed(); } });
+                        if new_prefix.ends_with('/') {
+                            let edit = ui.add(egui::TextEdit::singleline(new_name).hint_text(crate::i18n::tr("Branch name")).desired_width(f32::INFINITY).margin(egui::Margin::symmetric(8, 6)));
+                            if *focus { edit.request_focus(); *focus = false; }
+                            changed |= edit.changed();
+                            if !new_name.is_empty() && !crate::branch_names::valid_name(new_prefix, new_name) {
+                                ui.colored_label(t.warning, crate::i18n::tr("Use letters, numbers and hyphens; the name cannot start with a hyphen."));
+                            }
                         }
-                        if new_name.contains(' ') {
-                            *new_name = new_name.replace(' ', "-");
-                        }
-                        changed |= edit.changed();
+
                         ui.label(
                             RichText::new(format!(
                                 "Starting at HEAD ({})",
@@ -532,7 +548,7 @@ impl RepoTab {
                     });
                     ui.add_space(12.0);
                     let name_ok = if *new_branch {
-                        !new_name.trim().is_empty()
+                        crate::branch_names::valid_name(new_prefix, if new_prefix.ends_with('/') { new_name } else { "" })
                     } else {
                         !branch.is_empty()
                     };
@@ -548,7 +564,7 @@ impl RepoTab {
                                     "worktree".into(),
                                     "add".into(),
                                     "-b".into(),
-                                    new_name.trim().to_owned(),
+                                    if new_prefix.ends_with('/') { format!("{new_prefix}{new_name}") } else { new_prefix.clone() },
                                     path.clone(),
                                     base.clone(),
                                 ]
