@@ -15,8 +15,23 @@ pub enum Dialog {
         /// How to show `at` (branch name or short hash).
         at_label: String,
         name: String,
+        prefix: String,
         checkout: bool,
         focus: bool,
+    },
+    CherryPick {
+        hash: String,
+        include_source: bool,
+    },
+    DroppedCommit {
+        source: String,
+        tip: String,
+        branches: Vec<String>,
+        selected: usize,
+        merge: bool,
+        no_commit: bool,
+        include_source: bool,
+        source_is_merge: bool,
     },
     AddWorktree {
         /// The repository, to suggest a folder next to it.
@@ -28,6 +43,7 @@ pub enum Dialog {
         new_branch: bool,
         branch: String,
         new_name: String,
+        new_prefix: String,
         /// Where a new branch starts (HEAD's commit).
         base: String,
         focus: bool,
@@ -90,6 +106,16 @@ pub enum Dialog {
         draft: bool,
         focus: bool,
     },
+    CreatePublishedPr {
+        source_remote: String,
+        target_remote: String,
+        branch: String,
+        base: String,
+        title: String,
+        body: String,
+        focus: bool,
+        ai: PrAi,
+    },
 }
 
 impl Dialog {
@@ -98,8 +124,16 @@ impl Dialog {
             at: at.to_owned(),
             at_label: at_label.to_owned(),
             name: String::new(),
+            prefix: String::new(),
             checkout: true,
             focus: true,
+        }
+    }
+
+    pub fn cherry_pick(hash: &str) -> Self {
+        Dialog::CherryPick {
+            hash: hash.to_owned(),
+            include_source: true,
         }
     }
 
@@ -201,6 +235,7 @@ impl Dialog {
             new_branch: branch.is_none(),
             branch: branch.unwrap_or_default().to_owned(),
             new_name: String::new(),
+            new_prefix: String::new(),
             base: base.to_owned(),
             focus: true,
         };
@@ -217,13 +252,14 @@ impl Dialog {
             new_branch,
             branch,
             new_name,
+            new_prefix,
             ..
         } = self
         {
             let name = if *new_branch {
-                new_name.as_str()
+                format!("{new_prefix}{new_name}")
             } else {
-                branch.as_str()
+                branch.clone()
             };
             let repo_name = repo
                 .file_name()
@@ -258,6 +294,13 @@ enum Outcome {
 impl RepoTab {
     pub(super) fn dialogs(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
         let pr_remote = self.default_remote();
+        let branch_rules = if self.branch_names_load_failed {
+            Vec::new()
+        } else {
+            self.branch_names
+                .clone()
+                .unwrap_or_else(|| crate::settings::Settings::get(ctx).branch_names)
+        };
         let Some(dialog) = &mut self.dialog else {
             return;
         };
@@ -276,43 +319,46 @@ impl RepoTab {
             .clone()
             .unwrap_or_else(|| self.refs.head.clone());
         let response = modal.show(ctx, |ui| {
-            ui.set_width(380.0);
+            ui.set_width(if matches!(dialog, Dialog::CreatePublishedPr { .. }) { 500.0 } else { 380.0 });
             let enter = ui.input(|i| i.key_pressed(Key::Enter));
             match dialog {
                 Dialog::CreateBranch {
                     at,
                     at_label,
                     name,
+                    prefix,
                     checkout,
                     focus,
                 } => {
                     ui.label(RichText::new(crate::i18n::tr("Create branch")).font(theme::semibold(15.0)));
                     ui.label(RichText::new(crate::i18n::message("Starting at {ref}", &[("ref", at_label)])).color(t.text_dim));
                     ui.add_space(10.0);
-                    let edit = ui.add(
-                        egui::TextEdit::singleline(name)
-                            .hint_text("feature/my-branch")
-                            .desired_width(f32::INFINITY)
-                            .margin(egui::Margin::symmetric(8, 6)),
-                    );
-                    if *focus {
-                        edit.request_focus();
-                        *focus = false;
+                    let options: Vec<&str> = branch_rules.iter().map(String::as_str).filter(|rule| crate::branch_names::valid_rule(rule)).collect();
+                    if !options.contains(&prefix.as_str()) { *prefix = options.first().copied().unwrap_or_default().to_owned(); }
+                    egui::ComboBox::from_id_salt("branch-name-prefix")
+                        .selected_text(if prefix.is_empty() { crate::i18n::tr("No valid branch names configured") } else { prefix.as_str() })
+                        .show_ui(ui, |ui| {
+                            for option in &options { ui.selectable_value(prefix, (*option).to_owned(), *option); }
+                        });
+                    if prefix.ends_with('/') {
+                        let edit = ui.add(egui::TextEdit::singleline(name)
+                            .hint_text(crate::i18n::tr("Branch name"))
+                            .desired_width(f32::INFINITY).margin(egui::Margin::symmetric(8, 6)));
+                        if *focus { edit.request_focus(); *focus = false; }
                     }
-                    // Spaces are never valid in a branch name; typing one gives a dash.
-                    if name.contains(' ') {
-                        *name = name.replace(' ', "-");
+                    let valid = crate::branch_names::valid_name(prefix, if prefix.ends_with('/') { name } else { "" });
+                    if !valid && !name.is_empty() {
+                        ui.colored_label(t.warning, crate::i18n::tr("Use letters, numbers and hyphens; the name cannot start with a hyphen."));
                     }
                     ui.add_space(6.0);
                     ui.checkbox(checkout, crate::i18n::tr("Check it out"));
                     ui.add_space(12.0);
-                    let valid = !name.trim().is_empty();
                     let mut outcome = Outcome::Open;
                     ui.horizontal(|ui| {
                         if widgets::primary_button(ui, "Create", valid, 90.0).clicked()
                             || (enter && valid)
                         {
-                            let name = name.trim().to_owned();
+                            let name = if prefix.ends_with('/') { format!("{prefix}{name}") } else { prefix.clone() };
                             let source = local.iter().find(|b| b.name == previous).map(|b| b.name.clone());
                             crate::branch_history::record_created(&self.path, &name, at, source);
                             let args: Vec<String> = if *checkout {
@@ -341,12 +387,64 @@ impl RepoTab {
                     });
                     outcome
                 }
+                Dialog::CherryPick { hash, include_source } => {
+                    ui.label(RichText::new(crate::i18n::tr("Cherry-pick commit")).font(theme::semibold(15.0)));
+                    ui.label(RichText::new(hash.as_str()).font(theme::mono(12.0)).color(t.text_dim));
+                    ui.add_space(10.0);
+                    ui.checkbox(include_source, crate::i18n::tr("Include source commit reference"));
+                    ui.add_space(14.0);
+                    buttons(ui, "Cherry-pick", true, enter, || {
+                        let args = cherry_pick_args(hash, *include_source);
+                        Action::UndoableOps {
+                            label: format!("Cherry-pick {}", super::short(hash)),
+                            ops: vec![args],
+                            refresh: Refresh::All,
+                            undo: Undo::HeadMove { mode: "--keep" },
+                        }
+                    })
+                }
+                Dialog::DroppedCommit { source, tip, branches, selected, merge, no_commit, include_source, source_is_merge } => {
+                    ui.label(RichText::new(crate::i18n::tr("Apply commit to branch")).font(theme::semibold(15.0)));
+                    ui.label(RichText::new(source.as_str()).font(theme::mono(12.0)).color(t.text_dim));
+                    ui.add_space(8.0);
+                    ui.label(crate::i18n::tr("Destination branch"));
+                    for (index, branch) in branches.iter().enumerate() {
+                        ui.radio_value(selected, index, branch);
+                    }
+                    ui.add_space(8.0);
+                    ui.radio_value(merge, true, crate::i18n::tr("Merge"));
+                    ui.add_enabled_ui(!*source_is_merge, |ui| {
+                        ui.radio_value(merge, false, crate::i18n::tr("Cherry-pick"));
+                    });
+                    if *source_is_merge {
+                        ui.label(crate::i18n::tr("Cherry-picking a merge commit requires choosing a mainline parent."));
+                    }
+                    if *merge {
+                        ui.checkbox(no_commit, crate::i18n::tr("Prepare merge without committing"));
+                        if *no_commit {
+                            ui.label(crate::i18n::tr("The merge changes the working tree and index; resolve conflicts and commit or abort it."));
+                        }
+                    } else {
+                        ui.checkbox(include_source, crate::i18n::tr("Include source commit reference"));
+                    }
+                    if branches.get(*selected).is_some_and(|b| self.refs.current.as_ref() != Some(b)) {
+                        ui.label(crate::i18n::tr("Ramal will switch to the destination branch before applying the operation, and stay there if it fails."));
+                    }
+                    ui.label(crate::i18n::tr("The working tree must be clean and no operation can be in progress."));
+                    ui.add_space(12.0);
+                    let valid = branches.get(*selected).is_some();
+                    buttons(ui, "Apply", valid, enter, || Action::ApplyDraggedCommit {
+                        source: source.clone(), branch: branches[*selected].clone(), expected_tip: tip.clone(),
+                        merge: *merge, no_commit: *no_commit, include_source: *include_source,
+                    })
+                }
                 Dialog::AddWorktree {
                     path,
                     path_edited,
                     new_branch,
                     branch,
                     new_name,
+                    new_prefix,
                     base,
                     focus,
                     ..
@@ -368,20 +466,20 @@ impl RepoTab {
                     });
                     ui.add_space(4.0);
                     if *new_branch {
-                        let edit = ui.add(
-                            egui::TextEdit::singleline(new_name)
-                                .hint_text("feature/my-branch")
-                                .desired_width(f32::INFINITY)
-                                .margin(egui::Margin::symmetric(8, 6)),
-                        );
-                        if *focus {
-                            edit.request_focus();
-                            *focus = false;
+                        let options: Vec<&str> = branch_rules.iter().map(String::as_str).filter(|rule| crate::branch_names::valid_rule(rule)).collect();
+                        if !options.contains(&new_prefix.as_str()) { *new_prefix = options.first().copied().unwrap_or_default().to_owned(); }
+                        egui::ComboBox::from_id_salt("worktree-branch-prefix")
+                            .selected_text(if new_prefix.is_empty() { crate::i18n::tr("No valid branch names configured") } else { new_prefix.as_str() })
+                            .show_ui(ui, |ui| { for option in &options { changed |= ui.selectable_value(new_prefix, (*option).to_owned(), *option).changed(); } });
+                        if new_prefix.ends_with('/') {
+                            let edit = ui.add(egui::TextEdit::singleline(new_name).hint_text(crate::i18n::tr("Branch name")).desired_width(f32::INFINITY).margin(egui::Margin::symmetric(8, 6)));
+                            if *focus { edit.request_focus(); *focus = false; }
+                            changed |= edit.changed();
+                            if !new_name.is_empty() && !crate::branch_names::valid_name(new_prefix, new_name) {
+                                ui.colored_label(t.warning, crate::i18n::tr("Use letters, numbers and hyphens; the name cannot start with a hyphen."));
+                            }
                         }
-                        if new_name.contains(' ') {
-                            *new_name = new_name.replace(' ', "-");
-                        }
-                        changed |= edit.changed();
+
                         ui.label(
                             RichText::new(format!(
                                 "Starting at HEAD ({})",
@@ -438,7 +536,7 @@ impl RepoTab {
                             .add(egui::Button::new(crate::i18n::tr("Browse…")).min_size(egui::vec2(80.0, 28.0)))
                             .clicked()
                         {
-                            match crate::desktop_integration::pick_folder("Worktree folder", crate::settings::Settings::get(ctx).wsl_integration) {
+                            match crate::desktop_integration::pick_folder("Worktree folder", crate::settings::Settings::get(ctx).wsl_integration, None) {
                                 Ok(Some(dir)) => {
                                     *path = dir.display().to_string();
                                     *path_edited = true;
@@ -450,7 +548,7 @@ impl RepoTab {
                     });
                     ui.add_space(12.0);
                     let name_ok = if *new_branch {
-                        !new_name.trim().is_empty()
+                        crate::branch_names::valid_name(new_prefix, if new_prefix.ends_with('/') { new_name } else { "" })
                     } else {
                         !branch.is_empty()
                     };
@@ -466,7 +564,7 @@ impl RepoTab {
                                     "worktree".into(),
                                     "add".into(),
                                     "-b".into(),
-                                    new_name.trim().to_owned(),
+                                    if new_prefix.ends_with('/') { format!("{new_prefix}{new_name}") } else { new_prefix.clone() },
                                     path.clone(),
                                     base.clone(),
                                 ]
@@ -665,6 +763,114 @@ impl RepoTab {
                         })
                     })
                 }
+                Dialog::CreatePublishedPr { source_remote, target_remote, branch, base, title: pr_title, body, focus, ai } => {
+                    ui.label(RichText::new(crate::i18n::tr("Create pull request")).font(theme::semibold(18.0)).color(t.text));
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(crate::i18n::tr("Choose branches already published to the selected remotes.")).color(t.text_dim));
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add_space(8.0);
+                    for (label, selected_remote, selected_branch) in [
+                        ("Source", &mut *source_remote, &mut *branch),
+                        ("Target", &mut *target_remote, &mut *base),
+                    ] {
+                        egui::Frame::new().fill(t.field).corner_radius(t.radius_sm)
+                            .inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+                        ui.label(RichText::new(crate::i18n::tr(label)).color(t.text_dim).font(theme::semibold(12.0)));
+                        ui.horizontal(|ui| {
+                            egui::ComboBox::from_id_salt(("pr-remote", label))
+                                .selected_text(if selected_remote.is_empty() { crate::i18n::tr("Select remote") } else { selected_remote.as_str() })
+                                .show_ui(ui, |ui| {
+                                    let host = pr_remote.as_ref()
+                                        .and_then(|name| self.remotes.iter().find(|r| &r.name == name))
+                                        .and_then(|r| crate::forge::location(&r.url))
+                                        .map(|(host, _)| host);
+                                    for remote in self.remotes.iter().filter(|r| {
+                                        crate::forge::location(&r.url).is_some_and(|(h, _)| Some(&h) == host.as_ref())
+                                    }) {
+                                        if ui.selectable_value(selected_remote, remote.name.clone(), &remote.name).changed() {
+                                            selected_branch.clear();
+                                        }
+                                    }
+                                });
+                            let prefix = format!("{selected_remote}/");
+                            let names: Vec<&str> = self.refs.remotes.iter()
+                                .filter(|(name, _)| name == selected_remote)
+                                .flat_map(|(_, branches)| branches)
+                                .filter_map(|b| b.name.strip_prefix(&prefix))
+                                .filter(|name| *name != "HEAD")
+                                .collect();
+                            if names.is_empty() {
+                                ui.label(crate::i18n::tr("No published branches"));
+                            } else {
+                                egui::ComboBox::from_id_salt(("pr-branch", label))
+                                .selected_text(if selected_branch.is_empty() { crate::i18n::tr("Select branch") } else { selected_branch.as_str() })
+                                    .show_ui(ui, |ui| {
+                                        for name in names {
+                                            ui.selectable_value(selected_branch, name.to_owned(), name);
+                                        }
+                                    });
+                            }
+                        });
+                        });
+                        ui.add_space(4.0);
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(crate::i18n::tr("Pull request message")).font(theme::semibold(13.0)));
+                        let config = crate::settings::Settings::get(ui.ctx()).commit_ai;
+                        if config.enabled && config.provider.available() && !crate::enterprise::managed(ui.ctx())
+                            && ui.add_enabled(ai.receiver.is_none(), egui::Button::new(crate::i18n::tr("Generate with AI"))).clicked() {
+                            if !source_remote.is_empty() && !target_remote.is_empty() && !branch.is_empty() && !base.is_empty() {
+                                ai.preview = None;
+                                ai.error = None;
+                                let key = (format!("refs/remotes/{target_remote}/{base}"), format!("refs/remotes/{source_remote}/{branch}"));
+                                ai.start_preview(self.path.clone(), key, config, ui.ctx());
+                            }
+                        }
+                    });
+                    ai.poll(pr_title, body, &format!("refs/remotes/{target_remote}/{base}"), &format!("refs/remotes/{source_remote}/{branch}"));
+                    if let Some(error) = &ai.error { ui.colored_label(t.warning, error); }
+                    if ai.receiver.is_some() { ui.spinner(); }
+                    if let Some((key, diff, config, size)) = ai.preview.clone() {
+                        ui.label(crate::i18n::tr("Review the diff before sending it to AI."));
+                        ui.label(crate::i18n::tr("Generated text will replace the title and description."));
+                        ui.label(size.label());
+                        let width = ui.available_width();
+                        egui::ScrollArea::both().id_salt("pr-ai-preview").max_height(160.0).auto_shrink([false, false]).show(ui, |ui| {
+                            let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, _width: f32| {
+                                let mut job = egui::text::LayoutJob::simple(buffer.as_str().to_owned(), egui::FontId::monospace(13.0), ui.visuals().text_color(), f32::INFINITY);
+                                job.wrap.max_width = f32::INFINITY;
+                                ui.fonts_mut(|fonts| fonts.layout_job(job))
+                            };
+                            ui.add(egui::TextEdit::multiline(&mut diff.as_str()).code_editor().desired_width(width).desired_rows(6).layouter(&mut layouter));
+                        });
+                        ui.horizontal(|ui| {
+                            if ui.button(crate::i18n::tr("Send to AI")).clicked() {
+                                ai.preview = None;
+                                ai.start_generate(key, diff, config, ui.ctx());
+                            }
+                            if ui.button(crate::i18n::tr("Cancel")).clicked() { ai.preview = None; }
+                        });
+                    }
+                    field(ui, pr_title, "Title", focus);
+                    ui.add(egui::TextEdit::multiline(body).hint_text(crate::i18n::tr("Description"))
+                        .desired_width(f32::INFINITY).desired_rows(5));
+                    ui.add_space(8.0);
+                    let source = self.remotes.iter().find(|r| r.name == *source_remote).cloned();
+                    let target = self.remotes.iter().find(|r| r.name == *target_remote).cloned();
+                    let published = |remote: &str, branch: &str| {
+                        self.refs.remotes.iter().any(|(name, branches)| name == remote &&
+                            branches.iter().any(|b| b.name == format!("{remote}/{branch}")))
+                    };
+                    let valid = !pr_title.trim().is_empty() && source.is_some() && target.is_some()
+                        && published(source_remote, branch) && published(target_remote, base)
+                        && (source_remote != target_remote || branch != base);
+                    buttons(ui, "Create", valid, false, || Action::CreatePublishedPr {
+                        source: source.clone(), target: target.clone(), branch: branch.clone(),
+                        base: base.clone(), title: pr_title.trim().to_owned(), body: body.trim().to_owned(),
+                    })
+                }
                 Dialog::CreatePr { noun, branch, base, base_suggestions_open, title: pr_title, body, draft, focus } => {
                     title(ui, &crate::i18n::message("Create {noun}", &[("noun", noun)]), &crate::i18n::message("{branch} → {base} (the branch is pushed first)", &[("branch", branch), ("base", base)]), &t);
                     field(ui, pr_title, "Title", focus);
@@ -842,4 +1048,176 @@ fn buttons(
         }
     });
     outcome
+}
+
+fn cherry_pick_args(hash: &str, include_source: bool) -> Vec<String> {
+    let mut args = vec!["cherry-pick".to_owned()];
+    if include_source {
+        args.push("-x".to_owned());
+    }
+    args.push(hash.to_owned());
+    args
+}
+
+#[cfg(test)]
+mod cherry_pick_tests {
+    use super::{Dialog, cherry_pick_args};
+    #[test]
+    fn defaults_to_including_source() {
+        assert!(matches!(
+            Dialog::cherry_pick("abc"),
+            Dialog::CherryPick {
+                include_source: true,
+                ..
+            }
+        ));
+        assert_eq!(cherry_pick_args("abc", true), ["cherry-pick", "-x", "abc"]);
+        assert_eq!(cherry_pick_args("abc", false), ["cherry-pick", "abc"]);
+    }
+}
+
+#[derive(Default)]
+pub struct PrAi {
+    receiver: Option<std::sync::mpsc::Receiver<PrAiResult>>,
+    preview: Option<(
+        (String, String),
+        String,
+        crate::commit_ai::Config,
+        crate::commit_ai::DiffSize,
+    )>,
+    error: Option<String>,
+}
+
+enum PrAiResult {
+    Preview(
+        (String, String),
+        Result<(String, crate::commit_ai::Config, crate::commit_ai::DiffSize), String>,
+    ),
+    Generated(
+        (String, String),
+        Result<crate::commit_ai::GeneratedMessage, String>,
+    ),
+}
+
+impl PrAi {
+    fn start_preview(
+        &mut self,
+        repo: PathBuf,
+        key: (String, String),
+        mut config: crate::commit_ai::Config,
+        ctx: &egui::Context,
+    ) {
+        config.pr_message = true;
+        config.format = crate::commit_ai::Format::Traditional;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.receiver = Some(rx);
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = (|| {
+                let base = crate::git::merge_base(&repo, &key.0, &key.1)?;
+                let paths = crate::git::run(
+                    Some(&repo),
+                    &[
+                        "diff",
+                        "--no-ext-diff",
+                        "--name-only",
+                        "-z",
+                        &base,
+                        &key.1,
+                        "--",
+                    ],
+                )?;
+                if paths.split('\0').any(crate::commit_ai::sensitive) {
+                    return Err(
+                        "A changed file may contain secrets; generation was stopped.".to_owned(),
+                    );
+                }
+                let diff = crate::git::run(
+                    Some(&repo),
+                    &[
+                        "diff",
+                        "--no-ext-diff",
+                        "--no-textconv",
+                        "--no-color",
+                        &base,
+                        &key.1,
+                        "--",
+                    ],
+                )?;
+                if diff.trim().is_empty() {
+                    return Err("No changes between the selected branches.".to_owned());
+                }
+                let original = diff.len();
+                let diff = crate::commit_ai::compact_diff(&diff);
+                let size = crate::commit_ai::DiffSize {
+                    original,
+                    compact: diff.len(),
+                };
+                if diff.len() > config.max_diff_kib.clamp(1, 16384) * 1024 {
+                    return Err("The diff exceeds the configured AI limit.".to_owned());
+                }
+                Ok((diff, config, size))
+            })();
+            let _ = tx.send(PrAiResult::Preview(key, result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn start_generate(
+        &mut self,
+        key: (String, String),
+        diff: String,
+        config: crate::commit_ai::Config,
+        ctx: &egui::Context,
+    ) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.receiver = Some(rx);
+        let ctx = ctx.clone();
+        let spanish = crate::i18n::is_spanish();
+        std::thread::spawn(move || {
+            let result = crate::commit_ai::generate(
+                &config,
+                &diff,
+                spanish,
+                &std::sync::atomic::AtomicBool::new(false),
+            );
+            let _ = tx.send(PrAiResult::Generated(key, result));
+            ctx.request_repaint();
+        });
+    }
+
+    fn poll(&mut self, title: &mut String, body: &mut String, base: &str, head: &str) {
+        if self
+            .preview
+            .as_ref()
+            .is_some_and(|(key, _, _, _)| key.0 != base || key.1 != head)
+        {
+            self.preview = None;
+        }
+        let Some(rx) = &self.receiver else { return };
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.receiver = None;
+                self.error = Some("AI generation failed.".to_owned());
+                return;
+            }
+        };
+        self.receiver = None;
+        match result {
+            PrAiResult::Preview(key, result) if key.0 == base && key.1 == head => match result {
+                Ok((diff, config, size)) => self.preview = Some((key, diff, config, size)),
+                Err(error) => self.error = Some(error),
+            },
+            PrAiResult::Generated(key, result) if key.0 == base && key.1 == head => match result {
+                Ok(message) => {
+                    *title = message.summary;
+                    *body = message.description;
+                }
+                Err(error) => self.error = Some(error),
+            },
+            _ => {}
+        }
+    }
 }

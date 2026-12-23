@@ -4,6 +4,30 @@ use egui::{RichText, Ui};
 
 use crate::theme::{self, Tokens};
 
+mod situations;
+pub use situations::{HelpState, help_window};
+
+/// Navigation shared by the manual and the practical guides.
+pub fn navigation(ui: &mut Ui, state: &mut HelpState) {
+    ui.horizontal_wrapped(|ui| {
+        ui.selectable_value(&mut state.situations, false, crate::i18n::tr("Manual"));
+        ui.selectable_value(
+            &mut state.situations,
+            true,
+            crate::i18n::tr("Common situations"),
+        );
+    });
+    ui.separator();
+}
+
+pub fn contents(ui: &mut Ui, state: &mut HelpState) {
+    if state.situations {
+        situations::ui(ui, state);
+    } else {
+        self::ui(ui);
+    }
+}
+
 /// Ctrl, or Cmd on macOS, as the shortcuts are written.
 fn command() -> &'static str {
     if cfg!(target_os = "macos") {
@@ -19,26 +43,43 @@ const FEATURES: &[(&str, &[&str])] = &[
         "Repositories and tabs",
         &[
             "Open, create or clone a repository from the start page; recent ones are listed there.",
+            "On New tab, assign labels to recent repositories. Right-click a label heading to open or close all its repositories and choose a shared icon and colour. If several labels have a style, the first in label order takes precedence; without a styled label, the individual style is shown. Closing respects editor protection and skips busy repositories.",
             "One tab per repository. Changes made elsewhere (editor, terminal) show up by themselves.",
             "Right-click a tab to give it its own icon and highlight colour.",
             "Settings › Themes: four code styles, or a VS Code theme imported from your VS Code, which colours the whole window. The palette icon switches between Dark, Medium Gray and Light.",
+            "Settings and repository settings are organised into collapsible sections; open a section to change its options.",
+            "In enterprise mode, the machine policy defines each company's approved AI provider. Review the provider and staged diff before sending.",
+            "In Settings › Interface, use Add current resolution to save a zoom percentage for the monitor showing Ramal. Move the window to another monitor to add its resolution. Screens without a profile use Default zoom.",
             "Drag a tab along the strip to reorder the tabs.",
         ],
     ),
     (
         "Git, SSH and tasks",
         &[
+            "The folder picker starts at the last location used to open, create or clone a repository, when that folder is available.",
             "WSL folders use their distribution's Git automatically; other folders use local Git. Use Git / SSH in the repository settings to override its environment, executable or SSH config, then restart ramal.",
+            "In Settings › Git, edit the local system's global Git configuration in the integrated editor. Git validates the syntax before saving; external edits are detected. Included files and WSL Git configurations are not edited.",
             "In Settings, manage public SSH keys and edit SSH config for the local system or a WSL distribution. Key generation asks for a passphrase in the terminal.",
             "WSL Git uses its distribution's SSH configuration. Protected keys must be unlocked in an SSH agent available to WSL processes.",
-            "Add task URL templates in Settings, select one in Task links in the repository settings, then right-click a branch to open its task in the configured browser or another browser.",
+            "In Settings › Import, export and reset, export or import portable global preferences as JSON, or restore global defaults. Repository settings has a separate reset for its styles, priorities, author colours, task link and Git/SSH overrides. Both resets ask for confirmation.",
+            "In Settings › Task links, add a URL template and mark Default for repositories to use it in repositories that inherit the default. In Repository settings › Repository task links, choose Use default, a specific template or None, then save. Right-click a branch to open its task.",
         ],
     ),
     (
         "Graph",
         &[
-            "In the branch timeline, a continuous background marks the local stretch after its remote when the remote tip is on the loaded first-parent history. Remote branches with the same name and tip share that lane. Without an upstream, a single matching remote branch can be grouped visually.",
+            "When creating a branch, select a configured name or prefix. The suffix accepts ASCII letters, numbers and hyphens and cannot start with a hyphen. Configure the global list in Settings or override it in repository settings; the same rules apply when creating a worktree branch.",
+            "In the branch timeline, background and line colours distinguish commits reachable from loaded remote-tracking refs from other local commits. This depends on the available history and the last fetch. Remote branches in the sidebar are collapsed by default.",
+            "In Settings › Global branch priorities, order branch name patterns to choose which branch owns shared history in the branch timeline. In Repository settings › Repository branch priorities, enable and save a separate list to override the global one.",
+            "A double line with a diamond connects branches pointing to the same commit; hover over the diamond to see the branch names.",
+            "In the commit context menu, use Remote branches to check out a visible remote branch as a local branch.",
+            "Use + and − to adjust branch graph spacing, and enable the hand to drag its background.",
+            "A house marks the current commit. Use the floating house button to return to it when it is loaded.",
             "In the branch timeline, an extra ring marks commits with Git tags. Hover to see the tags and use the context menu to check one out. Branch names stay visible while scrolling along their lanes.",
+            "In the branch timeline, loaded stashes appear in their own lanes; select one or use its context menu to apply, pop or drop it. Dashed accent-coloured lines mark recorded cherry-pick sources and error-coloured lines mark recorded reverts. These links require the original Git message reference and both commits to be loaded and visible.",
+            "Click a connection to select it and its destination commit. Connected branches use separate rows.",
+            "Hover over a merge, cherry-pick or revert connection to see its commits. Right-click the connection to navigate to the destination or a loaded and visible parent or source.",
+            "In Repository settings › Repository author colours, enable Colour commits by author and choose colours for authors in the loaded history. Authors without a configured colour use the graph colour.",
             "Every branch with its pill on its latest commit: solid for the checked-out one, a laptop when it is local, a cloud when a remote has it.",
             "Double-click a pill to check that branch out; hover +N to see every branch of the commit, and right-click any of them.",
             "A pill too narrow for its name shows it whole while the pointer is on it.",
@@ -46,6 +87,8 @@ const FEATURES: &[(&str, &[&str])] = &[
             "Double-click a branch's pill further on than the branch (its remote, say) to move the branch there: your uncommitted changes are stashed and brought back on top. When the two have diverged, the toolbar offers to rebase, merge or reset instead.",
             "Hover a branch in the left pane for its eye: hide it from the graph, or right-click it and Solo to draw only that one. The headers count the branches shown; the toolbar shows them all again.",
             "Right-click a commit or a pill for branches, tags, merge, rebase, cherry-pick, revert, reset and more.",
+            "When cherry-picking a commit, keep “Include source commit reference” checked to append a link to the original commit. Clear it to omit the reference.",
+            "Drag a commit onto a visible local branch tip to merge or cherry-pick it. Choose the destination if branches share the tip. Ramal requires a clean working tree and switches to the destination branch; it stays there if the operation fails. Choose “Prepare merge without committing” to review changes and resolve conflicts before committing or aborting. Turn off the hand tool to drag commits in the branch timeline. Cherry-picking merge commits is not available in this dialog.",
             "Search messages, authors and hashes, or switch to Code to find the commits that added or removed some text.",
             "Interactive rebase: reorder, reword, squash, fix up or drop commits, then start it.",
             "Right-click a commit of the checked-out branch to edit its message, move it up or down, or drop it, without the rebase screen.",
@@ -66,14 +109,17 @@ const FEATURES: &[(&str, &[&str])] = &[
             "Stage, unstage or discard whole files from the right pane. Select several files to stage or unstage them together, or confirm Discard all to discard unstaged changes and untracked files. Double-click a file to stage or unstage it.",
             "In a file's diff, stage, unstage or discard one hunk, or click the lines you want and act on only those.",
             "A diff shows only the changes or the whole file, unified or side by side, and remembers both. Drag over its lines to select text and Ctrl+C to copy it; the strip by the scrollbar marks where the changes are, and the arrows (Alt+Up / Alt+Down) jump between them.",
-            "Use the open-in-new-window button in a diff to see the file history on the left and the commit's files on the right. Click a commit to see its changes to the file. Close the window or use the same button to return it to the main window.",
+            "Use the open-in-new-window button in a diff to open an independent comparison, with file history on the left and commit files on the right. Open multiple windows and switch tabs without losing their selections. Close each window when finished.",
             "View changed files as a list of paths or a tree of folders using the switch above them.",
+            "In the folder tree, use a folder's checkbox to select or clear all its files, including subfolders. Then use Stage selected or Unstage selected.",
+            "Use the arrow beside Push or right-click Push to choose a remote and force-push the current branch to the same name. The confirmation defaults to force-with-lease. Forcing without the lease can overwrite others’ changes.",
             "The editor uses the selected code theme. Ctrl+F focuses search, Ctrl+H focuses replacement, F3 finds the next match and Shift+F3 the previous one (use Cmd on macOS).",
             "In All files, click a file to see its changes in the selected commit. Use its context menu to edit the current working-tree version; saving leaves the change unstaged.",
             "Choose Edit in Ramal from a working-tree file's menu to edit UTF-8 text. Use Find next, Replace next or Replace all in file, then save with Ctrl+S (Cmd+S on macOS).",
             "Find in files (Ctrl+Shift+F) opens in the central pane and searches tracked and non-ignored untracked files for literal text. Ctrl+F, Ctrl+H and Ctrl+L focus the search, replacement and path filter; Ctrl+Enter searches and Esc closes it (use Cmd on macOS). Open a result to edit, or confirm Replace in files to write the replacements to disk.",
             "Double-click a line of a diff (or right-click it) to open the file in your editor at that line; the <> button opens it at the first change. The editor is set in Settings.",
-            "Enable AI commit messages in Settings and choose Ollama, Codex CLI or GitHub Copilot CLI. Configure Ollama's server and model, or install and sign in to the chosen CLI. Ramal loads the available models from the Codex or Copilot CLI and selects its current model; you can change it in the model picker. Click the sparkle beside Commit to generate a summary and description from staged changes; Ramal fills both fields directly and asks before replacing existing text. CLI providers run in a temporary empty directory with execution restricted; the staged diff is sent to the selected provider. Copilot CLI stores its local session history in its usual data directory.",
+            "Enable AI commit messages in Settings and choose Ollama, Codex CLI or GitHub Copilot CLI. Configure Ollama's server and model, or install and sign in to the chosen CLI. Click Refresh models to query the Codex or Copilot CLI and choose a model, or enter one manually. Click the sparkle beside Commit to generate a summary and description from staged changes; Ramal fills both fields directly and asks before replacing existing text. CLI providers run in a temporary empty directory with execution restricted; the staged diff is sent to the selected provider. Copilot CLI stores its local session history in its usual data directory.",
+            "Before sending, review the diff and the list of excluded binary files. Confirm to send or cancel. In personal AI settings, set the maximum diff size in KiB; the default is 128.",
             "Write the summary and description and commit; amend the last commit; pick the identity you commit as.",
             "Double-click a commit's message in the right pane to edit it (any commit of the checked-out branch with no merges after it).",
             "Undo and redo commits, merges, rebases, resets, checkouts, branches, tags and stashes.",
@@ -83,10 +129,14 @@ const FEATURES: &[(&str, &[&str])] = &[
         "Branches, remotes and more",
         &[
             "Left pane: local branches with ahead / behind counts, remotes, worktrees, stashes, pull requests and tags.",
+            "Pull requests use gh for GitHub, glab for GitLab and gt for Gitea. Install and sign in to the corresponding CLI. For a custom Gitea host, sign in with gt auth login so Ramal can identify it. gt requires Gitea 28 or later. The origin remote is used, or the first remote if origin is absent.",
+            "In Settings, open Forge CLI setup to check the tools, open official installation instructions and copy installation and sign-in commands. Run them in a terminal in the same environment as Ramal; restart Ramal if a newly installed CLI is not found.",
+            "For GitHub and Gitea, right-click a pull request and choose Pull request details to inspect its description, branches and status. Files and Comments show changed files and conversations with automatic pagination; GitHub limits the file list to 3000. Select a file in Files to view its diff. The diff is limited to 2 MiB. Request changes, publish a general comment or close an open request without merging, with confirmation. Closing keeps the branches. Merge an open request after choosing a method and confirming; check its state because the forge may queue it. Use the pull requests + button to create a request from published source and target remote branches without pushing. Approve an open request with an optional comment and confirmation using the signed-in CLI account. Gitea may also publish pending review comments. Managed enterprise mode disables these details.",
             "Conflicts open in a three-pane editor with Ours, Theirs and Both for each conflict.",
             "Right-click a file for its history and blame.",
             "Context menu shortcuts act on the item whose menu is open.",
             "A terminal panel with tabs, in the repository's folder.",
+            "The Git log button shows recent commands across repositories. Choose operations, queries or all commands; use Clear to empty the temporary history.",
             "When ssh needs a password, a key's passphrase or to trust a new host, ramal asks in a dialog (macOS and Linux).",
         ],
     ),
@@ -110,6 +160,10 @@ const SHORTCUTS: &[(&str, &[(&str, &str)])] = &[
         &[
             ("↑ / ↓", "Previous / next commit"),
             ("Cmd+F", "Search commits"),
+            (
+                "Cmd+Shift+C",
+                "Copy the selected branch name or commit hash",
+            ),
             (
                 "Cmd+Shift+N",
                 "Create a branch at the selected commit, or HEAD",
@@ -221,7 +275,7 @@ pub fn ui(ui: &mut Ui) {
                 for (combo, what) in *keys {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 4.0;
-                        for (n, part) in combo.split(" / ").enumerate() {
+                        for (n, part) in crate::i18n::tr(combo).split(" / ").enumerate() {
                             if n > 0 {
                                 ui.label(RichText::new("/").color(t.text_faint));
                             }
@@ -246,4 +300,35 @@ fn key_chip(ui: &mut Ui, keys: &str) {
         .show(ui, |ui| {
             ui.label(RichText::new(keys).font(theme::mono(11.5)).color(t.text));
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FEATURES, SHORTCUTS};
+
+    #[test]
+    fn spanish_catalog_covers_the_manual() {
+        let catalog: std::collections::HashSet<&str> = include_str!("i18n/es-ES.tsv")
+            .lines()
+            .filter_map(|line| line.split_once('\t').map(|(key, _)| key))
+            .collect();
+        for (title, points) in FEATURES {
+            assert!(catalog.contains(title), "Missing manual section: {title}");
+            for point in *points {
+                assert!(
+                    catalog.contains(point),
+                    "Missing manual translation: {point}"
+                );
+            }
+        }
+        for (title, shortcuts) in SHORTCUTS {
+            assert!(catalog.contains(title), "Missing shortcut section: {title}");
+            for (_, description) in *shortcuts {
+                assert!(
+                    catalog.contains(description),
+                    "Missing shortcut translation: {description}"
+                );
+            }
+        }
+    }
 }

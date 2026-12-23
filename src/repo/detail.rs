@@ -10,6 +10,39 @@ use crate::icons;
 use crate::settings::Settings;
 use crate::theme::{self, Tokens};
 
+/// Recognize Git's exact cherry-pick trailer and preserve the surrounding message.
+pub(super) fn cherry_pick_reference(body: &str) -> Option<(&str, &str, &str)> {
+    const PREFIX: &str = "(cherry picked from commit ";
+    let mut offset = 0;
+    for line in body.split_inclusive('\n') {
+        let content = line.trim_end_matches('\n').trim_end_matches('\r');
+        if let Some(hash) = content
+            .strip_prefix(PREFIX)
+            .and_then(|s| s.strip_suffix(')'))
+            && matches!(hash.len(), 40 | 64)
+            && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Some((
+                body[..offset].trim_end(),
+                hash,
+                body[offset + line.len()..].trim_start(),
+            ));
+        }
+        offset += line.len();
+    }
+    None
+}
+
+pub(super) fn has_cherry_pick_reference(mut body: &str, target: &str) -> bool {
+    while let Some((_, hash, rest)) = cherry_pick_reference(body) {
+        if hash.eq_ignore_ascii_case(target) {
+            return true;
+        }
+        body = rest;
+    }
+    false
+}
+
 impl RepoTab {
     pub(super) fn detail_panel(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
         let wip = self.selected.is_some_and(|r| self.is_wip(r));
@@ -32,7 +65,10 @@ impl RepoTab {
         let stash = self.stash_view.and_then(|i| self.stashes.get(i)).cloned();
         let title = if stash.is_some() { "Stash" } else { "Commit" };
         widgets::panel_header(ui, title, |ui| {
-            if self.work_keys && !self.keys_blocked && !ui.ctx().egui_wants_keyboard_input() {
+            if self.work_keys
+                && !self.keys_blocked
+                && !crate::terminal::keyboard_input_active(ui.ctx())
+            {
                 ui.label(
                     RichText::new(crate::i18n::tr("Files · ↑/↓ · Tab: diff"))
                         .small()
@@ -160,13 +196,24 @@ impl RepoTab {
                                 .double_clicked();
                                 if !body.is_empty() {
                                     ui.add_space(2.0);
-                                    clicked |= ui
-                                        .add(
-                                            egui::Label::new(RichText::new(body).color(t.text_dim))
-                                                .wrap()
-                                                .sense(sense),
-                                        )
-                                        .double_clicked();
+                                    let mut remaining = body;
+                                    while let Some((before, hash, after)) = cherry_pick_reference(remaining) {
+                                        if !before.is_empty() {
+                                            clicked |= ui.add(egui::Label::new(RichText::new(before).color(t.text_dim)).wrap().sense(sense)).double_clicked();
+                                        }
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 0.0;
+                                            ui.label(RichText::new("(cherry picked from commit ").color(t.text_dim));
+                                            if ui.link(RichText::new(hash).font(theme::mono(12.0))).clicked() {
+                                                acts.push(Action::SelectHash(hash.to_owned()));
+                                            }
+                                            ui.label(RichText::new(")").color(t.text_dim));
+                                        });
+                                        remaining = after;
+                                    }
+                                    if !remaining.is_empty() {
+                                        clicked |= ui.add(egui::Label::new(RichText::new(remaining).color(t.text_dim)).wrap().sense(sense)).double_clicked();
+                                    }
                                 }
                                 if (clicked || wants_edit) && editable {
                                     reword = Some(Reword {
@@ -611,7 +658,10 @@ impl RepoTab {
                     settings.set(ui.ctx());
                 }
             }
-            if self.work_keys && !self.keys_blocked && !ui.ctx().egui_wants_keyboard_input() {
+            if self.work_keys
+                && !self.keys_blocked
+                && !crate::terminal::keyboard_input_active(ui.ctx())
+            {
                 ui.label(
                     RichText::new(crate::i18n::tr("Files · ↑/↓ · Tab: diff"))
                         .small()
@@ -818,12 +868,40 @@ impl RepoTab {
     ) {
         for (name, folder) in &tree.folders {
             let path = format!("{parent}/{name}");
-            egui::CollapsingHeader::new(name)
-                .id_salt(("work-folder", staged, &path))
-                .default_open(true)
-                .show(ui, |ui| {
-                    self.work_tree(ui, acts, folder, selected, staged, head, &path);
-                });
+            let paths = folder.paths();
+            let count = paths
+                .iter()
+                .filter(|path| selected.contains(**path))
+                .count();
+            let mut checked = count == paths.len();
+            let mut toggle = false;
+            let id = ui.make_persistent_id(("work-folder", staged, &path));
+            let mut header = egui::collapsing_header::CollapsingState::load_with_default_open(
+                ui.ctx(),
+                id,
+                true,
+            )
+            .show_header(ui, |ui| {
+                if ui
+                    .add(
+                        egui::Checkbox::without_text(&mut checked)
+                            .indeterminate(count > 0 && count < paths.len()),
+                    )
+                    .on_hover_text(crate::i18n::tr("Select all files in folder"))
+                    .changed()
+                {
+                    set_folder_selection(&paths, selected, checked);
+                }
+                toggle = ui
+                    .add(egui::Label::new(name).sense(Sense::click()))
+                    .clicked();
+            });
+            if toggle {
+                header.toggle();
+            }
+            header.body(|ui| {
+                self.work_tree(ui, acts, folder, selected, staged, head, &path);
+            });
         }
         for f in &tree.files {
             self.selectable_work_row(ui, acts, f, selected, staged, head, true);
@@ -928,14 +1006,266 @@ impl RepoTab {
         }
     }
 
+    fn ai_split_preview(ui: &mut egui::Ui, diff: &str) {
+        use super::diff::{Kind, pair_lines, parse};
+        let tokens = crate::theme::Tokens::get(ui.ctx());
+        let mut rows = Vec::new();
+        let mut file = String::new();
+        let mut append_file = |file: &str| {
+            let heading = file.lines().next().unwrap_or_default().to_owned();
+            rows.push(((heading.clone(), tokens.accent), (heading, tokens.accent)));
+            let lines = parse(file);
+            let (_, pairs) = pair_lines(&lines);
+            for (left, right) in pairs {
+                let cell = |index: Option<usize>, left_side: bool| match index
+                    .and_then(|i| lines.get(i))
+                {
+                    Some(line) => {
+                        let color = match line.kind {
+                            Kind::Hunk => tokens.accent,
+                            Kind::Del if left_side => tokens.danger,
+                            Kind::Add if !left_side => tokens.success,
+                            Kind::Context | Kind::Meta => tokens.text,
+                            _ => return (String::new(), tokens.text),
+                        };
+                        (line.text.clone(), color)
+                    }
+                    None => (String::new(), tokens.text),
+                };
+                rows.push((cell(left, true), cell(right, false)));
+            }
+        };
+        for line in diff.split_inclusive('\n') {
+            if line.starts_with("diff --git ") && !file.is_empty() {
+                append_file(&file);
+                file.clear();
+            }
+            file.push_str(line);
+        }
+        if !file.is_empty() {
+            append_file(&file);
+        }
+        ui.columns(2, |columns| {
+            for (side, column) in columns.iter_mut().enumerate() {
+                column.strong(crate::i18n::tr(if side == 0 { "Before" } else { "After" }));
+                egui::ScrollArea::horizontal()
+                    .id_salt(("ai-split-column", side))
+                    .auto_shrink([false, true])
+                    .show(column, |ui| {
+                        for row in &rows {
+                            let (text, color) = if side == 0 { &row.0 } else { &row.1 };
+                            let galley = ui.painter().layout_no_wrap(
+                                text.clone(),
+                                egui::FontId::monospace(13.0),
+                                *color,
+                            );
+                            let (rect, _) = ui.allocate_exact_size(
+                                egui::vec2(galley.size().x.max(1.0), 19.0),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().galley(
+                                rect.left_center() - egui::vec2(0.0, galley.size().y * 0.5),
+                                galley,
+                                *color,
+                            );
+                        }
+                    });
+            }
+            let x = (columns[0].max_rect().right() + columns[1].max_rect().left()) * 0.5;
+            let top = columns[0].min_rect().top();
+            let bottom = columns[0]
+                .min_rect()
+                .bottom()
+                .max(columns[1].min_rect().bottom());
+            columns[0].painter().line_segment(
+                [egui::pos2(x, top), egui::pos2(x, bottom)],
+                egui::Stroke::new(1.0, tokens.separator),
+            );
+        });
+    }
+
+    fn enterprise_review_ui(&mut self, ctx: &egui::Context) {
+        let Some(review) = self.ai_review.as_ref() else {
+            return;
+        };
+        let mut send = false;
+        let mut cancel = false;
+        let dialog = egui::Modal::new(egui::Id::new("enterprise-ai-review")).show(ctx, |ui| {
+            ui.set_width((ctx.content_rect().width() - 48.0).max(200.0));
+            ui.heading(crate::i18n::tr("Review staged changes before sending"));
+            if let Some(target) = &review.target {
+                ui.label(&target.company);
+                ui.label(crate::i18n::tr(target.destination.label()));
+                if let Some(url) = target.destination.endpoint() {
+                    ui.monospace(url.as_str());
+                } else {
+                    ui.label(crate::i18n::tr("Uses the account signed in to this CLI."));
+                }
+                if let Some(model) = &target.model {
+                    ui.label(crate::i18n::message(
+                        "AI model: {model}",
+                        &[("model", model)],
+                    ));
+                }
+            } else {
+                ui.label(format!("{:?}", review.config.provider));
+            }
+            ui.label(crate::i18n::tr(
+                "Review the diff that will be sent to the AI provider.",
+            ));
+            ui.label(review.prepared.size.label());
+            if !review.prepared.excluded.is_empty() {
+                ui.label(crate::i18n::tr("Binary files excluded from the request:"));
+                for path in &review.prepared.excluded {
+                    ui.monospace(path);
+                }
+            }
+            let view_id = egui::Id::new("ai-review-split");
+            let mut split = ui
+                .ctx()
+                .data(|d| d.get_temp::<bool>(view_id))
+                .unwrap_or(false);
+            ui.horizontal(|ui| {
+                let unified = icons::small_button(ui, "rows-2", "Unified");
+                if !split {
+                    widgets::active_underline(
+                        ui,
+                        unified.rect,
+                        crate::theme::Tokens::get(ui.ctx()).accent,
+                    );
+                }
+                if unified.clicked() {
+                    split = false;
+                }
+                let side_by_side = icons::small_button(ui, "columns-2", "Side by side");
+                if split {
+                    widgets::active_underline(
+                        ui,
+                        side_by_side.rect,
+                        crate::theme::Tokens::get(ui.ctx()).accent,
+                    );
+                }
+                if side_by_side.clicked() {
+                    split = true;
+                }
+            });
+            ui.ctx().data_mut(|d| d.insert_temp(view_id, split));
+            if split {
+                egui::ScrollArea::vertical()
+                    .id_salt("ai-review-split-scroll")
+                    .auto_shrink([false, false])
+                    .max_height((ctx.content_rect().height() * 0.6).clamp(100.0, 700.0))
+                    .show(ui, |ui| Self::ai_split_preview(ui, &review.prepared.diff));
+            } else {
+                let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, _width: f32| {
+                    let mut job = egui::text::LayoutJob::default();
+                    job.wrap.max_width = f32::INFINITY;
+                    let font_id = egui::FontId::monospace(13.0);
+                    let tokens = crate::theme::Tokens::get(ui.ctx());
+                    for line in buffer.as_str().split_inclusive('\n') {
+                        let color = if line.starts_with("diff ") || line.starts_with("@@") {
+                            tokens.accent
+                        } else if line.starts_with('+') {
+                            tokens.success
+                        } else if line.starts_with('-') {
+                            tokens.danger
+                        } else {
+                            tokens.text
+                        };
+                        job.append(
+                            line,
+                            0.0,
+                            egui::TextFormat {
+                                font_id: font_id.clone(),
+                                color,
+                                ..Default::default()
+                            },
+                        );
+                    }
+                    ui.fonts_mut(|fonts| fonts.layout_job(job))
+                };
+                let editor_width = ui.available_width();
+                egui::ScrollArea::both()
+                    .auto_shrink([false, false])
+                    .max_height((ctx.content_rect().height() * 0.6).clamp(100.0, 700.0))
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut review.prepared.diff.as_str())
+                                .code_editor()
+                                .desired_width(editor_width)
+                                .desired_rows(16)
+                                .layouter(&mut layouter),
+                        );
+                    });
+            }
+            ui.horizontal(|ui| {
+                send = ui.button(crate::i18n::tr("Send to AI")).clicked();
+                cancel = ui.button(crate::i18n::tr("Cancel")).clicked();
+            });
+        });
+        if send && let Some(review) = self.ai_review.take() {
+            self.ai_generation = self.ai_generation.wrapping_add(1);
+            let generation = self.ai_generation;
+            let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            self.ai_cancel = Some(cancel.clone());
+            let repo = self.path.clone();
+            let spanish = crate::i18n::is_spanish();
+            super::spawn(&self.tx, ctx, move || {
+                let result = (|| {
+                    let limit = if review.target.is_some() {
+                        crate::commit_ai::MAX_DIFF
+                    } else {
+                        review.config.max_diff_kib.clamp(1, 16384) * 1024
+                    };
+                    if crate::commit_ai::prepare_diff(&repo, limit)? != review.prepared {
+                        return Err(
+                            "Staged changes changed before sending; review them again.".into()
+                        );
+                    }
+                    let message = if let Some(expected) = &review.target {
+                        let target = crate::enterprise::authorize(&repo)?;
+                        if &target != expected {
+                            return Err(
+                                "The enterprise destination changed; review the request again."
+                                    .into(),
+                            );
+                        }
+                        crate::commit_ai::generate_for_company(
+                            &target,
+                            &review.prepared.diff,
+                            spanish,
+                            &cancel,
+                        )?
+                    } else {
+                        crate::commit_ai::generate(
+                            &review.config,
+                            &review.prepared.diff,
+                            spanish,
+                            &cancel,
+                        )?
+                    };
+                    if crate::commit_ai::prepare_diff(&repo, limit)? != review.prepared {
+                        return Err("Staged changes changed during generation; try again.".into());
+                    }
+                    Ok(message)
+                })();
+                super::Msg::CommitAi(generation, result)
+            });
+        } else if cancel || dialog.should_close() {
+            self.ai_review = None;
+        }
+    }
+
     fn commit_box(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
         let t = Tokens::get(ui.ctx());
         let idle = self.busy_op.is_none();
         let rebasing = self.work.in_progress == Some(crate::git::InProgress::Rebase);
+        let enterprise = crate::enterprise::managed(ui.ctx());
         let ai_config = Settings::get(ui.ctx()).commit_ai;
-        let ai_enabled = ai_config.enabled && ai_config.provider.available();
+        let ai_enabled = enterprise || (ai_config.enabled && ai_config.provider.available());
         let ai_can_generate = ai_enabled
             && self.ai_cancel.is_none()
+            && self.ai_review.is_none()
             && idle
             && !rebasing
             && !self.work.staged.is_empty();
@@ -987,27 +1317,54 @@ impl RepoTab {
             self.ai_generation = self.ai_generation.wrapping_add(1);
             let generation = self.ai_generation;
             let config = ai_config;
-            let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            self.ai_cancel = Some(cancel.clone());
+            // No provider is contacted until the preview is confirmed.
+            self.ai_cancel = Some(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
+                false,
+            )));
             self.ai_result = None;
             self.ai_confirm_apply = false;
             let repo = self.path.clone();
-            let spanish = crate::i18n::is_spanish();
             super::spawn(&self.tx, ui.ctx(), move || {
                 let result = (|| {
-                    let diff = crate::commit_ai::staged_diff(&repo)?;
-                    let message = crate::commit_ai::generate(&config, &diff, spanish, &cancel)?;
-                    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-                        return Err("Generation cancelled".into());
+                    let target = if enterprise {
+                        Some(crate::enterprise::authorize(&repo)?)
+                    } else {
+                        None
+                    };
+                    let limit = if enterprise {
+                        crate::commit_ai::MAX_DIFF
+                    } else {
+                        config.max_diff_kib.clamp(1, 16384) * 1024
+                    };
+                    let prepared = crate::commit_ai::prepare_diff(&repo, limit)?;
+                    let codex = target.as_ref().map_or(
+                        config.provider == crate::commit_ai::Provider::Codex,
+                        |target| {
+                            matches!(target.destination, crate::enterprise::Destination::Codex)
+                        },
+                    );
+                    if codex {
+                        let effective = if enterprise {
+                            crate::commit_ai::Config::default()
+                        } else {
+                            config.clone()
+                        };
+                        crate::commit_ai::check_codex_input(
+                            &effective,
+                            &prepared.diff,
+                            crate::i18n::is_spanish(),
+                        )?;
                     }
-                    if crate::commit_ai::staged_diff(&repo)? != diff {
-                        return Err("Staged changes changed during generation; try again.".into());
-                    }
-                    Ok(message)
+                    Ok(super::AiReview {
+                        target,
+                        config,
+                        prepared,
+                    })
                 })();
-                super::Msg::CommitAi(generation, result)
+                super::Msg::CommitAiReview(generation, result)
             });
         }
+        self.enterprise_review_ui(ui.ctx());
         if self.amend {
             let pushed = self
                 .refs
@@ -1025,12 +1382,16 @@ impl RepoTab {
                 );
             }
         }
-        if Settings::get(ui.ctx()).commit_ai.enabled || self.ai_cancel.is_some() {
+        if ai_enabled || self.ai_cancel.is_some() {
             let generating = self.ai_cancel.is_some();
             ui.horizontal_wrapped(|ui| {
                 if generating {
                     ui.spinner();
-                    ui.label(crate::i18n::tr("Generating commit message…"));
+                    ui.label(crate::i18n::tr(if enterprise {
+                        "Preparing or generating the enterprise commit message…"
+                    } else {
+                        "Generating commit message…"
+                    }));
                     if ui.button(crate::i18n::tr("Cancel")).clicked() {
                         if let Some(cancel) = self.ai_cancel.take() {
                             cancel.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1041,9 +1402,11 @@ impl RepoTab {
                 }
             });
             ui.label(
-                RichText::new(crate::i18n::tr(
-                    "The staged diff is sent to the configured provider.",
-                ))
+                RichText::new(crate::i18n::tr(if enterprise {
+                    "Enterprise AI checks the company policy and asks before sending the diff."
+                } else {
+                    "The staged diff is sent to the configured provider."
+                }))
                 .small()
                 .color(t.text_dim),
             );
@@ -1119,7 +1482,10 @@ impl RepoTab {
         } else {
             "Stage all and commit".to_owned()
         };
-        let can = idle && !self.commit_summary.trim().is_empty() && self.work.conflicted.is_empty();
+        let can = idle
+            && self.ai_review.is_none()
+            && !self.commit_summary.trim().is_empty()
+            && self.work.conflicted.is_empty();
         // Only from the message fields, so Ctrl+Enter in the terminal stays the shell's.
         let shortcut = (summary.has_focus() || body.has_focus())
             && ui.input(|i| i.modifiers.command && i.key_pressed(Key::Enter));
@@ -1195,6 +1561,28 @@ impl<'a> WorkTree<'a> {
             node.files.push(file);
         }
         root
+    }
+
+    fn paths(&self) -> Vec<&'a str> {
+        let mut paths: Vec<_> = self.files.iter().map(|file| file.path.as_str()).collect();
+        for folder in self.folders.values() {
+            paths.extend(folder.paths());
+        }
+        paths
+    }
+}
+
+fn set_folder_selection(
+    paths: &[&str],
+    selected: &mut std::collections::BTreeSet<String>,
+    checked: bool,
+) {
+    for path in paths {
+        if checked {
+            selected.insert((*path).to_owned());
+        } else {
+            selected.remove(*path);
+        }
     }
 }
 
@@ -1596,6 +1984,32 @@ mod work_selection_tests {
     use super::*;
 
     #[test]
+    fn folder_selection_includes_descendants_and_preserves_other_files() -> Result<(), &'static str>
+    {
+        let files: Vec<_> = ["src/a.rs", "src/sub/b.rs", "other/c.rs"]
+            .into_iter()
+            .map(|path| StatusFile {
+                path: path.to_owned(),
+                old_path: None,
+                code: 'M',
+                area: Area::Unstaged,
+            })
+            .collect();
+        let tree = WorkTree::build(&files);
+        let folder = tree.folders.get("src").ok_or("missing folder")?;
+        let mut selected = std::collections::BTreeSet::from(["other/c.rs".to_owned()]);
+        let paths = folder.paths();
+        set_folder_selection(&paths, &mut selected, true);
+        assert_eq!(selected.len(), 3);
+        set_folder_selection(&paths, &mut selected, false);
+        assert_eq!(
+            selected,
+            std::collections::BTreeSet::from(["other/c.rs".to_owned()])
+        );
+        Ok(())
+    }
+
+    #[test]
     fn selected_and_discard_operations_use_literal_paths() -> Result<(), Box<dyn std::error::Error>>
     {
         let unique = std::time::SystemTime::now()
@@ -1663,5 +2077,29 @@ mod work_selection_tests {
         assert!(repo.join("new1.txt").exists());
         std::fs::remove_dir_all(repo)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod cherry_pick_reference_tests {
+    use super::{cherry_pick_reference, has_cherry_pick_reference};
+
+    #[test]
+    fn recognizes_full_git_trailers_and_multiple_sources() {
+        let first = "0123456789abcdef0123456789abcdef01234567";
+        let second = "a".repeat(64);
+        let body = format!(
+            "Description\n\n(cherry picked from commit {first})\n\n(cherry picked from commit {second})"
+        );
+        assert_eq!(
+            cherry_pick_reference(&body).map(|(_, hash, _)| hash),
+            Some(first)
+        );
+        assert!(has_cherry_pick_reference(&body, &second));
+        assert!(!has_cherry_pick_reference(&body, &"b".repeat(64)));
+        assert!(cherry_pick_reference("(cherry picked from commit deadbeef)").is_none());
+        assert!(
+            cherry_pick_reference(&format!("text (cherry picked from commit {first})")).is_none()
+        );
     }
 }

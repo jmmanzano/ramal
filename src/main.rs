@@ -3,6 +3,9 @@
 
 use std::sync::atomic::Ordering;
 
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::FileTypeExt as _;
+
 use ramal::app;
 
 fn main() -> eframe::Result {
@@ -30,6 +33,22 @@ fn main() -> eframe::Result {
         })),
         ..Default::default()
     };
+    #[cfg(target_os = "linux")]
+    if prefer_wslg_x11(
+        std::path::Path::new("/mnt/wslg/versions.txt").is_file()
+            && std::fs::metadata("/tmp/.X11-unix/X0")
+                .is_ok_and(|metadata| metadata.file_type().is_socket()),
+        std::env::var("DISPLAY").as_deref().ok(),
+        std::env::var_os("RAMAL_WSLG_WAYLAND").as_deref() == Some(std::ffi::OsStr::new("1")),
+    ) {
+        use winit::platform::x11::EventLoopBuilderExtX11 as _;
+
+        // WSLg manages title-bar clicks and reads the embedded window icon on XWayland.
+        options.event_loop_builder = Some(Box::new(|builder| {
+            builder.with_x11();
+        }));
+    }
+
     // Enumerating OpenGL adapters can crash inside older Windows graphics drivers.
     // Use DirectX 12 by default, while allowing an explicit wgpu backend override.
     #[cfg(target_os = "windows")]
@@ -46,4 +65,25 @@ fn main() -> eframe::Result {
             Ok(Box::new(app::App::new(cc, open_arg)))
         }),
     )
+}
+
+#[cfg(target_os = "linux")]
+fn prefer_wslg_x11(wslg_x11_available: bool, display: Option<&str>, prefer_wayland: bool) -> bool {
+    wslg_x11_available && matches!(display, Some(":0" | ":0.0")) && !prefer_wayland
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::prefer_wslg_x11;
+
+    #[test]
+    fn x11_is_preferred_only_for_the_wslg_display() {
+        assert!(prefer_wslg_x11(true, Some(":0"), false));
+        assert!(prefer_wslg_x11(true, Some(":0.0"), false));
+        assert!(!prefer_wslg_x11(false, Some(":0"), false));
+        assert!(!prefer_wslg_x11(true, None, false));
+        assert!(!prefer_wslg_x11(true, Some("localhost:10.0"), false));
+        assert!(!prefer_wslg_x11(true, Some(":1"), false));
+        assert!(!prefer_wslg_x11(true, Some(":0"), true));
+    }
 }

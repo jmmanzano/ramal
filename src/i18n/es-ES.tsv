@@ -8,6 +8,12 @@ Language	Idioma
 English	Inglés
 Spanish (Spain)	Español (España)
 Zoom	Zoom
+Default zoom	Zoom predeterminado
+Zoom by resolution	Zoom por resolución
+Current monitor: {resolution}	Monitor actual: {resolution}
+Add current resolution	Añadir resolución actual
+Current monitor resolution unavailable	No se ha podido detectar la resolución del monitor actual
+In Settings › Interface, use Add current resolution to save a zoom percentage for the monitor showing Ramal. Move the window to another monitor to add its resolution. Screens without a profile use Default zoom.	En Configuración › Interfaz, pulsa Añadir resolución actual para guardar un porcentaje de zoom para el monitor donde está Ramal. Mueve la ventana a otro monitor para añadir su resolución. Las pantallas sin perfil usan el Zoom predeterminado.
 Branch column width	Anchura de la columna de ramas
 Graph columns	Columnas del gráfico
 Commit rows	Filas de commits
@@ -26,6 +32,15 @@ Font size	Tamaño de fuente
 Add identity	Añadir identidad
 Remove	Eliminar
 Apply	Aplicar
+Apply commit to branch	Aplicar commit a una rama
+Drag a commit onto a visible local branch tip to merge or cherry-pick it. Choose the destination if branches share the tip. Ramal requires a clean working tree and switches to the destination branch; it stays there if the operation fails. Choose “Prepare merge without committing” to review changes and resolve conflicts before committing or aborting. Turn off the hand tool to drag commits in the branch timeline. Cherry-picking merge commits is not available in this dialog.	Arrastra un commit sobre la punta visible de una rama local para hacer merge o cherry-pick. Si varias ramas comparten la punta, elige el destino. Ramal requiere el árbol de trabajo limpio y cambia a la rama de destino; si la operación falla, permanece en ella. Elige «Preparar el merge sin confirmar» para revisar los cambios y resolver conflictos antes de confirmar o cancelar. Desactiva la mano para arrastrar commits en la vista de ramas. Este diálogo no permite hacer cherry-pick de commits de merge.
+Destination branch	Rama de destino
+Cherry-picking a merge commit requires choosing a mainline parent.	Para hacer cherry-pick de un commit de merge hay que elegir un padre principal.
+Prepare merge without committing	Preparar el merge sin confirmar
+The merge changes the working tree and index; resolve conflicts and commit or abort it.	El merge modifica el árbol de trabajo y el área de preparación; resuelve los conflictos y confirma o cancela la operación.
+Ramal will switch to the destination branch before applying the operation, and stay there if it fails.	Ramal cambiará a la rama de destino antes de aplicar la operación y permanecerá en ella si falla.
+The working tree must be clean and no operation can be in progress.	El árbol de trabajo debe estar limpio y no puede haber ninguna operación en curso.
+The destination branch changed; drag the commit again.	La rama de destino ha cambiado; vuelve a arrastrar el commit.
 Cancel	Cancelar
 Create	Crear
 Add	Añadir
@@ -308,8 +323,10 @@ On a branch's menu, “Changes x adds to main” shows what it changed since the
 Stage, unstage or discard whole files from the right pane. Select several files to stage or unstage them together, or confirm Discard all to discard unstaged changes and untracked files. Double-click a file to stage or unstage it.	Prepara, saca de preparación o descarta archivos desde el panel derecho. Selecciona varios para prepararlos o sacarlos de preparación juntos, o confirma Descartar todos para descartar los cambios sin preparar y los archivos sin seguimiento. Haz doble clic en un archivo para prepararlo o sacarlo de preparación.
 In a file's diff, stage, unstage or discard one hunk, or click the lines you want and act on only those.	En el diff de un archivo puedes preparar, sacar de preparación o descartar un bloque, o seleccionar las líneas sobre las que actuar.
 A diff shows only the changes or the whole file, unified or side by side, and remembers both. Drag over its lines to select text and Ctrl+C to copy it; the strip by the scrollbar marks where the changes are, and the arrows (Alt+Up / Alt+Down) jump between them.	El diff muestra los cambios o el archivo completo, unificado o en paralelo, y recuerda ambas opciones. Arrastra para seleccionar texto y usa Ctrl+C para copiarlo; la barra de desplazamiento marca los cambios y las flechas (Alt+Arriba / Alt+Abajo) permiten saltar entre ellos.
-Use the open-in-new-window button in a diff to see the file history on the left and the commit's files on the right. Click a commit to see its changes to the file. Close the window or use the same button to return it to the main window.	Usa el botón para abrir el diff en una ventana nueva y ver el historial del archivo a la izquierda y los archivos del commit a la derecha. Haz clic en un commit para ver sus cambios en el archivo. Cierra la ventana o usa el mismo botón para devolverlo a la ventana principal.
+Use the open-in-new-window button in a diff to open an independent comparison, with file history on the left and commit files on the right. Open multiple windows and switch tabs without losing their selections. Close each window when finished.	Usa el botón de abrir en una ventana nueva para crear una comparación independiente, con el historial del archivo a la izquierda y los archivos del commit a la derecha. Puedes abrir varias ventanas y cambiar de pestaña sin perder sus selecciones. Cierra cada ventana al terminar.
 View changed files as a list of paths or a tree of folders using the switch above them.	Usa el selector sobre los archivos modificados para verlos como lista de rutas o árbol de carpetas.
+In the folder tree, use a folder's checkbox to select or clear all its files, including subfolders. Then use Stage selected or Unstage selected.	En el árbol, usa la casilla de una carpeta para seleccionar o deseleccionar todos sus archivos, incluidos los de las subcarpetas. Después usa Preparar seleccionados o Sacar seleccionados de preparación.
+Select all files in folder	Seleccionar todos los archivos de la carpeta
 Double-click a line of a diff (or right-click it) to open the file in your editor at that line; the <> button opens it at the first change. The editor is set in Settings.	Haz doble clic o clic derecho en una línea del diff para abrir el archivo en el editor en esa línea; el botón <> lo abre en el primer cambio. El editor se elige en Configuración.
 Write the summary and description and commit; amend the last commit; pick the identity you commit as.	Escribe el resumen y la descripción para hacer commit; modifica el último commit o elige la identidad que lo firma.
 Double-click a commit's message in the right pane to edit it (any commit of the checked-out branch with no merges after it).	Haz doble clic en el mensaje de un commit del panel derecho para editarlo (si pertenece a la rama extraída y no tiene merges posteriores).
@@ -383,6 +400,12 @@ Theirs	Sus cambios
 Delete remote tag	Eliminar etiqueta remota
 Delete tag	Eliminar etiqueta
 Delete branch	Eliminar rama
+Delete local branch group	Eliminar grupo de ramas locales
+Delete remote branch group	Eliminar grupo de ramas remotas
+Delete local branch group…	Eliminar grupo de ramas locales…
+Delete group from remote…	Eliminar grupo del remoto…
+Delete {count} local branches under {group}/? Branches checked out in worktrees are skipped ({protected}).	¿Eliminar {count} ramas locales bajo {group}/? Se omiten las ramas abiertas en worktrees ({protected}).
+Delete all {count} branches under {group}/ from {remote}? This changes the remote for everyone.	¿Eliminar las {count} ramas bajo {group}/ de {remote}? Esto cambia el remoto para todos.
 Delete remote branch	Eliminar rama remota
 Remove remote	Eliminar remoto
 Remove worktree	Eliminar worktree
@@ -400,6 +423,14 @@ Delete new file	Eliminar archivo nuevo
 Delete file	Eliminar archivo
 Discard changes	Descartar cambios
 Push to {remote}	Push a {remote}
+Push options	Opciones de push
+Use the arrow beside Push or right-click Push to choose a remote and force-push the current branch to the same name. The confirmation defaults to force-with-lease. Forcing without the lease can overwrite others’ changes.	Usa la flecha junto a Push o haz clic derecho en Push para elegir un remoto y forzar el envío de la rama actual a una rama del mismo nombre. La confirmación usa force-with-lease por defecto. Forzar sin protección puede sobrescribir cambios ajenos.
+Right-click for push options	Haz clic derecho para ver las opciones de push
+Force push…	Forzar push…
+Force push to {remote}…	Forzar push a {remote}…
+Force push	Forzar push
+Force without lease (may overwrite others’ changes)	Forzar sin protección (puede sobrescribir cambios ajenos)
+Rewrite branch “{branch}” on “{remote}”? The default uses --force-with-lease to reject the push if the remote differs from the locally tracked version. This can overwrite published commits.	¿Reescribir la rama «{branch}» en «{remote}»? Por defecto se usa --force-with-lease para rechazar el push si la rama remota difiere de la versión registrada localmente. Esto puede sobrescribir commits publicados.
 Delete from {remote}…	Eliminar de {remote}…
 Check out {branch}	Hacer checkout de {branch}
 Fast-forward {current} to {branch}	Fast-forward de {current} a {branch}
@@ -599,7 +630,6 @@ Git, SSH and tasks	Git, SSH y tareas
 WSL folders use their distribution's Git automatically; other folders use local Git. Use Git / SSH in the repository settings to override its environment, executable or SSH config, then restart ramal.	Las carpetas de WSL usan automáticamente el Git de su distribución; las demás usan Git local. Usa Git / SSH en la configuración del repositorio para cambiar su entorno, ejecutable o configuración SSH y reinicia ramal.
 In Settings, manage public SSH keys and edit SSH config for the local system or a WSL distribution. Key generation asks for a passphrase in the terminal.	En Ajustes, gestiona las claves públicas y edita la configuración SSH del sistema local o de una distribución WSL. La generación de claves solicita una frase de protección en el terminal.
 WSL Git uses its distribution's SSH configuration. Protected keys must be unlocked in an SSH agent available to WSL processes.	Git de WSL usa la configuración SSH de su distribución. Las claves protegidas deben desbloquearse en un agente SSH disponible para los procesos de WSL.
-Add task URL templates in Settings, select one in Task links in the repository settings, then right-click a branch to open its task in the configured browser or another browser.	Añade plantillas de URL de tareas en Ajustes, elige una en Enlaces a tareas de la configuración del repositorio y haz clic derecho en una rama para abrir su tarea en el navegador configurado u otro navegador.
 Local Git is unavailable; WSL repositories may still be opened.	Git local no está disponible; todavía puedes abrir repositorios de WSL.
 Used for local repositories by default; WSL folders use their distribution's Git.	Se usa para los repositorios locales; las carpetas de WSL usan el Git de su distribución.
 Repository Git and SSH	Git y SSH del repositorio
@@ -618,6 +648,8 @@ Colour commits by author	Colorear commits por autor
 Authors are identified by email; name is used when email is missing	Los autores se identifican por correo; si falta, se usa el nombre
 Author colours…	Colores de autores…
 Repository author colours	Colores de autores del repositorio
+Choose author colour	Elegir color del autor
+Custom colour	Color personalizado
 Choose colours for authors in the loaded history. Unconfigured authors use the graph colour.	Elige colores para los autores del historial cargado. Los autores sin color utilizan el color del gráfico.
 Branch timeline	Vista de ramas
 Enable branch timeline	Activar vista de ramas
@@ -656,8 +688,10 @@ Find in files (Ctrl+Shift+F) opens in the central pane and searches tracked and 
 Unsaved file changes	Cambios del archivo sin guardar
 The editor uses the selected code theme. Ctrl+F focuses search, Ctrl+H focuses replacement, F3 finds the next match and Shift+F3 the previous one (use Cmd on macOS).	El editor usa el tema de código seleccionado. Ctrl+F activa la búsqueda, Ctrl+H el reemplazo, F3 busca la siguiente coincidencia y Mayús+F3 la anterior (usa Cmd en macOS).
 In the branch timeline, an extra ring marks commits with Git tags. Hover to see the tags and use the context menu to check one out. Branch names stay visible while scrolling along their lanes.	En la vista de ramas, un círculo adicional señala los commits con etiquetas Git. Pasa el puntero para verlas y usa el menú contextual para hacer checkout. Los nombres de las ramas siguen visibles al desplazarse por sus carriles.
+In the branch timeline, loaded stashes appear in their own lanes; select one or use its context menu to apply, pop or drop it. Dashed accent-coloured lines mark recorded cherry-pick sources and error-coloured lines mark recorded reverts. These links require the original Git message reference and both commits to be loaded and visible.	En la vista de ramas, los stash cargados aparecen en carriles propios; selecciona uno o utiliza su menú contextual para aplicarlo, recuperarlo o eliminarlo. Las líneas discontinuas del color de acento indican el origen registrado de un cherry-pick y las del color de error indican reverts. Estas conexiones requieren que el mensaje conserve la referencia original y que ambos commits estén cargados y visibles.
+Hover over a merge, cherry-pick or revert connection to see its commits. Right-click the connection to navigate to the destination or a loaded and visible parent or source.	Pasa el puntero por una conexión de merge, cherry-pick o revert para ver sus commits. Haz clic derecho en la línea para ir al destino o a un padre u origen cargado y visible.
 Local commit ahead of remote	Commit local por delante de la rama remota
-In the branch timeline, a continuous background marks the local stretch after its remote when the remote tip is on the loaded first-parent history. Remote branches with the same name and tip share that lane. Without an upstream, a single matching remote branch can be grouped visually.	En la vista de ramas, un fondo continuo señala el tramo local posterior a su rama remota cuando la punta remota está en el historial cargado de primer padre. Las ramas remotas del mismo nombre que apuntan a esa misma punta comparten el carril. Sin seguimiento configurado, se puede agrupar visualmente una única rama remota del mismo nombre.
+In the branch timeline, background and line colours distinguish commits reachable from loaded remote-tracking refs from other local commits. This depends on the available history and the last fetch. Remote branches in the sidebar are collapsed by default.	En la vista de ramas, los colores del fondo y de la línea distinguen los commits alcanzables desde referencias remotas cargadas de los demás commits locales. Dependen del historial disponible y del último fetch. Las ramas de cada remoto del panel lateral aparecen plegadas por defecto.
 Repository settings	Configuración del repositorio
 Stage selected	Preparar seleccionados
 Unstage selected	Sacar seleccionados de preparación
@@ -688,6 +722,17 @@ In a comparison, restore a file or apply selected lines or a hunk from either si
 In All files, click a file to see its changes in the selected commit. Use its context menu to edit the current working-tree version; saving leaves the change unstaged.	En Todos los archivos, haz clic en un archivo para ver sus cambios en el commit seleccionado. Usa el menú contextual para editar la versión actual del árbol de trabajo; al guardar, el cambio queda sin preparar.
 Create a branch at the selected commit, or HEAD	Crear una rama en el commit seleccionado o en HEAD
 Context menu shortcuts act on the item whose menu is open.	Los atajos de los menús contextuales actúan sobre el elemento cuyo menú está abierto.
+Copy the selected branch name or commit hash	Copiar el nombre de la rama o el hash del commit seleccionado
+Cherry-pick from	Cherry-pick de
+Reverts commit	Revierte el commit
+Merge	Merge
+Revert	Revert
+Destination commit	Commit de destino
+Source commit	Commit de origen
+Go to destination commit	Ir al commit de destino
+Go to source commit	Ir al commit de origen
+Go to parent	Ir al padre
+Commit is not loaded or visible	El commit no está cargado o visible
 Focus search (Ctrl+F / Cmd+F)	Ir a la búsqueda (Ctrl+F / Cmd+F)
 Focus replacement (Ctrl+H / Cmd+H)	Ir al reemplazo (Ctrl+H / Cmd+H)
 Focus file filter (Ctrl+L / Cmd+L)	Ir al filtro de archivos (Ctrl+L / Cmd+L)
@@ -757,7 +802,6 @@ Codex returned an invalid model list.	Codex ha devuelto una lista de modelos no 
 Codex did not return any available models.	Codex no ha devuelto ningún modelo disponible.
 The CLI returned an invalid response encoding.	La CLI ha devuelto una respuesta con una codificación no válida.
 Claude Code is not supported as a commit message provider.	Claude Code no se admite como proveedor de mensajes de commit.
-Enable AI commit messages in Settings and choose Ollama, Codex CLI or GitHub Copilot CLI. Configure Ollama's server and model, or install and sign in to the chosen CLI. Ramal loads the available models from the Codex or Copilot CLI and selects its current model; you can change it in the model picker. Click the sparkle beside Commit to generate a summary and description from staged changes; Ramal fills both fields directly and asks before replacing existing text. CLI providers run in a temporary empty directory with execution restricted; the staged diff is sent to the selected provider. Copilot CLI stores its local session history in its usual data directory.	Activa los mensajes de commit con IA en Ajustes y elige Ollama, Codex CLI o GitHub Copilot CLI. Configura el servidor y el modelo de Ollama, o instala e inicia sesión en la CLI elegida. Ramal carga desde la CLI de Codex o Copilot los modelos disponibles y selecciona el modelo actual; puedes cambiarlo en el selector. Pulsa el icono de destellos junto a «Commit» para generar el resumen y la descripción a partir de los cambios preparados; Ramal rellena ambos campos y pide confirmación si ya contienen texto. Las CLI se ejecutan en un directorio temporal vacío y con la ejecución restringida; el diff preparado se envía al proveedor seleccionado. Copilot CLI guarda el historial local de la sesión en su directorio de datos habitual.
 Ollama returned HTTP {code}.	Ollama ha devuelto HTTP {code}.
 AI returned a message with an invalid format.	La IA ha devuelto un mensaje con un formato no válido.
 Could not start the Copilot model service.	No se pudo iniciar el servicio de modelos de Copilot.
@@ -769,3 +813,302 @@ Copilot returned an invalid model response.	Copilot ha devuelto una respuesta de
 Copilot could not load its models.	Copilot no pudo cargar sus modelos.
 Copilot CLI could not access authentication for model loading.	La CLI de Copilot no ha podido acceder a la autenticación para cargar los modelos.
 Copilot did not return any available models.	Copilot no ha devuelto ningún modelo disponible.
+Cherry-pick commit	Aplicar cherry-pick del commit
+Cherry-pick	Hacer cherry-pick
+Include source commit reference	Incluir referencia al commit de origen
+Default for repositories	Predeterminada para los repositorios
+Use default ({name})	Usar predeterminada ({name})
+Use default (none configured)	Usar predeterminada (ninguna configurada)
+When cherry-picking a commit, keep “Include source commit reference” checked to append a link to the original commit. Clear it to omit the reference.	Al aplicar cherry-pick a un commit, mantén marcada «Incluir referencia al commit de origen» para añadir un enlace al commit original. Desmárcala para omitir la referencia.
+Settings and repository settings are organised into collapsible sections; open a section to change its options.	Los ajustes generales y del repositorio se organizan en bloques plegables; abre uno para cambiar sus opciones.
+In Settings › Task links, add a URL template and mark Default for repositories to use it in repositories that inherit the default. In Repository settings › Repository task links, choose Use default, a specific template or None, then save. Right-click a branch to open its task.	En Ajustes › Enlaces a tareas, añade una plantilla de URL y marca Predeterminada para los repositorios para usarla en los repositorios que hereden la predeterminada. En Configuración del repositorio › Enlaces a tareas del repositorio, elige Usar predeterminada, una plantilla concreta o Ninguna y guarda. Haz clic derecho en una rama para abrir su tarea.
+In Repository settings › Repository author colours, enable Colour commits by author. Check an author and click their colour to pick a preset or a custom colour. Authors without a configured colour use the graph colour.	En Configuración del repositorio › Colores de autores del repositorio, activa Colorear commits por autor. Marca un autor y pulsa su color para elegir uno de la paleta o un color personalizado. Los autores sin color configurado usan el color del gráfico.
+Enable AI commit messages in Settings and choose Ollama, Codex CLI or GitHub Copilot CLI. Configure Ollama's server and model, or install and sign in to the chosen CLI. Click Refresh models to query the Codex or Copilot CLI and choose a model, or enter one manually. Click the sparkle beside Commit to generate a summary and description from staged changes; Ramal fills both fields directly and asks before replacing existing text. CLI providers run in a temporary empty directory with execution restricted; the staged diff is sent to the selected provider. Copilot CLI stores its local session history in its usual data directory.	Activa los mensajes de commit con IA en Ajustes y elige Ollama, Codex CLI o GitHub Copilot CLI. Configura el servidor y modelo de Ollama o instala e inicia sesión en la CLI elegida. Pulsa Actualizar modelos para consultar la CLI de Codex o Copilot y elegir un modelo, o introdúcelo manualmente. Pulsa el icono de destellos junto a Commit para generar un resumen y una descripción a partir de los cambios preparados; Ramal rellena ambos campos y pregunta antes de sustituir texto existente. Los proveedores CLI se ejecutan en un directorio temporal vacío con ejecución restringida; el diff preparado se envía al proveedor elegido. Copilot CLI guarda su historial local en su directorio habitual de datos.
+On New tab, assign labels to recent repositories. Right-click a label heading to open or close all its repositories and choose a shared icon and colour. If several labels have a style, the first in label order takes precedence; without a styled label, the individual style is shown. Closing respects editor protection and skips busy repositories.	En Nueva pestaña, asigna etiquetas a los repositorios recientes. Haz clic derecho en la cabecera de una etiqueta para abrir o cerrar todos sus repositorios y elegir un icono y color compartidos. Si varias etiquetas tienen estilo, prevalece la primera según su orden; si ninguna tiene estilo, se muestra el estilo individual. El cierre respeta la protección del editor y omite los repositorios ocupados.
+Open all repositories in this tag	Abrir todos los repositorios de esta etiqueta
+Close all repositories in this tag	Cerrar todos los repositorios de esta etiqueta
+Tag appearance	Apariencia de la etiqueta
+Remove tag appearance	Quitar apariencia de la etiqueta
+Busy repositories were not closed.	No se han cerrado los repositorios ocupados.
+The first styled tag in a repository's tag list takes precedence over its individual appearance.	La primera etiqueta con apariencia de la lista del repositorio prevalece sobre su apariencia individual.
+GLOBAL BRANCH PRIORITIES	PRIORIDADES GLOBALES DE RAMAS
+Repository branch priorities	Prioridades de ramas del repositorio
+Use repository branch priorities	Usar prioridades de ramas del repositorio
+Using global branch priorities.	Se usan las prioridades globales de ramas.
+Save repository priorities	Guardar prioridades del repositorio
+Restore default priorities	Restaurar prioridades predeterminadas
+First matching pattern has priority. * matches any text, including /. Unmatched branches come last.	El primer patrón coincidente tiene prioridad. * coincide con cualquier texto, incluida /. Las ramas sin coincidencia van al final.
+In Settings › Global branch priorities, order branch name patterns to choose which branch owns shared history in the branch timeline. In Repository settings › Repository branch priorities, enable and save a separate list to override the global one.	En Ajustes › Prioridades globales de ramas, ordena los patrones de nombres para elegir qué rama ocupa el historial compartido en la vista de ramas. En Configuración del repositorio › Prioridades de ramas del repositorio, activa y guarda una lista propia para sustituir la global.
+IMPORT, EXPORT AND RESET	IMPORTAR, EXPORTAR Y RESTABLECER
+Exported preferences can contain task URLs and AI instructions. Machine paths, Git identities and repository settings are excluded.	Las preferencias exportadas pueden contener direcciones de tareas e instrucciones para IA. Se excluyen las rutas del equipo, las identidades Git y la configuración de los repositorios.
+Export settings	Exportar configuración
+Import settings	Importar configuración
+Reset global settings	Restablecer configuración global
+Settings exported.	Configuración exportada.
+Import settings?	¿Importar configuración?
+Reset global settings?	¿Restablecer la configuración global?
+This replaces your portable global preferences. Repository settings and machine-specific settings are kept.	Se sustituirán las preferencias globales portables. Se conservarán la configuración de los repositorios y los ajustes específicos del equipo.
+This restores global settings to their defaults. Repository settings are kept. Restart Ramal to apply Git and SSH changes.	Se restablecerán los valores globales predeterminados. Se conservará la configuración de los repositorios. Reinicia Ramal para aplicar los cambios de Git y SSH.
+Settings updated.	Configuración actualizada.
+Reset repository settings	Restablecer configuración del repositorio
+Reset repository settings?	¿Restablecer la configuración del repositorio?
+This removes repository styles, priorities, author colours, task link selection and Git/SSH overrides. Global settings will apply. Restart Ramal to apply Git and SSH changes.	Se eliminarán los estilos, prioridades, colores de autores, selección de enlace a tareas y ajustes de Git/SSH del repositorio. Se aplicará la configuración global. Reinicia Ramal para aplicar los cambios de Git y SSH.
+In Settings › Import, export and reset, export or import portable global preferences as JSON, or restore global defaults. Repository settings has a separate reset for its styles, priorities, author colours, task link and Git/SSH overrides. Both resets ask for confirmation.	En Ajustes › Importar, exportar y restablecer puedes exportar o importar preferencias globales portables en JSON, o restablecer los valores globales. La configuración del repositorio tiene un reinicio independiente de estilos, prioridades, colores de autores, enlace a tareas y ajustes de Git/SSH. Ambos reinicios solicitan confirmación.
+Could not find the home directory	No se pudo encontrar el directorio personal
+Git config changed on disk. Close and reopen it before saving.	La configuración de Git ha cambiado en disco. Ciérrala y vuelve a abrirla antes de guardar.
+Git config saved; newer edits are not saved.	Configuración de Git guardada; hay cambios posteriores sin guardar.
+Git config saved.	Configuración de Git guardada.
+Edit the global Git configuration for the local system. Included files and WSL configurations are not edited.	Edita la configuración global de Git del sistema local. Los archivos incluidos y las configuraciones de WSL no se editan.
+Edit global Git config	Editar configuración global de Git
+Global Git config: {path}	Configuración global de Git: {path}
+Save global Git config	Guardar configuración global de Git
+Discard Git config changes	Descartar cambios de la configuración de Git
+Close Git config	Cerrar configuración de Git
+In Settings › Git, edit the local system's global Git configuration in the integrated editor. Git validates the syntax before saving; external edits are detected. Included files and WSL Git configurations are not edited.	En Ajustes › Git, edita la configuración global de Git del sistema local en el editor integrado. Git valida la sintaxis antes de guardar y se detectan los cambios externos. No se editan los archivos incluidos ni las configuraciones de Git de WSL.
+The folder picker starts at the last location used to open, create or clone a repository, when that folder is available.	El selector de carpetas comienza en la última ubicación utilizada para abrir, crear o clonar un repositorio, si esa carpeta está disponible.
+ENTERPRISE SECURITY	SEGURIDAD EMPRESARIAL
+Machine policy file	Archivo de política del equipo
+Personal mode. No enterprise policy is installed.	Modo personal. No hay ninguna política empresarial instalada.
+Enterprise mode. Automatic external queries are paused.	Modo empresa. Las consultas automáticas externas están desactivadas.
+No companies are authorised for AI.	Ninguna empresa tiene habilitada la IA.
+The enterprise policy is invalid or unreadable.	La política empresarial no es válida o no se puede leer.
+AI providers and models are defined by the enterprise policy.	Los proveedores y modelos de IA se definen en la política empresarial.
+Restart Ramal after installing or removing the machine policy.	Reinicia Ramal después de instalar o retirar la política del equipo.
+The repository remotes do not belong to one authorised company.	Los remotos del repositorio no pertenecen a una única empresa autorizada.
+Use an authorised Git email for this company before generating.	Usa un correo de Git autorizado para esta empresa antes de generar.
+Sign in through your company's AI gateway to generate a message.	Inicia sesión en la pasarela de IA de tu empresa para generar un mensaje.
+The company gateway returned HTTP {code}.	La pasarela de la empresa devolvió el estado HTTP {code}.
+Could not reach the company AI gateway.	No se pudo conectar con la pasarela de IA de la empresa.
+Could not load models from Codex CLI.	No se pudo cargar la lista de modelos de Codex CLI.
+An enterprise policy is active. Restart Ramal to load it.	Hay una política empresarial activa. Reinicia Ramal para cargarla.
+Authenticate using the company's Git credential manager or SSH agent.	Autentícate mediante el gestor Git de credenciales de tu empresa o el agente SSH.
+Review staged changes before sending	Revisar los cambios preparados antes de enviarlos
+Company gateway	Pasarela de la empresa
+Uses the account signed in to this CLI.	Usa la cuenta con sesión iniciada en esta CLI.
+AI model: {model}	Modelo de IA: {model}
+This diff will be sent to the approved AI provider.	Este diff se enviará al proveedor de IA autorizado.
+Send to company AI	Enviar a la IA de la empresa
+Staged changes changed before sending; review them again.	Los cambios preparados se modificaron antes del envío. Revísalos de nuevo.
+The enterprise destination changed; review the request again.	El destino empresarial ha cambiado. Revisa de nuevo la solicitud.
+Preparing or generating the enterprise commit message…	Preparando o generando el mensaje de commit empresarial…
+Enterprise AI checks the company policy and asks before sending the diff.	La IA empresarial comprueba la política de empresa y pide confirmación antes de enviar el diff.
+In enterprise mode, the machine policy defines each company's approved AI provider. Review the provider and staged diff before sending.	En modo empresa, la política del equipo define el proveedor de IA autorizado para cada empresa. Revisa el proveedor y el diff preparado antes de enviarlo.
+Go to current commit	Ir al commit actual
+A house marks the current commit. Use the floating house button to return to it when it is loaded.	Una casa señala el commit actual. Usa el botón flotante de la casa para volver a él cuando esté cargado.
+Same commit on both branches	El mismo commit en ambas ramas
+A double line with a diamond connects branches pointing to the same commit; hover over the diamond to see the branch names.	Una línea doble con un rombo conecta las ramas que apuntan al mismo commit; pasa el puntero sobre el rombo para ver los nombres de las ramas.
+Check out {branch} as local branch	Cambiar a {branch} como rama local
+Remote branches	Ramas remotas
+In the commit context menu, use Remote branches to check out a visible remote branch as a local branch.	En el menú contextual del commit, usa Ramas remotas para cambiar a una rama remota visible como rama local.
+First parent	Primer padre
+Click a connection to select it and its destination commit. Connected branches use separate rows.	Haz clic en una conexión para seleccionarla junto con su commit de destino. Las ramas conectadas usan filas distintas.
+Zoom out branch graph	Alejar el gráfico de ramas
+Zoom in branch graph	Acercar el gráfico de ramas
+Drag to move the branch graph	Arrastrar para mover el gráfico de ramas
+Use + and − to adjust branch graph spacing, and enable the hand to drag its background.	Usa + y − para ajustar el espaciado del gráfico de ramas y activa la mano para arrastrar su fondo.
+Terminal	Terminal
+In Repository settings › Repository author colours, enable Colour commits by author and choose colours for authors in the loaded history. Authors without a configured colour use the graph colour.	En Configuración del repositorio › Colores de autores del repositorio, activa Colorear commits por autor y selecciona los colores de los autores del historial cargado. Los autores sin color configurado utilizan el color del gráfico.
+Cmd+click	Cmd+clic
+Git log	Registro Git
+Show Git commands	Mostrar comandos Git
+Git commands	Comandos Git
+No Git commands yet.	Todavía no hay comandos Git.
+The Git log button shows recent commands issued by Ramal across repositories; clear the temporary history with Clear.	El botón Registro Git muestra los comandos recientes ejecutados por Ramal en todos los repositorios; usa Limpiar para borrar el historial temporal.
+Operations	Operaciones
+Operations and queries	Operaciones y consultas
+All commands	Todos los comandos
+The Git log button shows recent commands across repositories. Choose operations, queries or all commands; use Clear to empty the temporary history.	El botón Registro Git muestra los comandos recientes de todos los repositorios. Elige operaciones, consultas o todos los comandos; usa Limpiar para vaciar el historial temporal.
+No commands at this level.	No hay comandos en este nivel.
+Pull requests use gh for GitHub, glab for GitLab and gt for Gitea. Install and sign in to the corresponding CLI. For a custom Gitea host, sign in with gt auth login so Ramal can identify it. gt requires Gitea 28 or later. The origin remote is used, or the first remote if origin is absent.	Las pull requests usan gh para GitHub, glab para GitLab y gt para Gitea. Instala la CLI correspondiente e inicia sesión. Para un servidor Gitea con dominio propio, inicia sesión con gt auth login para que Ramal pueda identificarlo. gt requiere Gitea 28 o posterior. Se usa el remoto origin o el primero si no existe origin.
+FORGE CLI SETUP	CONFIGURACIÓN DE CLI DE FORGES
+Install and sign in to the CLI for your hosting service. Run these commands in a terminal in the same environment as Ramal.	Instala la CLI de tu servicio e inicia sesión. Ejecuta estos comandos en una terminal del mismo entorno que Ramal.
+On Windows using WSL repositories, these CLIs run on Windows; when Ramal runs inside WSL, install them in that Linux distribution.	En Windows, aunque uses repositorios de WSL, estas CLI se ejecutan en Windows; si Ramal se ejecuta dentro de WSL, instálalas en esa distribución Linux.
+Checking availability…	Comprobando disponibilidad…
+Available	Disponible
+Not found or could not run	No se encuentra o no se puede ejecutar
+1. Install using the official instructions, or use this command if the package manager is installed:	1. Instala con las instrucciones oficiales o usa este comando si tienes instalado el gestor de paquetes:
+Use the official installation instructions for Windows.	Usa las instrucciones oficiales de instalación para Windows.
+Homebrew is required for this command; the official instructions list other installation methods.	Este comando requiere Homebrew; las instrucciones oficiales muestran otros métodos de instalación.
+Open installation instructions	Abrir instrucciones de instalación
+2. Sign in interactively in the terminal:	2. Inicia sesión de forma interactiva en la terminal:
+Gitea CLI requires Gitea 28 or later.	Gitea CLI requiere Gitea 28 o posterior.
+3. Check again after installation. If Ramal cannot find the CLI after PATH changes, restart Ramal.	3. Comprueba de nuevo tras la instalación. Si Ramal no encuentra la CLI después de cambiar PATH, reinicia Ramal.
+Copy command	Copiar comando
+In Settings, open Forge CLI setup to check the tools, open official installation instructions and copy installation and sign-in commands. Run them in a terminal in the same environment as Ramal; restart Ramal if a newly installed CLI is not found.	En Ajustes, abre Configuración de CLI de forges para comprobar las herramientas, abrir las instrucciones oficiales y copiar los comandos de instalación e inicio de sesión. Ejecútalos en una terminal del mismo entorno que Ramal; reinicia Ramal si no encuentra una CLI recién instalada.
+On Debian or Ubuntu, if the package is available in your repositories:	En Debian o Ubuntu, si el paquete está disponible en tus repositorios:
+Distribution packages may be older; check the official instructions for other options.	Los paquetes de la distribución pueden ser antiguos; consulta las instrucciones oficiales para ver otras opciones.
+Download the appropriate Linux package from the official Gitea instructions and install it with your package manager.	Descarga el paquete Linux adecuado desde las instrucciones oficiales de Gitea e instálalo con tu gestor de paquetes.
+Use the official instructions for your Linux distribution.	Usa las instrucciones oficiales para tu distribución Linux.
+1. Install the CLI using the instructions for your system:	1. Instala la CLI siguiendo las instrucciones para tu sistema:
+Maximum diff size (KiB)	Tamaño máximo del diff (KiB)
+Review the diff that will be sent to the AI provider.	Revisa el diff que se enviará al proveedor de IA.
+Binary files excluded from the request:	Archivos binarios excluidos de la solicitud:
+Send to AI	Enviar a la IA
+Before sending, review the diff and the list of excluded binary files. Confirm to send or cancel. In personal AI settings, set the maximum diff size in KiB; the default is 128.	Antes de enviar, revisa el diff y la lista de binarios excluidos. Confirma el envío o cancela. En los ajustes de IA personal, define el tamaño máximo del diff en KiB. El valor predeterminado es 128.
+Codex accepts up to {limit} characters per request. This prompt contains {count}. Reduce the staged changes or instructions.	Codex admite hasta {limit} caracteres por solicitud. Este mensaje contiene {count}. Reduce los cambios preparados o las instrucciones.
+Common situations	Situaciones comunes
+Search situations…	Buscar situaciones…
+No matching situations.	No hay situaciones coincidentes.
+Step-by-step guides	Guías paso a paso
+Reset a branch to an earlier commit	Restablecer una rama a un commit anterior
+Check out the branch you want to move. Save uncommitted work in a stash or commit it first, especially before a hard reset.	Activa la rama que quieres mover. Guarda los cambios pendientes en un stash o haz un commit antes, especialmente si vas a usar hard.
+In the graph, right-click the commit you want the branch to point to. Choose Reset to here and select Soft, Mixed or Hard.	En el gráfico, haz clic derecho en el commit al que quieres mover la rama. Elige Reset de … hasta aquí y selecciona Soft, Mixed o Hard.
+Soft keeps the differences staged. Mixed keeps them in the working tree, unstaged. Hard discards tracked working-tree changes and moves the branch; review the confirmation carefully.	Soft deja las diferencias preparadas. Mixed las conserva sin preparar en el árbol de trabajo. Hard descarta los cambios rastreados del árbol de trabajo y mueve la rama; revisa bien la confirmación.
+If the commits were already shared, consider Revert commit to record an inverse change. Resetting published history may require a coordinated force push.	Si los commits ya se compartieron, considera Revertir commit para registrar un cambio inverso. Restablecer el historial publicado puede requerir un push forzado coordinado.
+Resolve a pull request conflict locally	Resolver un conflicto de una pull request en local
+Identify the pull request’s source and target branches and their remotes. Save uncommitted work and fetch the relevant remotes.	Identifica las ramas de origen y destino de la solicitud y sus remotos. Guarda los cambios pendientes y ejecuta fetch en los remotos pertinentes.
+Check out the source branch from the request. Verify it contains the latest source commits. For a fork, check the source remote explicitly before checking out or pushing.	Activa la rama de origen de la solicitud y comprueba que contiene los últimos commits. Si procede de un fork, verifica su remoto antes del checkout o del push.
+In the sidebar, right-click the target branch (or its remote-tracking branch) and choose Merge into the current branch. This brings the target into the source branch.	En la barra lateral, haz clic derecho en la rama de destino (o su rama remota) y elige Merge en la rama actual. Así incorporas el destino a la rama de origen.
+Open each conflicted file in Changes. Choose or edit the result, then Save and mark resolved or use Mark resolved after editing externally. Review and commit the merge when all conflicts are resolved. Abort if you need to cancel the operation.	Abre cada archivo en conflicto en Cambios. Elige o edita el resultado y guárdalo como resuelto, o usa Marcar como resuelto si lo editaste fuera. Revisa y confirma el merge cuando no queden conflictos. Usa Abortar para cancelar la operación.
+Push the source branch to the correct remote and check the request again. If the target moved in the meantime, you may need to repeat the integration.	Haz push de la rama de origen al remoto correcto y revisa la solicitud. Si el destino avanzó mientras tanto, quizá debas repetir la integración.
+Resolve conflicts during a rebase	Resolver conflictos durante un rebase
+Open each conflicted file, inspect both sides and edit the result. During a rebase, Ours is the branch being rebased onto and Theirs is the commit being replayed.	Abre cada archivo en conflicto, revisa ambos lados y edita el resultado. Durante un rebase, Nuestro es la base sobre la que se aplica y Suyo es el commit que se está reproduciendo.
+Save and mark each file resolved, then use Continue rebase. Repeat if another commit conflicts. Abort cancels the rebase and returns to the original branch state.	Guarda y marca cada archivo como resuelto y usa Continuar rebase. Repite si otro commit entra en conflicto. Abortar cancela el rebase y vuelve al estado original de la rama.
+If you rebased published commits, coordinate with collaborators before pushing. If a force push is appropriate, prefer force-with-lease and verify the remote and branch.	Si reescribiste commits publicados, coordínate antes de hacer push. Si corresponde un push forzado, prefiere force-with-lease y verifica el remoto y la rama.
+Undo the last commit	Deshacer el último commit
+For a local commit, right-click its parent in the graph and use Reset to here. Choose Soft to keep changes staged or Mixed to keep them unstaged.	Para un commit local, haz clic derecho en su padre en el gráfico y usa Reset de … hasta aquí. Elige Soft para conservar los cambios preparados o Mixed para dejarlos sin preparar.
+For a published commit, use Revert commit on that commit to create a new commit that reverses its changes. Resolve any conflicts and review before pushing.	Para un commit publicado, usa Revertir commit sobre él para crear un commit que invierta sus cambios. Resuelve los conflictos y revisa antes del push.
+Move uncommitted changes to another branch	Mover cambios sin confirmar a otra rama
+In the sidebar, use + beside Stashes to stash your work. Include untracked files if you need them and check the selection before saving.	En la barra lateral, usa + junto a Stashes para guardar el trabajo. Incluye los archivos sin seguimiento si los necesitas y revisa la selección antes de guardar.
+Check out the destination branch. In Stashes, choose Apply to restore the changes while keeping the stash. Resolve conflicts if any, then verify the files before dropping the stash.	Activa la rama de destino. En Stashes, elige Aplicar para recuperar los cambios conservando el stash. Resuelve los conflictos si los hay y comprueba los archivos antes de eliminar el stash.
+Push was rejected	El push fue rechazado
+Fetch the remote and inspect the graph and the branch’s ahead/behind counts. Check that the selected remote and destination branch are correct.	Ejecuta fetch e inspecciona el gráfico y los contadores de commits por delante y por detrás. Comprueba el remoto y la rama de destino.
+If the remote contains new commits, integrate them with merge or rebase according to your team’s workflow. Resolve conflicts, run your checks and push again. Avoid force pushing over others’ work.	Si el remoto contiene commits nuevos, intégralos con merge o rebase según el flujo del equipo. Resuelve conflictos, ejecuta las comprobaciones y repite el push. Evita sobrescribir el trabajo ajeno con un push forzado.
+Bring one commit onto the current branch	Traer un commit a la rama actual
+Check out the destination branch with a clean working tree. Right-click the desired commit and choose Cherry-pick onto current branch.	Activa la rama de destino con el árbol de trabajo limpio. Haz clic derecho en el commit deseado y elige Hacer cherry-pick en la rama actual.
+Review the result. If it conflicts, resolve and stage the files, then use the available action to continue. Abort if you want to cancel the cherry-pick.	Revisa el resultado. Si hay conflictos, resuelve y prepara los archivos y usa la acción disponible para continuar. Usa Abortar si quieres cancelar el cherry-pick.
+Open help in a separate window	Abrir ayuda en una ventana independiente
+Return to manual	Volver al manual
+Steps	Pasos
+Clear progress	Borrar progreso
+Illustrative diagram	Diagrama ilustrativo
+Commit A	Commit A
+Commit B	Commit B
+Commit C	Commit C
+Branch after reset	Rama tras el reset
+Target branch	Rama de destino
+Source branch	Rama de origen
+Merge and resolve	Fusionar y resolver
+Push source	Publicar origen
+New base	Nueva base
+Local commits	Commits locales
+Replay and resolve	Reaplicar y resolver
+New tip	Nueva punta
+Working tree	Árbol de trabajo
+Stash	Stash
+Other branch	Otra rama
+Fetch	Fetch
+Integrate	Integrar
+Verify	Verificar
+Push	Push
+Selected commit	Commit elegido
+Current branch	Rama actual
+New commit	Nuevo commit
+Commit D	Commit D
+Reset target	Destino del reset
+Example based on checked steps	Ejemplo según los pasos marcados
+For GitHub and Gitea, right-click a pull request and choose Pull request details to inspect its description, branches and status. Files and Comments show changed files and conversations with automatic pagination; GitHub limits the file list to 3000. Select a file in Files to view its diff. The diff is limited to 2 MiB. Request changes, publish a general comment or close an open request without merging, with confirmation. Closing keeps the branches. Merge an open request after choosing a method and confirming; check its state because the forge may queue it. Use the pull requests + button to create a request from published source and target remote branches without pushing. Approve an open request with an optional comment and confirmation using the signed-in CLI account. Gitea may also publish pending review comments. Managed enterprise mode disables these details.	En GitHub y Gitea, haz clic derecho en una pull request y elige Detalles de la pull request para consultar su descripción, ramas y estado. Archivos y Comentarios muestran los cambios y conversaciones con paginación automática; GitHub limita la lista a 3000 archivos. Selecciona un archivo en Archivos para ver su diff. El diff se limita a 2 MiB. Solicita cambios, publica un comentario general o cierra una solicitud abierta sin fusionarla, con confirmación. El cierre conserva las ramas. Fusiona una solicitud abierta eligiendo un método y confirmando; comprueba su estado porque el forge puede ponerla en cola. Usa el botón + de pull requests para crear una solicitud desde ramas remotas publicadas de origen y destino sin hacer push. Aprueba una solicitud abierta con un comentario opcional y confirmación usando la cuenta de la CLI. Gitea también puede publicar comentarios de una revisión pendiente. El modo empresarial gestionado desactiva estos detalles.
+Pull request details	Detalles de la pull request
+Approval submitted	Aprobación enviada
+Loading pull request…	Cargando pull request…
+State	Estado
+Source repository	Repositorio de origen
+Merge status	Estado de fusión
+Review status	Estado de revisión
+Checks (passed / failed / pending)	Comprobaciones (correctas / fallidas / pendientes)
+No description	Sin descripción
+Submit an approval to this pull request using your CLI account?	¿Enviar una aprobación a esta pull request con tu cuenta de la CLI?
+Gitea may publish your entire pending review, including its comments. Confirm to publish them too.	Gitea puede publicar toda tu revisión pendiente, incluidos sus comentarios. Confirma para publicarlos también.
+Review comment (optional)	Comentario de revisión (opcional)
+Confirm approval	Confirmar aprobación
+Approve pull request	Aprobar pull request
+Gitea may publish your entire pending review, including its comments. A new comment may replace its body. Confirm to publish it too.	Gitea puede publicar toda tu revisión pendiente, incluidos sus comentarios. Un comentario nuevo puede sustituir su texto. Confirma para publicarla también.
+The remote changed. Reload the pull request before approving.	El remoto cambió. Recarga la pull request antes de aprobarla.
+Checks (passed / failed / pending / neutral)	Comprobaciones (correctas / fallidas / pendientes / neutrales)
+OPEN	Abierta
+CLOSED	Cerrada
+MERGED	Fusionada
+open	Abierta
+closed	Cerrada
+MERGEABLE	Se puede fusionar
+NOT_MERGEABLE	No se puede fusionar
+CONFLICTING	Conflictos
+UNKNOWN	Desconocido
+APPROVED	Aprobada
+CHANGES_REQUESTED	Cambios solicitados
+REVIEW_REQUIRED	Revisión requerida
+Files	Archivos
+Comments	Comentarios
+Conversation	Conversación
+Inline review comments	Comentarios de revisión en línea
+No changed files	Sin archivos modificados
+No comments	Sin comentarios
+GitHub limits pull request files to 3000; the list may be incomplete.	GitHub limita los archivos de una pull request a 3000; la lista puede estar incompleta.
+Inline comment pagination limit reached; results may be incomplete.	Se alcanzó el límite de páginas de comentarios en línea; los resultados pueden estar incompletos.
+Expected an API array	Se esperaba una lista en la respuesta de la API
+Empty API response	Respuesta vacía de la API
+File name missing from API response	La respuesta de la API no contiene el nombre del archivo
+Comment body missing from API response	La respuesta de la API no contiene el texto del comentario
+Review summaries	Resúmenes de revisiones
+Gitea returned a repeated page; results may be incomplete.	Gitea devolvió una página repetida; los resultados pueden estar incompletos.
+Pagination limit reached; results may be incomplete.	Se alcanzó el límite de páginas; los resultados pueden estar incompletos.
+Request changes on this pull request using your CLI account?	¿Solicitar cambios en esta pull request con tu cuenta de la CLI?
+Publish a comment on this pull request using your CLI account?	¿Publicar un comentario en esta pull request con tu cuenta de la CLI?
+Confirm submission	Confirmar envío
+Request changes	Solicitar cambios
+Publish comment	Publicar comentario
+Diff truncated at 2 MiB.	Diff truncado a 2 MiB.
+No diff available	No hay diff disponible
+Diff	Diff
+Binary changes are shown without file contents.	Los cambios binarios se muestran sin el contenido del archivo.
+Submission completed	Envío completado
+A comment is required.	Es obligatorio escribir un comentario.
+The remote changed. Reload the pull request before submitting.	El remoto ha cambiado. Vuelve a cargar la pull request antes de enviar.
+Close pull request	Cerrar pull request
+Close this pull request without merging? The branches will be kept.	¿Cerrar esta pull request sin fusionarla? Las ramas se conservarán.
+Confirm close	Confirmar cierre
+Pull request closed without merging	Pull request cerrada sin fusionar
+Merge pull request	Fusionar pull request
+Merge method	Método de fusión
+Merge commit	Commit de merge
+Squash	Squash
+Rebase	Rebase
+Confirm merge	Confirmar fusión
+Merge this pull request? The forge may queue or automatically merge it later.	¿Fusionar esta pull request? El forge puede ponerla en cola o fusionarla automáticamente más tarde.
+Ramal will not request branch deletion.	Ramal no solicitará eliminar las ramas.
+Merge submitted. Check the pull request state for the result.	Fusión solicitada. Comprueba el estado de la pull request para conocer el resultado.
+Choose branches already published to the selected remotes.	Elige ramas ya publicadas en los remotos seleccionados.
+Source	Origen
+Target	Destino
+Select remote	Seleccionar remoto
+Select branch	Seleccionar rama
+No published branches	No hay ramas publicadas
+The pull request head commit is unavailable. Reload the pull request.	No está disponible el commit de origen de la pull request. Vuelve a cargarla.
+Select source and target branches.	Selecciona las ramas de origen y destino.
+Invalid source remote URL	URL del remoto de origen no válida
+Invalid target remote URL	URL del remoto de destino no válida
+Source and target must use the same forge host.	El origen y el destino deben usar el mismo servidor.
+Source and target branches must differ.	Las ramas de origen y destino deben ser diferentes.
+The source and target repository names must match for a fork.	Los nombres de los repositorios de origen y destino deben coincidir para un fork.
+The source repository must be a fork of the target.	El repositorio de origen debe ser un fork del destino.
+Pull request message	Mensaje de la pull request
+Generate with AI	Generar con IA
+Review the diff before sending it to AI.	Revisa el diff antes de enviarlo a la IA.
+Generated text will replace the title and description.	El texto generado sustituirá el título y la descripción.
+A changed file may contain secrets; generation was stopped.	Un archivo modificado puede contener secretos. Se detuvo la generación.
+No changes between the selected branches.	No hay cambios entre las ramas seleccionadas.
+The diff exceeds the configured AI limit.	El diff supera el límite configurado para la IA.
+AI generation failed.	Falló la generación con IA.
+Original: {original} bytes · AI: {compact} bytes · Saved: {saved}%	Original: {original} bytes · IA: {compact} bytes · Ahorro: {saved}%
+GLOBAL BRANCH NAMES	NOMBRES DE RAMA GLOBALES
+Repository branch names	Nombres de rama del repositorio
+Use repository branch names	Usar nombres de rama del repositorio
+Using global branch names.	Se usan los nombres de rama globales.
+Save repository branch names	Guardar nombres de rama del repositorio
+Use exact names such as main or prefixes ending in / such as feature/. Letters, numbers and hyphens are allowed.	Usa nombres exactos como main o prefijos terminados en / como feature/. Se permiten letras, números y guiones.
+Invalid branch rule	Regla de rama no válida
+Restore default branch names	Restablecer nombres de rama predeterminados
+No valid branch names configured	No hay nombres de rama válidos configurados
+Branch name	Nombre de la rama
+Use letters, numbers and hyphens; the name cannot start with a hyphen.	Usa letras, números y guiones. El nombre no puede empezar por guion.
+When creating a branch, select a configured name or prefix. The suffix accepts ASCII letters, numbers and hyphens and cannot start with a hyphen. Configure the global list in Settings or override it in repository settings; the same rules apply when creating a worktree branch.	Al crear una rama, selecciona un nombre o prefijo configurado. El sufijo admite letras ASCII, números y guiones y no puede empezar por guion. Configura la lista global en Ajustes o sustitúyela en la configuración del repositorio. Las mismas reglas se aplican al crear una rama para un worktree.

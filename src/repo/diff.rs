@@ -247,7 +247,7 @@ type Split = Vec<(Option<usize>, Option<usize>)>;
 
 /// Pairs each run of removed lines with the added lines after it: marks what changed inside
 /// each pair, and lays out side-by-side rows.
-fn pair_lines(lines: &[DiffLine]) -> (Vec<Option<(usize, usize)>>, Split) {
+pub(super) fn pair_lines(lines: &[DiffLine]) -> (Vec<Option<(usize, usize)>>, Split) {
     let mut changed = vec![None; lines.len()];
     let mut split = Vec::new();
     let mut i = 0;
@@ -616,25 +616,26 @@ impl RepoTab {
             settings.diff_whole_file,
         );
         let mut clear = false;
-        let history_keys =
-            if !self.keys_blocked && self.dialog.is_none() && !ui.ctx().egui_wants_keyboard_input()
-            {
-                ui.input(|i| {
-                    let alt_only = i.modifiers.alt
-                        && !i.modifiers.ctrl
-                        && !i.modifiers.shift
-                        && !i.modifiers.mac_cmd;
-                    (
-                        alt_only && i.key_pressed(egui::Key::ArrowLeft),
-                        alt_only && i.key_pressed(egui::Key::ArrowRight),
-                    )
-                })
-            } else {
-                (false, false)
-            };
+        let history_keys = if !self.keys_blocked
+            && self.dialog.is_none()
+            && !crate::terminal::keyboard_input_active(ui.ctx())
+        {
+            ui.input(|i| {
+                let alt_only = i.modifiers.alt
+                    && !i.modifiers.ctrl
+                    && !i.modifiers.shift
+                    && !i.modifiers.mac_cmd;
+                (
+                    alt_only && i.key_pressed(egui::Key::ArrowLeft),
+                    alt_only && i.key_pressed(egui::Key::ArrowRight),
+                )
+            })
+        } else {
+            (false, false)
+        };
         // -1 / 1: to the change before / after what is on screen.
         let mut jump: i32 = 0;
-        if !self.keys_blocked && !ui.ctx().egui_wants_keyboard_input() {
+        if !self.keys_blocked && !crate::terminal::keyboard_input_active(ui.ctx()) {
             ui.input(|i| {
                 if i.modifiers.alt && i.key_pressed(egui::Key::ArrowUp) {
                     jump = -1;
@@ -646,7 +647,10 @@ impl RepoTab {
         widgets::pane_header_frame(t).show(ui, |ui| {
             ui.horizontal(|ui| {
                 icons::inline(ui, "file-diff", 16.0, t.icon);
-                if self.diff_keys && !self.keys_blocked && !ui.ctx().egui_wants_keyboard_input() {
+                if self.diff_keys
+                    && !self.keys_blocked
+                    && !crate::terminal::keyboard_input_active(ui.ctx())
+                {
                     let hint = if self.has_file_navigation() {
                         "Diff · ↑/↓ · Tab: files"
                     } else {
@@ -733,12 +737,14 @@ impl RepoTab {
                     if icons::small_button(ui, "x", "Close (Esc)").clicked() {
                         acts.push(Action::CloseDiff);
                     }
-                    let window_tip = if self.diff_window {
-                        "Move differences back to the main window"
-                    } else {
-                        "Open differences in a new window"
-                    };
-                    if icons::small_button(ui, "external-link", window_tip).clicked() {
+                    if !self.diff_window
+                        && icons::small_button(
+                            ui,
+                            "external-link",
+                            "Open differences in a new window",
+                        )
+                        .clicked()
+                    {
                         acts.push(Action::ToggleDiffWindow);
                     }
                     if let DiffKey::Range { from, to, .. } = &view.key {
@@ -1086,7 +1092,7 @@ impl RepoTab {
         if self.diff_keys
             && !self.keys_blocked
             && self.dialog.is_none()
-            && !ui.ctx().egui_wants_keyboard_input()
+            && !crate::terminal::keyboard_input_active(ui.ctx())
         {
             let direction = ui.input(|i| {
                 if i.modifiers.any() {
@@ -1205,7 +1211,7 @@ impl RepoTab {
         }
         let selected_text = sel.map(|s| s.text(&data.lines)).filter(|s| !s.is_empty());
         if let Some(text) = &selected_text {
-            let copy = !ui.ctx().egui_wants_keyboard_input()
+            let copy = !crate::terminal::keyboard_input_active(ui.ctx())
                 && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)));
             if copy {
                 ui.ctx().copy_text(text.clone());

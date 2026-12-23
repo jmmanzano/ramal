@@ -19,6 +19,21 @@ pub struct Template {
     pub url: String,
     pub browser: Browser,
     pub custom_browser: String,
+    pub is_default: bool,
+}
+
+/// Internal representation of an explicit repository-level opt-out.
+pub const DISABLED: &str = "\0disabled";
+
+pub fn effective<'a>(
+    templates: &'a [Template],
+    selection: &Option<String>,
+) -> Option<&'a Template> {
+    match selection.as_deref() {
+        None => templates.iter().find(|t| t.is_default),
+        Some(DISABLED) => None,
+        Some(id) => templates.iter().find(|t| t.id == id),
+    }
 }
 
 fn new_id() -> String {
@@ -79,16 +94,26 @@ pub fn repo_path(styles_path: &Path) -> PathBuf {
 
 pub fn load(path: &Path) -> Result<Option<String>, String> {
     match std::fs::read(path) {
-        Ok(data) => serde_json::from_slice(&data).map_err(|e| e.to_string()),
+        Ok(data) => serde_json::from_slice::<Option<String>>(&data)
+            .map(|id| Some(id.unwrap_or_else(|| DISABLED.to_owned())))
+            .map_err(|e| e.to_string()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.to_string()),
     }
 }
 
 pub fn save(path: &Path, id: &Option<String>) -> Result<(), String> {
+    if id.is_none() {
+        return match std::fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.to_string()),
+        };
+    }
     let parent = path.parent().ok_or("Invalid settings path")?;
     std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    let data = serde_json::to_vec_pretty(id).map_err(|e| e.to_string())?;
+    let stored = id.as_ref().filter(|id| id.as_str() != DISABLED);
+    let data = serde_json::to_vec_pretty(&stored).map_err(|e| e.to_string())?;
     std::fs::write(path, data).map_err(|e| e.to_string())
 }
 
@@ -107,6 +132,7 @@ pub fn editor(ui: &mut egui::Ui, templates: &mut Vec<Template>) {
         "Use {task} in an HTTP(S) URL, for example https://company.atlassian.net/browse/{task}.",
     ));
     let mut remove = None;
+    let mut make_default = None;
     for (i, template) in templates.iter_mut().enumerate() {
         ui.push_id(&template.id, |ui| {
             ui.group(|ui| {
@@ -117,6 +143,13 @@ pub fn editor(ui: &mut egui::Ui, templates: &mut Vec<Template>) {
                         remove = Some(i);
                     }
                 });
+                if ui
+                    .checkbox(&mut template.is_default, tr("Default for repositories"))
+                    .changed()
+                    && template.is_default
+                {
+                    make_default = Some(i);
+                }
                 ui.horizontal(|ui| {
                     ui.label(tr("URL template"));
                     ui.add(
@@ -150,6 +183,11 @@ pub fn editor(ui: &mut egui::Ui, templates: &mut Vec<Template>) {
                 });
             });
         });
+    }
+    if let Some(selected) = make_default {
+        for (i, template) in templates.iter_mut().enumerate() {
+            template.is_default = i == selected;
+        }
     }
     if let Some(i) = remove {
         templates.remove(i);
@@ -257,9 +295,39 @@ mod tests {
         let id = Some("template-1".to_owned());
         save(&path, &id)?;
         assert_eq!(load(&path)?, id);
+        let disabled = Some(DISABLED.to_owned());
+        save(&path, &disabled)?;
+        assert_eq!(load(&path)?, disabled);
         save(&path, &None)?;
         assert_eq!(load(&path)?, None);
         std::fs::remove_dir_all(dir)?;
         Ok(())
+    }
+
+    #[test]
+    fn repository_selection_inherits_live_default_or_overrides_it() {
+        let templates = vec![
+            Template {
+                id: "one".into(),
+                is_default: true,
+                ..Default::default()
+            },
+            Template {
+                id: "two".into(),
+                ..Default::default()
+            },
+        ];
+        assert_eq!(
+            effective(&templates, &None).map(|t| t.id.as_str()),
+            Some("one")
+        );
+        assert_eq!(
+            effective(&templates, &Some("two".into())).map(|t| t.id.as_str()),
+            Some("two")
+        );
+        assert!(effective(&templates, &Some(DISABLED.into())).is_none());
+        assert!(effective(&templates, &Some("deleted".into())).is_none());
+        let old: Template = serde_json::from_str("{\"id\":\"old\"}").unwrap_or_default();
+        assert!(!old.is_default);
     }
 }

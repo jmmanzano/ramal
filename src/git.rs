@@ -1,9 +1,344 @@
 //! Thin wrapper over the `git` command line. Every call shells out to the installed git, so
 //! ramal behaves exactly like the user's own git (config, credentials, hooks).
 
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
+
+/// Recent Git invocations, kept in memory only. Never record the credential environment.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CommandLevel {
+    #[default]
+    Operations,
+    Queries,
+    Detailed,
+}
+
+#[derive(Clone)]
+pub struct LoggedCommand {
+    pub level: CommandLevel,
+    pub text: String,
+}
+
+static COMMAND_LOG: OnceLock<Mutex<VecDeque<LoggedCommand>>> = OnceLock::new();
+const COMMAND_LOG_LIMIT: usize = 2000;
+
+fn command_log() -> &'static Mutex<VecDeque<LoggedCommand>> {
+    COMMAND_LOG.get_or_init(|| Mutex::new(VecDeque::new()))
+}
+
+/// Returns the recent invocations from all repositories in this session.
+pub fn recent_commands() -> Vec<LoggedCommand> {
+    command_log()
+        .lock()
+        .map(|log| log.iter().cloned().collect())
+        .unwrap_or_default()
+}
+
+pub fn clear_command_log() {
+    if let Ok(mut log) = command_log().lock() {
+        log.clear();
+    }
+}
+
+fn safe_argument(value: &str) -> String {
+    // URL user information and query parameters can contain tokens.
+    let mut result = value.to_owned();
+    if let Some(scheme) = result.find("://") {
+        let authority = scheme + 3;
+        let end = result[authority..]
+            .find(['/', '?', '#'])
+            .map_or(result.len(), |i| authority + i);
+        if let Some(at) = result[authority..end].rfind('@') {
+            result.replace_range(authority..authority + at, "[redacted]");
+        }
+        if let Some(query) = result.find(['?', '#']) {
+            result.truncate(query);
+            result.push_str("?[redacted]");
+        }
+    }
+    if result.chars().any(|c| c.is_whitespace() || c == '\'') {
+        format!("{:?}", result)
+    } else {
+        result
+    }
+}
+
+fn command_level(args: &[&str]) -> CommandLevel {
+    use CommandLevel::{Detailed, Operations, Queries};
+    let Some(index) = args.iter().position(|arg| !arg.starts_with('-')) else {
+        return Detailed;
+    };
+    let command = args[index];
+    let rest = &args[index + 1..];
+    match command {
+        "apply" if rest.contains(&"--check") => Detailed,
+        // Only explicit user-facing operations appear at the default level. Unknown
+        // commands remain available in the detailed log instead of adding noise.
+        "add" | "am" | "apply" | "checkout" | "cherry-pick" | "clean" | "clone" | "commit"
+        | "fetch" | "init" | "merge" | "mv" | "pull" | "push" | "rebase" | "reset" | "restore"
+        | "revert" | "rm" | "switch" => Operations,
+        "branch"
+            if rest.iter().any(|arg| {
+                matches!(
+                    *arg,
+                    "-d" | "-D"
+                        | "-m"
+                        | "-M"
+                        | "-c"
+                        | "-C"
+                        | "--delete"
+                        | "--move"
+                        | "--copy"
+                        | "--set-upstream-to"
+                        | "--unset-upstream"
+                )
+            }) =>
+        {
+            Operations
+        }
+        "branch"
+            if rest.iter().any(|arg| {
+                matches!(
+                    *arg,
+                    "--list"
+                        | "-l"
+                        | "--show-current"
+                        | "-a"
+                        | "--all"
+                        | "-r"
+                        | "--remotes"
+                        | "-v"
+                        | "-vv"
+                        | "--contains"
+                        | "--no-contains"
+                        | "--merged"
+                        | "--no-merged"
+                        | "--points-at"
+                )
+            }) || rest.is_empty() =>
+        {
+            Queries
+        }
+        "branch" if rest.iter().any(|arg| !arg.starts_with('-')) => Operations,
+        "branch" => Queries,
+        "tag"
+            if rest.iter().any(|arg| {
+                matches!(
+                    *arg,
+                    "-d" | "--delete"
+                        | "-a"
+                        | "-s"
+                        | "-u"
+                        | "--annotate"
+                        | "--sign"
+                        | "-f"
+                        | "--force"
+                )
+            }) =>
+        {
+            Operations
+        }
+        "tag"
+            if rest.iter().any(|arg| {
+                matches!(
+                    *arg,
+                    "-l" | "--list" | "-n" | "--contains" | "--merged" | "--points-at"
+                )
+            }) || rest.is_empty() =>
+        {
+            Queries
+        }
+        "tag" if rest.iter().any(|arg| !arg.starts_with('-')) => Operations,
+        "tag" => Queries,
+        "remote"
+            if matches!(
+                rest.first(),
+                Some(
+                    &"add"
+                        | &"remove"
+                        | &"rm"
+                        | &"rename"
+                        | &"set-url"
+                        | &"set-head"
+                        | &"set-branches"
+                        | &"prune"
+                        | &"update"
+                )
+            ) =>
+        {
+            Operations
+        }
+        "remote" => Queries,
+        "worktree"
+            if matches!(
+                rest.first(),
+                Some(&"add" | &"remove" | &"move" | &"lock" | &"unlock" | &"prune" | &"repair")
+            ) =>
+        {
+            Operations
+        }
+        "worktree" => Queries,
+        "stash"
+            if matches!(
+                rest.first(),
+                None | Some(&"push" | &"save" | &"apply" | &"pop" | &"drop" | &"clear" | &"branch")
+            ) =>
+        {
+            Operations
+        }
+        "stash" => Queries,
+        "status" | "log" | "show" | "diff" | "blame" | "shortlog" | "describe" => Queries,
+        _ => Detailed,
+    }
+}
+
+fn record_command(dir: Option<&Path>, args: &[&str]) {
+    record_command_at_level(dir, args, command_level(args));
+}
+
+fn record_command_at_level(dir: Option<&Path>, args: &[&str], level: CommandLevel) {
+    let mut parts = vec!["git".to_owned()];
+    if let Some(dir) = dir {
+        parts.extend(["-C".into(), safe_argument(&dir.to_string_lossy())]);
+    }
+    let mut redact_next = false;
+    let is_config = args.iter().any(|arg| *arg == "config");
+    for (i, arg) in args.iter().enumerate() {
+        if redact_next {
+            parts.push("[redacted]".into());
+            redact_next = false;
+            continue;
+        }
+        if *arg == "-c" || *arg == "--config-env" {
+            parts.push((*arg).into());
+            redact_next = true;
+            continue;
+        }
+        if arg.starts_with("--config-env=") || (arg.starts_with("-c") && arg.len() > 2) {
+            parts.push("[redacted config]".into());
+            continue;
+        }
+        // Configuration values can be credentials, including values supplied without a URL.
+        if is_config && i > 0 && !arg.starts_with('-') && args[..i].iter().any(|v| v.contains('.'))
+        {
+            parts.push("[redacted]".into());
+            continue;
+        }
+        parts.push(safe_argument(arg));
+    }
+    if let Ok(mut log) = command_log().lock() {
+        if log.iter().filter(|entry| entry.level == level).count() >= COMMAND_LOG_LIMIT {
+            if let Some(index) = log.iter().position(|entry| entry.level == level) {
+                log.remove(index);
+            }
+        }
+        log.push_back(LoggedCommand {
+            level,
+            text: parts.join(" "),
+        });
+    }
+}
+
+#[cfg(test)]
+mod command_log_tests {
+    use super::{CommandLevel, command_level, safe_argument};
+
+    #[test]
+    fn categorizes_git_commands() {
+        assert_eq!(
+            command_level(&["rev-parse", "--git-common-dir"]),
+            CommandLevel::Detailed
+        );
+        assert_eq!(
+            command_level(&["status", "--porcelain"]),
+            CommandLevel::Queries
+        );
+        assert_eq!(
+            command_level(&["commit", "-m", "change"]),
+            CommandLevel::Operations
+        );
+        assert_eq!(
+            command_level(&["branch", "-d", "old"]),
+            CommandLevel::Operations
+        );
+        assert_eq!(
+            command_level(&["config", "user.email", "new@example.com"]),
+            CommandLevel::Detailed
+        );
+        assert_eq!(
+            command_level(&["config", "--get", "user.email"]),
+            CommandLevel::Detailed
+        );
+    }
+
+    #[test]
+    fn default_level_shows_only_typical_operations() {
+        for command in [
+            "checkout",
+            "merge",
+            "commit",
+            "reset",
+            "revert",
+            "cherry-pick",
+            "rebase",
+            "push",
+            "add",
+        ] {
+            assert_eq!(
+                command_level(&[command, "HEAD"]),
+                CommandLevel::Operations,
+                "{command}"
+            );
+        }
+        for args in [
+            vec!["config", "user.name"],
+            vec!["config", "--local", "user.email"],
+            vec!["config", "user.email", "a@example.com"],
+            vec!["update-index", "--refresh"],
+            vec!["read-tree", "HEAD"],
+            vec!["unexpected-command"],
+        ] {
+            assert_eq!(command_level(&args), CommandLevel::Detailed, "{args:?}");
+        }
+        assert_eq!(
+            command_level(&["branch", "--list", "feature/*"]),
+            CommandLevel::Queries
+        );
+        assert_eq!(
+            command_level(&["branch", "feature/new"]),
+            CommandLevel::Operations
+        );
+        assert_eq!(
+            command_level(&["apply", "--check", "patch"]),
+            CommandLevel::Detailed
+        );
+        assert_eq!(
+            command_level(&["remote", "get-url", "origin"]),
+            CommandLevel::Queries
+        );
+        assert_eq!(
+            command_level(&["remote", "add", "origin", "url"]),
+            CommandLevel::Operations
+        );
+        assert_eq!(command_level(&["stash", "list"]), CommandLevel::Queries);
+        assert_eq!(command_level(&["stash", "pop"]), CommandLevel::Operations);
+    }
+
+    #[test]
+    fn hides_credentials_in_urls() {
+        let value = safe_argument("https://user:token@example.com/repo.git?token=secret");
+        assert_eq!(value, "https://[redacted]@example.com/repo.git?[redacted]");
+        assert!(!value.contains("secret"));
+        assert!(!value.contains("user:token"));
+    }
+
+    #[test]
+    fn quotes_arguments_containing_whitespace() {
+        assert_eq!(safe_argument("hello world"), "\"hello world\"");
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 struct GitBackend {
@@ -459,6 +794,33 @@ fn set_git_env(cmd: &mut Command, name: &str, value: impl AsRef<std::ffi::OsStr>
 }
 
 /// Runs git in `dir` and returns stdout, or the error output.
+/// Validate configuration syntax with the configured local Git without expanding includes.
+pub fn validate_config(content: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = prepare_command(
+        None,
+        &["config", "--file", "-", "--no-includes", "--list"],
+        None,
+        false,
+    )?
+    .stdin(Stdio::piped())
+    .stdout(Stdio::null())
+    .stderr(Stdio::piped())
+    .spawn()
+    .map_err(|e| e.to_string())?;
+    let write = child
+        .stdin
+        .take()
+        .ok_or_else(|| "Could not open Git stdin".to_owned())?
+        .write_all(content.as_bytes());
+    let output = child.wait_with_output().map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+    }
+    write.map_err(|e| e.to_string())
+}
+
 pub fn run(dir: Option<&Path>, args: &[&str]) -> Result<String, String> {
     run_ok_codes(dir, args, &[0])
 }
@@ -590,6 +952,7 @@ fn prepare_command(
         set_git_env(&mut cmd, "RAMAL_GIT_PASSWORD", &c.password);
     }
     cmd.args(command_args(args)?);
+    record_command(dir, args);
     Ok(cmd)
 }
 
@@ -733,8 +1096,45 @@ pub struct Commit {
     pub summary: String,
     /// The rest of the message on one line (paragraphs joined by spaces), possibly empty.
     pub body: String,
+    /// Explicit source references recorded in the complete commit message.
+    pub references: Vec<CommitReference>,
     /// Decorations (`HEAD -> main`, `origin/main`, `tag: v1`), as git prints them.
     pub refs: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CommitReference {
+    CherryPick(String),
+    Revert(String),
+}
+
+fn commit_references(body: &str) -> Vec<CommitReference> {
+    body.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            let (hash, cherry_pick) = if let Some(hash) = line
+                .strip_prefix("(cherry picked from commit ")
+                .and_then(|line| line.strip_suffix(')'))
+            {
+                (hash, true)
+            } else if let Some(hash) = line
+                .strip_prefix("This reverts commit ")
+                .and_then(|line| line.strip_suffix('.'))
+            {
+                (hash, false)
+            } else {
+                return None;
+            };
+            if !matches!(hash.len(), 40 | 64) || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            Some(if cherry_pick {
+                CommitReference::CherryPick(hash.to_ascii_lowercase())
+            } else {
+                CommitReference::Revert(hash.to_ascii_lowercase())
+            })
+        })
+        .collect()
 }
 
 /// The commits reachable from `revs` (every branch but the stash, unless the graph hides or
@@ -789,6 +1189,7 @@ pub fn log(repo: &Path, revs: &[String], skip: usize, limit: usize) -> Result<Ve
             date: date.to_owned(),
             summary: summary.to_owned(),
             body: one_line(body),
+            references: commit_references(body),
             refs: decor
                 .split(", ")
                 .filter(|s| !s.is_empty())
@@ -1148,6 +1549,7 @@ pub struct WorkStatus {
     pub unstaged: Vec<StatusFile>,
     pub conflicted: Vec<StatusFile>,
     pub in_progress: Option<InProgress>,
+    pub cherry_pick_head: Option<String>,
     /// Message git prepared for the pending merge / cherry-pick / revert commit.
     pub prepared_message: Option<String>,
 }
@@ -1259,6 +1661,11 @@ pub fn status(repo: &Path) -> Result<WorkStatus, String> {
             status.in_progress = Some(state);
             break;
         }
+    }
+    if status.in_progress == Some(InProgress::CherryPick) {
+        status.cherry_pick_head = run(Some(repo), &["rev-parse", "--verify", "CHERRY_PICK_HEAD"])
+            .ok()
+            .map(|hash| hash.trim().to_owned());
     }
     if status.in_progress.is_some()
         && let Ok(path) = run(Some(repo), &["rev-parse", "--git-path", "MERGE_MSG"])
@@ -1456,6 +1863,37 @@ pub fn remotes(repo: &Path) -> Result<Vec<Remote>, String> {
         }
     }
     Ok(list)
+}
+
+/// All configured fetch and push URLs, including Git's URL rewrites.
+pub(crate) fn effective_remote_urls(repo: &Path) -> Result<Vec<String>, String> {
+    let remote_output = run_bytes(Some(repo), &["remote"])?;
+    let names = std::str::from_utf8(&remote_output).map_err(|e| e.to_string())?;
+    let mut urls = Vec::new();
+    for name in names.lines() {
+        for push in [false, true] {
+            let mut args = vec!["remote", "get-url", "--all"];
+            if push {
+                args.push("--push");
+            }
+            args.extend(["--", name]);
+            let output = run_bytes(Some(repo), &args)?;
+            let text = std::str::from_utf8(&output).map_err(|e| e.to_string())?;
+            if text.is_empty() {
+                return Err("Missing remote URL".into());
+            }
+            urls.extend(text.lines().map(str::to_owned));
+        }
+    }
+    Ok(urls)
+}
+
+pub(crate) fn effective_email(repo: &Path, variable: &str) -> Option<String> {
+    let output = run_bytes(Some(repo), &["var", variable]).ok()?;
+    let ident = std::str::from_utf8(&output).ok()?.trim_end();
+    let (person, _) = ident.rsplit_once("> ")?;
+    let (_, email) = person.rsplit_once(" <")?;
+    Some(email.to_owned())
 }
 
 /// Commits whose message or author matches `query` (case-insensitive), or whose hash starts
@@ -1752,6 +2190,83 @@ pub fn now() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commit_references_use_complete_exact_trailers() {
+        let cherry = "a".repeat(40);
+        let revert = "b".repeat(64);
+        let body = format!(
+            "{}\n\n(cherry picked from commit {cherry})\nThis reverts commit {revert}.\nquoted (cherry picked from commit {cherry})\nThis reverts commit deadbeef.\n",
+            "long description ".repeat(50)
+        );
+        assert_eq!(
+            commit_references(&body),
+            vec![
+                CommitReference::CherryPick(cherry),
+                CommitReference::Revert(revert)
+            ]
+        );
+    }
+
+    #[test]
+    fn cherry_pick_source_is_preserved_in_clean_and_conflicted_picks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let repo =
+            std::env::temp_dir().join(format!("ramal-cherry-pick-{}-{unique}", std::process::id()));
+        std::fs::create_dir_all(&repo)?;
+        let git = |args: &[&str]| run(Some(&repo), args);
+        git(&["init", "-b", "main"])?;
+        git(&["config", "user.name", "Test"])?;
+        git(&["config", "user.email", "test@example.invalid"])?;
+        std::fs::write(repo.join("file"), "base\n")?;
+        git(&["add", "file"])?;
+        git(&["commit", "-m", "base"])?;
+        git(&["checkout", "-b", "source"])?;
+        std::fs::write(repo.join("file"), "source\n")?;
+        git(&["commit", "-am", "source"])?;
+        let source = git(&["rev-parse", "HEAD"])?.trim().to_owned();
+        git(&["checkout", "main"])?;
+        git(&["cherry-pick", "-x", &source])?;
+        assert!(
+            git(&["log", "-1", "--format=%B"])?
+                .contains(&format!("(cherry picked from commit {source})"))
+        );
+        let picked = git(&["rev-parse", "HEAD"])?.trim().to_owned();
+        git(&["revert", "--no-edit", "HEAD"])?;
+        let commits = log(&repo, &["main".to_owned()], 0, 3)?;
+        assert_eq!(commits[0].references, [CommitReference::Revert(picked)]);
+        assert_eq!(
+            commits[1].references,
+            [CommitReference::CherryPick(source.clone())]
+        );
+        git(&["reset", "--hard", "HEAD~2"])?;
+        std::fs::write(repo.join("file"), "conflict\n")?;
+        git(&["commit", "-am", "conflict"])?;
+        assert!(git(&["cherry-pick", "-x", &source]).is_err());
+        let work = status(&repo)?;
+        assert_eq!(work.cherry_pick_head.as_deref(), Some(source.as_str()));
+        assert!(
+            work.prepared_message
+                .as_deref()
+                .is_some_and(|msg| msg.contains(&format!("(cherry picked from commit {source})")))
+        );
+        git(&["cherry-pick", "--abort"])?;
+        assert!(git(&["cherry-pick", &source]).is_err());
+        let work = status(&repo)?;
+        assert_eq!(work.cherry_pick_head.as_deref(), Some(source.as_str()));
+        assert!(
+            !work
+                .prepared_message
+                .as_deref()
+                .is_some_and(|msg| msg.contains(&format!("(cherry picked from commit {source})")))
+        );
+        git(&["cherry-pick", "--abort"])?;
+        std::fs::remove_dir_all(repo)?;
+        Ok(())
+    }
 
     #[test]
     fn recognizes_wsl_network_paths() {
@@ -2129,6 +2644,8 @@ fn create_patch_scoped(
     let index = tmp.0.join("index");
     let git = |args: &[&str]| -> Result<Vec<u8>, String> {
         let mut cmd = git_cmd();
+        // These commands modify only the temporary patch index.
+        record_command_at_level(Some(repo), args, CommandLevel::Detailed);
         set_git_env(&mut cmd, "GIT_INDEX_FILE", git_path_arg(&index)?);
         let out = cmd
             .arg("-C")
@@ -2200,6 +2717,12 @@ fn apply_patch_scoped(repo: &Path, patch: &Path) -> Result<String, String> {
         return Err("Patches cannot include submodules".into());
     }
     for check in [true, false] {
+        let patch_arg = patch.to_string_lossy();
+        if check {
+            record_command(Some(repo), &["apply", "--check", "--", &patch_arg]);
+        } else {
+            record_command(Some(repo), &["apply", "--", &patch_arg]);
+        }
         let mut cmd = git_cmd();
         cmd.arg("-C").arg(git_path_arg(repo)?).arg("apply");
         if check {

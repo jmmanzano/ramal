@@ -13,6 +13,7 @@ mod graph_view;
 pub(crate) mod highlight;
 mod history_view;
 mod patch;
+mod pr_detail;
 mod rebase;
 mod sidebar;
 pub(crate) mod widgets;
@@ -104,6 +105,7 @@ const PR_REFRESH_DELAY: Duration = Duration::from_secs(3);
 enum Msg {
     Editor(editor::Reply),
     CommitAi(u64, Result<crate::commit_ai::GeneratedMessage, String>),
+    CommitAiReview(u64, Result<AiReview, String>),
     Loaded(Result<Box<Loaded>, String>),
     More(Result<Vec<Commit>, String>),
     Status(Result<WorkStatus, String>),
@@ -121,7 +123,15 @@ enum Msg {
     Search(String, Result<Vec<String>, String>),
     /// A comparison's files, for the request numbered so.
     Compare(u64, Result<CompareData, String>),
-    Prs(Result<Vec<PullRequest>, String>),
+    Prs(Forge, Remote, Result<Vec<PullRequest>, String>),
+    PrDetail(u64, Result<forge::PrDetail, String>),
+    PrDiff(u64, Result<forge::PrDiff, String>),
+    PrFiles(u64, Result<Vec<forge::PrFile>, String>),
+    PrComments(u64, bool, Result<Vec<forge::PrComment>, String>),
+    PrReviews(u64, Result<Vec<forge::PrComment>, String>),
+    PrApproved(u64, Result<String, String>),
+    PrClosed(u64, Result<String, String>),
+    PrMerged(u64, Result<String, String>),
     PatchDone {
         result: Result<String, String>,
         applied: bool,
@@ -141,6 +151,12 @@ enum Msg {
     },
 }
 
+struct AiReview {
+    target: Option<crate::enterprise::Target>,
+    config: crate::commit_ai::Config,
+    prepared: crate::commit_ai::PreparedDiff,
+}
+
 struct Loaded {
     refs: Refs,
     history: Vec<Commit>,
@@ -148,6 +164,7 @@ struct Loaded {
     worktrees: Vec<Worktree>,
     stashes: Vec<Stash>,
     remotes: Vec<Remote>,
+    forge: Option<Forge>,
     identity: Identity,
     /// How many commits were asked for (more exist when that many came back).
     requested: usize,
@@ -165,6 +182,8 @@ pub(crate) enum Refresh {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Undo {
     None,
+    /// Delete each branch separately and retain undo information for successful deletions.
+    BranchGroup(Vec<(String, String)>),
     /// The operation moved HEAD (commit, merge, reset…): undo moves it back with
     /// `git reset <mode>`, redo forward again. `--soft` keeps the changes staged.
     HeadMove {
@@ -209,6 +228,7 @@ pub(crate) struct Prompt {
 #[derive(Clone, Debug)]
 enum OpKind {
     Normal(Undo, String),
+    Partial(UndoEntry),
     CreatePr,
     Undo(UndoEntry),
     Redo(UndoEntry),
@@ -363,6 +383,7 @@ struct Search {
 
 /// Everything the views ask for; applied after drawing so views only borrow the state.
 pub(crate) enum Action {
+    OpenPr(u64),
     Select(usize),
     SelectHash(String),
     SelectBranch(String, String),
@@ -398,6 +419,14 @@ pub(crate) enum Action {
     },
     CheckoutRemote(String),
     Dialog(Dialog),
+    ApplyDraggedCommit {
+        source: String,
+        branch: String,
+        expected_tip: String,
+        merge: bool,
+        no_commit: bool,
+        include_source: bool,
+    },
     Commit,
     CreatePatch {
         paths: Vec<String>,
@@ -434,6 +463,14 @@ pub(crate) enum Action {
         title: String,
         body: String,
         draft: bool,
+    },
+    CreatePublishedPr {
+        source: Option<Remote>,
+        target: Option<Remote>,
+        branch: String,
+        base: String,
+        title: String,
+        body: String,
     },
     OpenUrl(String),
     OpenTaskUrl(String, crate::task_links::Browser, String),
@@ -558,16 +595,24 @@ pub struct RepoTab {
     author_colors: crate::author_colors::AuthorColors,
     author_colors_error: Option<String>,
     author_colors_load_failed: bool,
-    author_colors_open: bool,
     branch_style_path: Option<PathBuf>,
+    branch_names: Option<Vec<String>>,
+    branch_names_error: Option<String>,
+    branch_names_load_failed: bool,
+    branch_priorities: Option<Vec<String>>,
+    branch_priorities_error: Option<String>,
+    branch_priorities_load_failed: bool,
     branch_style_error: Option<String>,
     repo_settings_open: bool,
+    confirm_repo_settings_reset: bool,
+    repo_settings_reset_error: Option<String>,
     branch_style_local: Vec<crate::branch_styles::Rule>,
     branch_style_rules: Vec<crate::branch_styles::Rule>,
     branch_style_assignments: HashMap<String, usize>,
     branch_style_dirty: bool,
     task_template: Option<String>,
     task_link_error: Option<String>,
+    task_link_load_failed: bool,
     repo_git_draft: crate::settings::RepoGitSettings,
     repo_git_error: Option<String>,
     patch_open: bool,
@@ -579,11 +624,16 @@ pub struct RepoTab {
     identity: Identity,
     forge: Option<Forge>,
     prs: Vec<PullRequest>,
+    prs_remote: Option<(Forge, Remote)>,
     pr_error: Option<String>,
     prs_loaded: Option<Instant>,
     pr_refresh_at: Option<Instant>,
+    pr_detail: Option<pr_detail::View>,
+    pr_request: u64,
 
     selected: Option<usize>,
+    /// The branch most recently selected in the sidebar, until another graph item is selected.
+    copy_selected_branch: Option<String>,
     /// A stash shown in the detail pane instead of a graph row.
     stash_view: Option<usize>,
     scroll_to: Option<usize>,
@@ -599,6 +649,8 @@ pub struct RepoTab {
     diff_cache: VecDeque<(DiffKey, git::DiffOptions, diff::DiffData)>,
     diff_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
     diff_window: bool,
+    diff_window_id: Option<egui::ViewportId>,
+    pub(crate) detached_request: Option<Box<RepoTab>>,
     /// Keyboard navigation in the file list and its diff.
     work_keys: bool,
     work_key_file: Option<StatusFile>,
@@ -625,9 +677,12 @@ pub struct RepoTab {
 
     commit_summary: String,
     commit_body: String,
+    /// Source already incorporated into the current cherry-pick draft.
+    cherry_pick_draft_source: Option<String>,
     ai_generation: u64,
     ai_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     ai_result: Option<Result<crate::commit_ai::GeneratedMessage, String>>,
+    ai_review: Option<AiReview>,
     ai_confirm_apply: bool,
     amend: bool,
     dialog: Option<Dialog>,
@@ -661,6 +716,8 @@ pub struct RepoTab {
     terminals: Vec<Terminal>,
     active_terminal: usize,
     terminal_open: bool,
+    git_log_open: bool,
+    git_log_level: crate::git::CommandLevel,
     terminal_error: Option<String>,
 
     watcher: Option<notify::RecommendedWatcher>,
@@ -694,6 +751,30 @@ impl RepoTab {
                 },
                 Err(e) => (None, Vec::new(), Some(e)),
             };
+        let (branch_priorities, branch_priorities_error) = match branch_style_path.as_deref() {
+            Some(path) => match crate::branch_styles::load_priorities(
+                &path.with_file_name("branch-priorities.json"),
+            ) {
+                Ok(priorities) => (priorities, None),
+                Err(error) => (None, Some(error)),
+            },
+            None => (
+                None,
+                Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
+            ),
+        };
+        let (branch_names, branch_names_error) = match branch_style_path.as_deref() {
+            Some(path) => match crate::branch_styles::load_priorities(
+                &path.with_file_name("branch-names.json"),
+            ) {
+                Ok(names) => (names, None),
+                Err(error) => (None, Some(error)),
+            },
+            None => (
+                None,
+                Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
+            ),
+        };
         let (branch_history_view, history_view_error) = match branch_style_path.as_deref() {
             Some(path) => match history_view::load(&path.with_file_name("history-view.json")) {
                 Ok(view) => (view == history_view::HistoryView::Branches, None),
@@ -719,10 +800,10 @@ impl RepoTab {
         let (task_template, task_link_error) = match branch_style_path.as_deref() {
             Some(p) => match crate::task_links::load(&crate::task_links::repo_path(p)) {
                 Ok(id) => (id, None),
-                Err(e) => (None, Some(e)),
+                Err(e) => (Some(crate::task_links::DISABLED.to_owned()), Some(e)),
             },
             None => (
-                None,
+                Some(crate::task_links::DISABLED.to_owned()),
                 Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
             ),
         };
@@ -754,15 +835,23 @@ impl RepoTab {
             author_colors_load_failed: author_colors_error.is_some(),
             author_colors,
             author_colors_error,
-            author_colors_open: false,
             branch_style_path,
+            branch_names,
+            branch_names_load_failed: branch_names_error.is_some(),
+            branch_names_error,
+            branch_priorities,
+            branch_priorities_load_failed: branch_priorities_error.is_some(),
+            branch_priorities_error,
             branch_style_local,
             branch_style_error,
             repo_settings_open: false,
+            confirm_repo_settings_reset: false,
+            repo_settings_reset_error: None,
             branch_style_rules: Vec::new(),
             branch_style_assignments: HashMap::new(),
             branch_style_dirty: true,
             task_template,
+            task_link_load_failed: task_link_error.is_some(),
             task_link_error,
             repo_git_draft,
             repo_git_error: None,
@@ -775,10 +864,14 @@ impl RepoTab {
             identity: Identity::default(),
             forge: None,
             prs: Vec::new(),
+            prs_remote: None,
             pr_error: None,
             prs_loaded: None,
             pr_refresh_at: None,
+            pr_detail: None,
+            pr_request: 0,
             selected: None,
+            copy_selected_branch: None,
             stash_view: None,
             scroll_to: None,
             timeline_branch_target: None,
@@ -791,6 +884,8 @@ impl RepoTab {
             diff_cache: VecDeque::new(),
             diff_generation: Default::default(),
             diff_window: false,
+            diff_window_id: None,
+            detached_request: None,
             work_keys: false,
             work_key_file: None,
             work_scroll_to: None,
@@ -811,9 +906,11 @@ impl RepoTab {
             conflict: None,
             commit_summary: String::new(),
             commit_body: String::new(),
+            cherry_pick_draft_source: None,
             ai_generation: 0,
             ai_cancel: None,
             ai_result: None,
+            ai_review: None,
             ai_confirm_apply: false,
             amend: false,
             dialog: None,
@@ -837,6 +934,8 @@ impl RepoTab {
             terminals: Vec::new(),
             active_terminal: 0,
             terminal_open: false,
+            git_log_open: false,
+            git_log_level: crate::git::CommandLevel::Operations,
             terminal_error: None,
             watcher: None,
             fs_rx: None,
@@ -871,6 +970,7 @@ impl RepoTab {
         // Keep the pages already loaded.
         let count = self.history.len().clamp(git::LOG_PAGE, MAX_HISTORY);
         let revs = self.graph_filter.revs();
+        let managed = crate::enterprise::managed(ctx);
         spawn(&self.tx, ctx, move || {
             Msg::Loaded((|| {
                 let refs = git::refs(&path)?;
@@ -881,6 +981,11 @@ impl RepoTab {
                 let stashes = git::stashes(&path).unwrap_or_default();
                 let remotes = git::remotes(&path).unwrap_or_default();
                 let identity = git::identity(&path);
+                let forge = if managed {
+                    forge::detect(&remotes)
+                } else {
+                    forge::detect_with_gt(&path, &remotes)
+                };
                 Ok(Box::new(Loaded {
                     refs,
                     history,
@@ -888,6 +993,7 @@ impl RepoTab {
                     worktrees,
                     stashes,
                     remotes,
+                    forge,
                     identity,
                     requested: count,
                 }))
@@ -914,10 +1020,22 @@ impl RepoTab {
     }
 
     fn load_prs(&mut self, ctx: &egui::Context) {
+        if crate::enterprise::managed(ctx) {
+            return;
+        }
         let Some(forge) = self.forge else { return };
         self.prs_loaded = Some(Instant::now());
         let path = self.path.clone();
-        spawn(&self.tx, ctx, move || Msg::Prs(forge::list(&path, forge)));
+        let Some(remote) = self
+            .default_remote()
+            .and_then(|name| self.remotes.iter().find(|r| r.name == name).cloned())
+        else {
+            return;
+        };
+        spawn(&self.tx, ctx, move || {
+            let result = forge::list(&path, forge, &remote);
+            Msg::Prs(forge, remote, result)
+        });
     }
 
     /// Watches the folder so changes made elsewhere (editor, terminal) show up by themselves.
@@ -1022,6 +1140,19 @@ impl RepoTab {
 
         // Keep the selection; otherwise start on the changes, or HEAD.
         let mut keep = previous.as_ref().and_then(|h| self.index.get(h).copied());
+        // A newly detached view already has a diff before its history finishes loading.
+        // Establish its selection without calling `select`, which would close that diff.
+        if keep.is_none() && self.diff_window && self.diff.is_some() {
+            let hash = match self.diff.as_ref().map(|view| &view.key) {
+                Some(DiffKey::Commit { hash, .. }) => Some(hash.as_str()),
+                Some(DiffKey::Work(_)) => Some(WIP_HASH),
+                Some(DiffKey::Range { to, .. }) => to.as_deref().or(Some(WIP_HASH)),
+                None => None,
+            };
+            keep = hash
+                .and_then(|hash| self.index.get(hash).copied())
+                .or_else(|| self.index.get(&self.refs.head).copied());
+        }
         if std::mem::take(&mut self.focus_wip) && self.index.contains_key(WIP_HASH) {
             keep = None;
             self.stash_view = None;
@@ -1049,13 +1180,31 @@ impl RepoTab {
         }
 
         // A merge or cherry-pick leaves a message to commit with.
-        if let Some(msg) = &self.work.prepared_message
-            && self.commit_summary.is_empty()
-            && self.commit_body.is_empty()
-        {
-            let (summary, body) = msg.split_once('\n').unwrap_or((msg.as_str(), ""));
-            self.commit_summary = summary.trim().to_owned();
-            self.commit_body = body.trim().to_owned();
+        if let Some(msg) = &self.work.prepared_message {
+            if self.commit_summary.is_empty() && self.commit_body.is_empty() {
+                let (summary, body) = msg.split_once('\n').unwrap_or((msg.as_str(), ""));
+                self.commit_summary = summary.trim().to_owned();
+                self.commit_body = body.trim().to_owned();
+            }
+            // Preserve a previously written draft, while honoring -x even when Git stopped
+            // on a conflict. Only incorporate each trailer once so it remains editable.
+            if self.work.in_progress == Some(InProgress::CherryPick)
+                && let Some(hash) = self.work.cherry_pick_head.as_deref()
+                && detail::has_cherry_pick_reference(msg, hash)
+                && self.cherry_pick_draft_source.as_deref() != Some(hash)
+            {
+                if !detail::has_cherry_pick_reference(&self.commit_body, hash) {
+                    if !self.commit_body.trim().is_empty() {
+                        self.commit_body.push_str("\n\n");
+                    }
+                    self.commit_body
+                        .push_str(&format!("(cherry picked from commit {hash})"));
+                }
+                self.cherry_pick_draft_source = Some(hash.to_owned());
+            }
+        }
+        if self.work.in_progress != Some(InProgress::CherryPick) {
+            self.cherry_pick_draft_source = None;
         }
 
         // The diff of a file that's no longer listed (staged, committed…) is stale.
@@ -1418,8 +1567,7 @@ impl RepoTab {
     }
 
     fn diff_viewport(&self) -> Option<egui::ViewportId> {
-        self.diff_window
-            .then(|| egui::ViewportId::from_hash_of(("diff_window", &self.path)))
+        self.diff_window_id.filter(|_| self.diff_window)
     }
 
     fn reopen_diff(&mut self, ctx: &egui::Context) {
@@ -1503,16 +1651,28 @@ impl RepoTab {
                     Err(e) => result = Err(format!("could not stash your changes: {e}")),
                 }
             }
-            for op in &ops {
-                if result.is_err() {
-                    break;
+            let mut kind = kind;
+            if let OpKind::Normal(Undo::BranchGroup(branches), _) = &kind {
+                let mode = ops
+                    .first()
+                    .and_then(|op| op.get(1))
+                    .map(String::as_str)
+                    .unwrap_or("-d");
+                (result, kind) = delete_branch_group(branches, &label, |name| {
+                    git::run(Some(&path), &["branch", mode, "--", name])
+                });
+            } else {
+                for op in &ops {
+                    if result.is_err() {
+                        break;
+                    }
+                    let args: Vec<&str> = op.iter().map(String::as_str).collect();
+                    result = if quiet {
+                        git::run_quiet_with(Some(&path), &args, creds.as_ref())
+                    } else {
+                        git::run_with(Some(&path), &args, creds.as_ref())
+                    };
                 }
-                let args: Vec<&str> = op.iter().map(String::as_str).collect();
-                result = if quiet {
-                    git::run_quiet_with(Some(&path), &args, creds.as_ref())
-                } else {
-                    git::run_with(Some(&path), &args, creds.as_ref())
-                };
             }
             // The changes come back however it went; staged ones staged again when possible.
             if stashed {
@@ -1556,6 +1716,67 @@ impl RepoTab {
     ) {
         let before = self.refs.head.clone();
         self.run_ops(label, ops, refresh, OpKind::Normal(undo, before), ctx);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn apply_dragged_commit(
+        &mut self,
+        source: String,
+        branch: String,
+        expected_tip: String,
+        merge: bool,
+        no_commit: bool,
+        include_source: bool,
+        ctx: &egui::Context,
+    ) {
+        if self.busy_op.is_some() {
+            return;
+        }
+        let label = if merge { "Merge" } else { "Cherry-pick" }.to_owned();
+        self.busy_op = Some(label.clone());
+        self.op_started = Some(Instant::now());
+        self.status = None;
+        let path = self.path.clone();
+        spawn(&self.tx, ctx, move || {
+            let result = execute_dragged_commit(
+                &path,
+                &source,
+                &branch,
+                &expected_tip,
+                merge,
+                no_commit,
+                include_source,
+            );
+            let kind = match &result {
+                Ok((_, None)) if !(merge && no_commit) => OpKind::Normal(
+                    Undo::HeadMove { mode: "--keep" },
+                    format!("{expected_tip}\u{0}{}", git::head(&path)),
+                ),
+                Ok((_, Some(previous)))
+                    if !(merge && no_commit) && git::head(&path) != expected_tip =>
+                {
+                    let after = git::head(&path);
+                    OpKind::Normal(
+                        Undo::Custom {
+                            undo: ops(&[
+                                &["checkout", previous],
+                                &["branch", "-f", &branch, &expected_tip],
+                            ]),
+                            redo: ops(&[&["checkout", &branch], &["reset", "--keep", &after]]),
+                        },
+                        String::new(),
+                    )
+                }
+                _ => OpKind::Normal(Undo::None, String::new()),
+            };
+            Msg::OpDone {
+                label,
+                result: result.map(|(out, _)| out),
+                refresh: Refresh::All,
+                kind,
+                quiet: false,
+            }
+        });
     }
 
     fn checkout(&mut self, target: &str, ctx: &egui::Context) {
@@ -1816,7 +2037,7 @@ impl RepoTab {
     /// Once per tab, on a GitHub / GitLab repository: tells the avatar loader where its authors'
     /// account pictures are.
     fn hint_avatars(&mut self, ctx: &egui::Context) {
-        if self.avatars_hinted || !Settings::get(ctx).avatars {
+        if self.avatars_hinted || crate::enterprise::managed(ctx) || !Settings::get(ctx).avatars {
             return;
         }
         let Some(forge) = self.forge else { return };
@@ -1842,6 +2063,7 @@ impl RepoTab {
                         crate::avatars::hint(&email, crate::avatars::Hint::Url(url));
                     }
                 }
+                Forge::Gitea => {}
                 Forge::GitLab => {
                     for email in emails {
                         crate::avatars::hint(&email, crate::avatars::Hint::GitLab(host.clone()));
@@ -1928,6 +2150,54 @@ impl RepoTab {
                     true,
                 ))
             }
+        }
+    }
+
+    fn push_options(&self, ui: &mut egui::Ui, acts: &mut Vec<Action>, idle: bool) {
+        let Some(current) = &self.refs.current else {
+            return;
+        };
+        let upstream_exists = self
+            .refs
+            .local
+            .iter()
+            .any(|b| &b.name == current && !b.upstream.is_empty() && !b.upstream_gone());
+        for remote in &self.remotes {
+            ui.label(egui::RichText::new(&remote.name).strong());
+            if ui
+                .add_enabled(
+                    idle,
+                    egui::Button::new(crate::i18n::message(
+                        "Push to {remote}",
+                        &[("remote", &remote.name)],
+                    )),
+                )
+                .clicked()
+            {
+                let mut args = vec![
+                    "push".to_owned(),
+                    "--".to_owned(),
+                    remote.name.clone(),
+                    format!("refs/heads/{current}:refs/heads/{current}"),
+                ];
+                if !upstream_exists {
+                    args.insert(1, "-u".to_owned());
+                }
+                acts.push(Action::Ops {
+                    label: format!("Push {current} to {}", remote.name),
+                    ops: vec![args],
+                    refresh: Refresh::All,
+                });
+                ui.close();
+            }
+            if ui
+                .add_enabled(idle, egui::Button::new(crate::i18n::tr("Force push…")))
+                .clicked()
+            {
+                acts.push(Action::Dialog(force_push_dialog(current, &remote.name)));
+                ui.close();
+            }
+            ui.separator();
         }
     }
 
@@ -2094,6 +2364,7 @@ impl RepoTab {
         cwd: Option<PathBuf>,
         ctx: &egui::Context,
     ) {
+        self.git_log_open = false;
         let shell = shell.unwrap_or_else(|| crate::terminal::default_shell(ctx));
         let cwd = cwd.unwrap_or_else(|| self.path.clone());
         match Terminal::spawn(&cwd, &shell, ctx) {
@@ -2147,7 +2418,11 @@ impl RepoTab {
         }
 
         // Background fetch.
-        let minutes = Settings::get(ctx).auto_fetch_minutes;
+        let minutes = if crate::enterprise::managed(ctx) {
+            0
+        } else {
+            Settings::get(ctx).auto_fetch_minutes
+        };
         if minutes > 0
             && !self.remotes.is_empty()
             && self.busy_op.is_none()
@@ -2181,6 +2456,14 @@ impl RepoTab {
     fn handle(&mut self, msg: Msg, ctx: &egui::Context) {
         match msg {
             Msg::Editor(reply) => self.editor_reply(reply, ctx),
+            Msg::CommitAiReview(generation, result) => {
+                if generation == self.ai_generation && self.ai_cancel.take().is_some() {
+                    match result {
+                        Ok(review) => self.ai_review = Some(review),
+                        Err(error) => self.ai_result = Some(Err(error)),
+                    }
+                }
+            }
             Msg::CommitAi(generation, result) => {
                 if generation == self.ai_generation && self.ai_cancel.is_some() {
                     self.ai_cancel = None;
@@ -2226,7 +2509,7 @@ impl RepoTab {
                         self.stash_view =
                             viewed.and_then(|h| self.stashes.iter().position(|s| s.hash == h));
                         self.identity = loaded.identity;
-                        let forge = forge::detect(&loaded.remotes);
+                        let forge = loaded.forge;
                         self.remotes = loaded.remotes;
                         if forge != self.forge {
                             self.forge = forge;
@@ -2449,13 +2732,64 @@ impl RepoTab {
                     self.reload_status(ctx);
                 }
             }
-            Msg::Prs(result) => match result {
-                Ok(prs) => {
-                    self.prs = prs;
-                    self.pr_error = None;
+            Msg::PrDetail(id, result) => {
+                if let Some(view) = &mut self.pr_detail
+                    && view.id == id
+                {
+                    view.result = Some(result);
                 }
-                Err(e) => self.pr_error = Some(e),
-            },
+            }
+            Msg::PrDiff(id, result) => {
+                if let Some(view) = &mut self.pr_detail
+                    && view.id == id
+                {
+                    view.diff = Some(result);
+                }
+            }
+            Msg::PrFiles(id, result) => {
+                if let Some(view) = &mut self.pr_detail
+                    && view.id == id
+                {
+                    view.files = Some(result);
+                }
+            }
+            Msg::PrComments(id, inline, result) => {
+                if let Some(view) = &mut self.pr_detail
+                    && view.id == id
+                {
+                    if inline {
+                        view.inline = Some(result);
+                    } else {
+                        view.comments = Some(result);
+                    }
+                }
+            }
+            Msg::PrReviews(id, result) => {
+                if let Some(view) = &mut self.pr_detail
+                    && view.id == id
+                {
+                    view.reviews = Some(result);
+                }
+            }
+            Msg::PrApproved(id, result) => self.pr_approved(id, result, ctx),
+            Msg::PrClosed(id, result) => self.pr_closed(id, result, ctx),
+            Msg::PrMerged(id, result) => self.pr_merged(id, result, ctx),
+            Msg::Prs(forge, remote, result) => {
+                if self.forge != Some(forge)
+                    || self.default_remote().as_deref() != Some(remote.name.as_str())
+                    || !self.remotes.contains(&remote)
+                {
+                    return;
+                }
+                match result {
+                    Ok(prs) => {
+                        self.prs = prs;
+                        self.prs_remote = Some((forge, remote));
+                        self.pr_error = None;
+                    }
+                    Err(e) => self.pr_error = Some(e),
+                }
+            }
             Msg::OpDone {
                 label,
                 result,
@@ -2534,6 +2868,10 @@ impl RepoTab {
                         match kind {
                             OpKind::Undo(entry) => self.undo_stack.push(entry),
                             OpKind::Redo(entry) => self.redo_stack.push(entry),
+                            OpKind::Partial(entry) => {
+                                self.undo_stack.push(entry);
+                                self.redo_stack.clear();
+                            }
                             OpKind::Normal(..) | OpKind::CreatePr => {}
                         }
                     }
@@ -2557,7 +2895,11 @@ impl RepoTab {
 
     fn record_undo(&mut self, label: &str, kind: OpKind) {
         match kind {
-            OpKind::Normal(Undo::None, _) | OpKind::CreatePr => {}
+            OpKind::Normal(Undo::None | Undo::BranchGroup(_), _) | OpKind::CreatePr => {}
+            OpKind::Partial(entry) => {
+                self.undo_stack.push(entry);
+                self.redo_stack.clear();
+            }
             OpKind::Normal(Undo::HeadMove { mode }, heads) => {
                 let (before, after) = heads.split_once('\u{0}').unwrap_or(("", ""));
                 if before.is_empty() || after.is_empty() || before == after {
@@ -2590,6 +2932,7 @@ impl RepoTab {
     pub(crate) fn apply(&mut self, action: Action, ctx: &egui::Context) {
         let plain = OpKind::Normal(Undo::None, String::new());
         match action {
+            Action::OpenPr(number) => self.open_pr(number, ctx),
             Action::CreatePatch { paths, destination } => {
                 if self.busy_op.is_some() {
                     return;
@@ -2616,14 +2959,28 @@ impl RepoTab {
                     applied: true,
                 });
             }
-            Action::Select(row) => self.select(row, ctx),
-            Action::SelectHash(hash) => self.goto(&hash, ctx),
+            Action::Select(row) => {
+                self.copy_selected_branch = None;
+                self.work_keys = false;
+                self.diff_keys = false;
+                self.select(row, ctx);
+            }
+            Action::SelectHash(hash) => {
+                self.copy_selected_branch = None;
+                self.goto(&hash, ctx);
+            }
             Action::SelectBranch(name, hash) => {
+                self.copy_selected_branch = Some(name.clone());
+                self.work_keys = false;
+                self.diff_keys = false;
                 self.timeline_branch_target =
                     self.branch_history_view.then(|| (name, hash.clone()));
                 self.goto(&hash, ctx);
             }
-            Action::SelectStash(i) => self.select_stash(i, ctx),
+            Action::SelectStash(i) => {
+                self.copy_selected_branch = None;
+                self.select_stash(i, ctx);
+            }
             Action::OpenDiff(key) => self.open_diff(key, ctx),
             Action::OpenHistoryDiff(key) => {
                 if let DiffKey::Commit { hash, .. } = &key {
@@ -2662,7 +3019,41 @@ impl RepoTab {
                 self.diff_window = false;
                 self.conflict = None;
             }
-            Action::ToggleDiffWindow => self.diff_window = !self.diff_window,
+            Action::ToggleDiffWindow => {
+                if self.diff_window {
+                    self.diff_window = false;
+                } else if let Some(key) = self.diff.as_ref().map(|view| view.key.clone()) {
+                    static WINDOW_IDS: std::sync::atomic::AtomicU64 =
+                        std::sync::atomic::AtomicU64::new(1);
+                    let id = WINDOW_IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let mut window = Box::new(Self::with_filter(
+                        self.path.clone(),
+                        BranchFilter::default(),
+                        ctx,
+                    ));
+                    window.diff_window = true;
+                    window.diff_window_id =
+                        Some(egui::ViewportId::from_hash_of(("diff_window", id)));
+                    window.diff_ignore_ws = self.diff_ignore_ws;
+                    if let Some(compare) = &self.compare {
+                        window.apply(
+                            Action::Compare {
+                                base: compare.base.clone(),
+                                base_label: compare.base_label.clone(),
+                                target: compare.target.clone(),
+                                target_label: compare.target_label.clone(),
+                                since_fork: compare.since_fork,
+                            },
+                            ctx,
+                        );
+                    }
+                    if let DiffKey::Commit { hash, .. } = &key {
+                        window.load_detail(hash.clone(), ctx);
+                    }
+                    window.open_diff(key, ctx);
+                    self.detached_request = Some(window);
+                }
+            }
             Action::Ops {
                 label,
                 ops,
@@ -2682,6 +3073,24 @@ impl RepoTab {
             }
             Action::CheckoutRemote(name) => self.checkout_remote(&name, ctx),
             Action::Dialog(dialog) => self.dialog = Some(dialog),
+            Action::ApplyDraggedCommit {
+                source,
+                branch,
+                expected_tip,
+                merge,
+                no_commit,
+                include_source,
+            } => {
+                self.apply_dragged_commit(
+                    source,
+                    branch,
+                    expected_tip,
+                    merge,
+                    no_commit,
+                    include_source,
+                    ctx,
+                );
+            }
             Action::Commit => self.commit(ctx),
             Action::Fetch => {
                 self.last_fetch = Instant::now();
@@ -2746,6 +3155,10 @@ impl RepoTab {
             } => self.stash_push(&message, &paths, &snapshot, ctx),
             Action::OpenTab(path) => self.open_request = Some(path),
             Action::ToggleTerminal => {
+                if self.git_log_open {
+                    self.git_log_open = false;
+                    self.terminal_open = false;
+                }
                 self.terminal_open = !self.terminal_open;
                 if self.terminal_open && self.terminals.is_empty() {
                     self.start_terminal(None, None, ctx);
@@ -2774,6 +3187,54 @@ impl RepoTab {
                 }
             }
             Action::SearchStep(d) => self.search_step(d, ctx),
+            Action::CreatePublishedPr {
+                source,
+                target,
+                branch,
+                base,
+                title,
+                body,
+            } => {
+                let (Some(forge @ (Forge::GitHub | Forge::Gitea)), Some(source), Some(target)) =
+                    (self.forge, source, target)
+                else {
+                    return;
+                };
+                if self.busy_op.is_some() || crate::enterprise::managed(ctx) {
+                    return;
+                }
+                let expected_host = self
+                    .default_remote()
+                    .and_then(|name| self.remotes.iter().find(|r| r.name == name))
+                    .and_then(|r| forge::location(&r.url))
+                    .map(|(host, _)| host);
+                if !forge::location(&target.url)
+                    .is_some_and(|(host, _)| Some(host) == expected_host)
+                {
+                    self.status = Some((
+                        crate::i18n::tr("The target remote must use the selected forge host.")
+                            .to_owned(),
+                        true,
+                    ));
+                    return;
+                }
+                let label = format!("Create {}", forge.noun());
+                self.busy_op = Some(label.clone());
+                self.op_started = Some(Instant::now());
+                let path = self.path.clone();
+                spawn(&self.tx, ctx, move || {
+                    let result = forge::create_published_pr(
+                        &path, forge, &source, &target, &branch, &base, &title, &body,
+                    );
+                    Msg::OpDone {
+                        label,
+                        result,
+                        refresh: Refresh::All,
+                        kind: OpKind::CreatePr,
+                        quiet: false,
+                    }
+                });
+            }
             Action::CreatePr {
                 branch,
                 base,
@@ -2790,7 +3251,9 @@ impl RepoTab {
                 self.op_started = Some(Instant::now());
                 let path = self.path.clone();
                 // Forge detection and PR listing use the default remote; publish there too.
-                let remote = self.default_remote();
+                let remote = self
+                    .default_remote()
+                    .and_then(|name| self.remotes.iter().find(|r| r.name == name).cloned());
                 let Some(remote) = remote else {
                     self.busy_op = None;
                     return;
@@ -2801,12 +3264,12 @@ impl RepoTab {
                         Some(&path),
                         &[
                             "push",
-                            &remote,
+                            &remote.name,
                             &format!("refs/heads/{branch}:refs/heads/{branch}"),
                         ],
                     );
                     let result = pushed.and_then(|_| {
-                        forge::create(&path, forge, &branch, &base, &title, &body, draft)
+                        forge::create(&path, forge, &remote, &branch, &base, &title, &body, draft)
                     });
                     Msg::OpDone {
                         label,
@@ -3120,44 +3583,55 @@ impl RepoTab {
             || self.editor.open
             || self.repo_settings_open
             || self.dialog.is_some()
-            || ctx.egui_wants_keyboard_input()
+            || crate::terminal::keyboard_input_active(&ctx)
             || egui::Popup::is_any_open(ctx)
         {
             return;
         }
         let files = self.has_file_navigation();
-        let active = (self.work_keys && files) || (self.diff_keys && self.diff.is_some());
         let navigation = ctx.input(|i| {
             !i.modifiers.any()
                 && (i.key_pressed(Key::ArrowUp)
                     || i.key_pressed(Key::ArrowDown)
-                    || (files
+                    || ((self.work_keys || self.diff_keys)
+                        && files
                         && self.diff.is_some()
                         && self.conflict.is_none()
                         && i.key_pressed(Key::Tab)))
         });
-        if active && navigation {
+        if navigation {
             ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
         }
     }
 
     pub fn ui(&mut self, ui: &mut Ui) {
         self.ui_inner(ui, false);
+    }
+
+    pub(crate) fn detached_ui(&mut self, ctx: &egui::Context) -> bool {
         if self.diff_window
-            && !self.editor.open
             && self.diff.is_some()
             && let Some(id) = self.diff_viewport()
         {
-            let ctx = ui.ctx().clone();
-            self.ensure_window_history(&ctx);
+            self.ensure_window_history(ctx);
+            let file = self
+                .diff
+                .as_ref()
+                .map(|view| match &view.key {
+                    DiffKey::Commit { path, .. } | DiffKey::Range { path, .. } => path.as_str(),
+                    DiffKey::Work(file) => file.path.as_str(),
+                })
+                .unwrap_or_default();
+            let title = format!(
+                "Ramal — {} — {} — {}",
+                self.name,
+                crate::i18n::tr("Differences"),
+                file
+            );
             ctx.show_viewport_immediate(
                 id,
                 egui::ViewportBuilder::default()
-                    .with_title(format!(
-                        "Ramal — {} — {}",
-                        self.name,
-                        crate::i18n::tr("Differences")
-                    ))
+                    .with_title(title)
                     .with_inner_size([1100.0, 750.0])
                     .with_min_inner_size([900.0, 400.0]),
                 |ctx, _class| {
@@ -3171,6 +3645,7 @@ impl RepoTab {
         } else if self.diff.is_none() {
             self.diff_window = false;
         }
+        self.diff_window
     }
 
     fn ui_inner(&mut self, ui: &mut Ui, detached: bool) {
@@ -3179,6 +3654,7 @@ impl RepoTab {
         if !detached
             && !self.keys_blocked
             && self.dialog.is_none()
+            && !crate::terminal::terminal_has_focus(&ctx)
             && !egui::Popup::is_any_open(&ctx)
             && ctx.input_mut(|input| {
                 input.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, Key::F)
@@ -3202,7 +3678,7 @@ impl RepoTab {
             && !self.keys_blocked
             && !self.editor.open
             && !self.repo_settings_open
-            && !ctx.egui_wants_keyboard_input()
+            && !crate::terminal::keyboard_input_active(&ctx)
             && !egui::Popup::is_any_open(&ctx);
         if free_keys
             && !detached
@@ -3216,6 +3692,21 @@ impl RepoTab {
             acts.push(Action::Dialog(Dialog::create_branch(hash, label)));
         }
         if free_keys {
+            if !detached
+                && !self.work_keys
+                && !self.diff_keys
+                && ctx.input_mut(|input| widgets::consume_context_shortcut(input, Key::C))
+            {
+                let selected = self.copy_selected_branch.as_deref().or_else(|| {
+                    self.selected
+                        .and_then(|row| self.commits.get(row))
+                        .map(|commit| commit.hash.as_str())
+                        .filter(|hash| *hash != WIP_HASH)
+                });
+                if let Some(selected) = selected {
+                    ctx.copy_text(selected.to_owned());
+                }
+            }
             let (esc, undo, redo, find) = ctx.input(|i| {
                 (
                     i.key_pressed(Key::Escape),
@@ -3255,6 +3746,9 @@ impl RepoTab {
             }
         } else if !self.editor.open
             && !self.repo_settings_open
+            && !self.keys_blocked
+            && self.dialog.is_none()
+            && !crate::terminal::terminal_has_focus(&ctx)
             && self.search.open
             && !egui::Popup::is_any_open(&ctx)
             && ctx.input(|i| {
@@ -3420,13 +3914,19 @@ impl RepoTab {
         .size_range(280.0..=900.0)
         .frame(side)
         .show(ui, |ui| self.detail_panel(ui, &mut acts));
-        if self.terminal_open && !detached {
+        if (self.terminal_open || self.git_log_open) && !detached {
             egui::Panel::bottom("repo_terminal")
                 .resizable(true)
                 .default_size(260.0)
                 .size_range(90.0..=900.0)
                 .frame(egui::Frame::new().fill(t.card))
-                .show(ui, |ui| self.terminal_panel(ui, &mut acts));
+                .show(ui, |ui| {
+                    if self.git_log_open {
+                        self.git_log_panel(ui);
+                    } else {
+                        self.terminal_panel(ui, &mut acts);
+                    }
+                });
         }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(t.dock))
@@ -3453,6 +3953,7 @@ impl RepoTab {
         if !detached {
             self.patch_window(&ctx, &mut acts);
             self.dialogs(&ctx, &mut acts);
+            self.pr_detail_ui(&ctx);
         }
         if detached && !acts.is_empty() {
             // These actions run after both panes have been drawn. Show the new selection and
@@ -3543,41 +4044,18 @@ impl RepoTab {
             if push.clicked() {
                 acts.push(Action::Push);
             }
+            push.clone()
+                .on_hover_text(crate::i18n::tr("Right-click for push options"));
             egui::Popup::context_menu(&push)
                 .style(crate::theme::menu_style)
                 .show(|ui| {
-                    if let Some(current) = &self.refs.current {
-                        let upstream_exists = self.refs.local.iter().any(|b| {
-                            &b.name == current && !b.upstream.is_empty() && !b.upstream_gone()
-                        });
-                        for remote in &self.remotes {
-                            if ui
-                                .add_enabled(
-                                    idle,
-                                    egui::Button::new(crate::i18n::message(
-                                        "Push to {remote}",
-                                        &[("remote", &remote.name)],
-                                    )),
-                                )
-                                .clicked()
-                            {
-                                let mut args = vec![
-                                    "push".to_owned(),
-                                    remote.name.clone(),
-                                    format!("refs/heads/{current}:refs/heads/{current}"),
-                                ];
-                                if !upstream_exists {
-                                    args.insert(1, "-u".to_owned());
-                                }
-                                acts.push(Action::Ops {
-                                    label: format!("Push {current} to {}", remote.name),
-                                    ops: vec![args],
-                                    refresh: Refresh::All,
-                                });
-                            }
-                        }
-                    }
+                    self.push_options(ui, acts, idle);
                 });
+            let push_menu = icons::tool_button(ui, "chevron-down", "", idle && has_remote)
+                .on_hover_text(crate::i18n::tr("Push options"));
+            egui::Popup::menu(&push_menu)
+                .style(crate::theme::menu_style)
+                .show(|ui| self.push_options(ui, acts, idle));
             widgets::toolbar_separator(ui);
             let head = self.refs.head.clone();
             if icons::tool_button(ui, "git-branch-plus", "Branch", idle && !head.is_empty())
@@ -3597,12 +4075,32 @@ impl RepoTab {
             }
             let terminal = icons::tool_button(ui, "square-terminal", "Terminal", true)
                 .on_hover_text(crate::i18n::tr("Terminal in the repository folder"));
-            if self.terminal_open {
+            if self.terminal_open && !self.git_log_open {
                 widgets::active_underline(ui, terminal.rect, t.accent);
             }
             if terminal.clicked() {
-                acts.push(Action::ToggleTerminal);
+                if self.git_log_open {
+                    self.git_log_open = false;
+                    self.terminal_open = true;
+                    if self.terminals.is_empty() {
+                        self.start_terminal(None, None, ui.ctx());
+                    }
+                } else {
+                    acts.push(Action::ToggleTerminal);
+                }
             }
+            let git_log = icons::tool_button(ui, "list", "Git log", true)
+                .on_hover_text(crate::i18n::tr("Show Git commands"));
+            if self.git_log_open {
+                widgets::active_underline(ui, git_log.rect, t.accent);
+            }
+            if git_log.clicked() {
+                self.git_log_open = !self.git_log_open;
+                if self.git_log_open {
+                    self.terminal_open = false;
+                }
+            }
+
             let patch_label = format!("{}   ", crate::i18n::tr("Patches"));
             let patch = icons::tool_button(ui, "file-diff", &patch_label, idle)
                 .on_hover_text(crate::i18n::tr("Patches"));
@@ -3759,6 +4257,57 @@ impl RepoTab {
                 }
             });
         });
+    }
+
+    fn git_log_panel(&mut self, ui: &mut Ui) {
+        let t = Tokens::get(ui.ctx());
+        ui.horizontal(|ui| {
+            ui.strong(crate::i18n::tr("Git commands"));
+            let level_name = |level| {
+                crate::i18n::tr(match level {
+                    crate::git::CommandLevel::Operations => "Operations",
+                    crate::git::CommandLevel::Queries => "Operations and queries",
+                    crate::git::CommandLevel::Detailed => "All commands",
+                })
+            };
+            egui::ComboBox::from_id_salt("git_log_level")
+                .selected_text(level_name(self.git_log_level))
+                .show_ui(ui, |ui| {
+                    for level in [
+                        crate::git::CommandLevel::Operations,
+                        crate::git::CommandLevel::Queries,
+                        crate::git::CommandLevel::Detailed,
+                    ] {
+                        ui.selectable_value(&mut self.git_log_level, level, level_name(level));
+                    }
+                });
+            if ui.button(crate::i18n::tr("Clear")).clicked() {
+                crate::git::clear_command_log();
+            }
+            if ui.button(crate::i18n::tr("Close")).clicked() {
+                self.git_log_open = false;
+            }
+        });
+        let commands: Vec<_> = crate::git::recent_commands()
+            .into_iter()
+            .filter(|command| command.level <= self.git_log_level)
+            .collect();
+        if commands.is_empty() {
+            ui.colored_label(t.text_dim, crate::i18n::tr("No commands at this level."));
+        }
+        egui::ScrollArea::both()
+            .id_salt("git_command_log")
+            .stick_to_bottom(true)
+            .show(ui, |ui| {
+                for command in commands {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(command.text).monospace())
+                            .selectable(true),
+                    );
+                }
+            });
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(500));
     }
 
     /// The bottom panel: terminal tabs and the active shell.
@@ -3939,6 +4488,67 @@ pub(crate) fn rebase_action(onto: &str, current: &str) -> Action {
         refresh: Refresh::All,
         undo: Undo::HeadMove { mode: "--keep" },
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_dragged_commit(
+    path: &std::path::Path,
+    source: &str,
+    branch: &str,
+    expected_tip: &str,
+    merge: bool,
+    no_commit: bool,
+    include_source: bool,
+) -> Result<(String, Option<String>), String> {
+    let refs = git::refs(path)?;
+    let work = git::status(path)?;
+    if !work.is_clean() || work.in_progress.is_some() {
+        return Err(crate::i18n::tr(
+            "The working tree must be clean and no operation can be in progress.",
+        )
+        .to_owned());
+    }
+    if !refs
+        .local
+        .iter()
+        .any(|b| b.name == branch && b.target == expected_tip)
+    {
+        return Err(
+            crate::i18n::tr("The destination branch changed; drag the commit again.").to_owned(),
+        );
+    }
+    let switched = refs.current.as_deref() != Some(branch);
+    let previous = switched.then(|| refs.current.clone().unwrap_or_else(|| refs.head.clone()));
+    if switched {
+        git::run(Some(path), &["switch", "--", branch])?;
+    }
+    let args = dragged_commit_args(source, merge, no_commit, include_source);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    git::run(Some(path), &refs).map(|out| (out, previous))
+}
+
+fn dragged_commit_args(
+    source: &str,
+    merge: bool,
+    no_commit: bool,
+    include_source: bool,
+) -> Vec<String> {
+    let mut args = Vec::new();
+    if merge {
+        args.push("merge".to_owned());
+        if no_commit {
+            args.extend(["--no-ff".to_owned(), "--no-commit".to_owned()]);
+        } else {
+            args.push("--no-edit".to_owned());
+        }
+    } else {
+        args.push("cherry-pick".to_owned());
+        if include_source {
+            args.push("-x".to_owned());
+        }
+    }
+    args.push(source.to_owned());
+    args
 }
 
 fn abort_action(state: InProgress) -> Action {
@@ -4141,7 +4751,70 @@ pub(crate) fn short(hash: &str) -> &str {
     hash.get(..8).unwrap_or(hash)
 }
 
+fn force_push_dialog(branch: &str, remote: &str) -> Dialog {
+    let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+    Dialog::confirm(
+        "Force push",
+        crate::i18n::message(
+            "Rewrite branch “{branch}” on “{remote}”? The default uses --force-with-lease to reject the push if the remote differs from the locally tracked version. This can overwrite published commits.",
+            &[("branch", branch), ("remote", remote)],
+        ),
+        "Force push",
+        ops(&[&["push", "--force-with-lease", "--", remote, &refspec]]),
+        Some((
+            "Force without lease (may overwrite others’ changes)".to_owned(),
+            ops(&[&["push", "--force", "--", remote, &refspec]]),
+        )),
+    )
+}
+
 /// `&[&["checkout", "main"]]` → owned argument lists.
+fn delete_branch_group(
+    branches: &[(String, String)],
+    label: &str,
+    mut delete: impl FnMut(&str) -> Result<String, String>,
+) -> (Result<String, String>, OpKind) {
+    let mut undo = Vec::new();
+    let mut redo = Vec::new();
+    let mut errors = Vec::new();
+    for (name, target) in branches {
+        match delete(name) {
+            Ok(_) => {
+                undo.push(vec![
+                    "branch".into(),
+                    "--".into(),
+                    name.clone(),
+                    target.clone(),
+                ]);
+                redo.push(vec![
+                    "branch".into(),
+                    "-D".into(),
+                    "--".into(),
+                    name.clone(),
+                ]);
+            }
+            Err(error) => errors.push(format!("{name}: {error}")),
+        }
+    }
+    if errors.is_empty() {
+        (
+            Ok(String::new()),
+            OpKind::Normal(Undo::Custom { undo, redo }, String::new()),
+        )
+    } else {
+        let kind = if undo.is_empty() {
+            OpKind::Normal(Undo::None, String::new())
+        } else {
+            OpKind::Partial(UndoEntry {
+                label: label.to_owned(),
+                undo,
+                redo,
+            })
+        };
+        (Err(errors.join("\n")), kind)
+    }
+}
+
 pub(crate) fn ops(list: &[&[&str]]) -> Vec<Vec<String>> {
     list.iter()
         .map(|args| args.iter().map(|a| (*a).to_owned()).collect())
@@ -4195,6 +4868,150 @@ impl RepaintTargets {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn branch_group_only_undoes_successful_deletions() {
+        let branches = vec![
+            ("feature/a".to_owned(), "aaa".to_owned()),
+            ("feature/b".to_owned(), "bbb".to_owned()),
+        ];
+        let (result, kind) = super::delete_branch_group(&branches, "Delete", |name| {
+            if name == "feature/a" {
+                Ok(String::new())
+            } else {
+                Err("not merged".to_owned())
+            }
+        });
+        assert!(result.is_err());
+        assert!(matches!(&kind, super::OpKind::Partial(_)));
+        if let super::OpKind::Partial(entry) = kind {
+            assert_eq!(entry.undo.len(), 1);
+            assert_eq!(entry.undo[0], ["branch", "--", "feature/a", "aaa"]);
+            assert_eq!(entry.redo.len(), 1);
+        }
+    }
+
+    #[test]
+    fn dragged_merge_requires_clean_matching_branch_and_can_remain_uncommitted()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use super::{execute_dragged_commit, git};
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_nanos();
+        let repo = std::env::temp_dir().join(format!("ramal-drag-{}-{unique}", std::process::id()));
+        std::fs::create_dir_all(&repo)?;
+        let run = |args: &[&str]| git::run(Some(&repo), args);
+        run(&["init", "-b", "main"])?;
+        run(&["config", "user.name", "Test"])?;
+        run(&["config", "user.email", "test@example.invalid"])?;
+        std::fs::write(repo.join("file"), "base\n")?;
+        run(&["add", "file"])?;
+        run(&["commit", "-m", "base"])?;
+        let base = run(&["rev-parse", "HEAD"])?.trim().to_owned();
+        run(&["switch", "-c", "source"])?;
+        std::fs::write(repo.join("file"), "source\n")?;
+        run(&["commit", "-am", "source"])?;
+        let source = run(&["rev-parse", "HEAD"])?.trim().to_owned();
+        assert!(
+            execute_dragged_commit(&repo, &source, "main", "invalid", true, true, true).is_err()
+        );
+        std::fs::write(repo.join("untracked"), "unsaved")?;
+        assert!(execute_dragged_commit(&repo, &source, "main", &base, true, true, true).is_err());
+        assert_eq!(git::refs(&repo)?.current.as_deref(), Some("source"));
+        std::fs::remove_file(repo.join("untracked"))?;
+        let (_, previous) =
+            execute_dragged_commit(&repo, &source, "main", &base, true, true, true)?;
+        assert_eq!(previous.as_deref(), Some("source"));
+        assert_eq!(git::head(&repo), base);
+        assert_eq!(
+            git::status(&repo)?.in_progress,
+            Some(git::InProgress::Merge)
+        );
+        run(&["merge", "--abort"])?;
+        std::fs::write(repo.join("file"), "conflicting\n")?;
+        run(&["commit", "-am", "destination"])?;
+        let destination = git::head(&repo);
+        assert!(
+            execute_dragged_commit(&repo, &source, "main", &destination, true, true, true).is_err()
+        );
+        let status = git::status(&repo)?;
+        assert_eq!(status.in_progress, Some(git::InProgress::Merge));
+        assert!(!status.conflicted.is_empty());
+        run(&["merge", "--abort"])?;
+        run(&["reset", "--hard", &base])?;
+        execute_dragged_commit(&repo, &source, "main", &base, false, false, true)?;
+        assert!(
+            run(&["log", "-1", "--format=%B"])?
+                .contains(&format!("(cherry picked from commit {source})"))
+        );
+        std::fs::remove_dir_all(repo)?;
+        Ok(())
+    }
+
+    #[test]
+    fn force_push_requires_confirmation_and_defaults_to_lease() -> Result<(), &'static str> {
+        let super::Dialog::Confirm {
+            ops,
+            alternative: Some((_, force)),
+            use_alternative,
+            ..
+        } = super::force_push_dialog("feature/test", "upstream")
+        else {
+            return Err("expected force push confirmation");
+        };
+        assert!(!use_alternative);
+        assert_eq!(
+            ops[0],
+            [
+                "push",
+                "--force-with-lease",
+                "--",
+                "upstream",
+                "refs/heads/feature/test:refs/heads/feature/test"
+            ]
+        );
+        assert_eq!(force[0][1], "--force");
+        Ok(())
+    }
+    #[test]
+    fn detached_diffs_keep_independent_selections_and_viewports()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use super::{Action, BranchFilter, Commit, DiffKey, DiffView, RepoTab};
+        let path = std::env::temp_dir().join(format!("ramal-detached-test-{}", std::process::id()));
+        std::fs::create_dir_all(&path)?;
+        let ctx = egui::Context::default();
+        let mut repo = RepoTab::with_filter(path.clone(), BranchFilter::default(), &ctx);
+        let key = DiffKey::Commit {
+            hash: "first".into(),
+            path: "a.txt".into(),
+        };
+        repo.diff = Some(DiffView::new(key.clone()));
+        repo.apply(Action::ToggleDiffWindow, &ctx);
+        let mut first = repo.detached_request.take().ok_or("missing first window")?;
+        repo.apply(Action::ToggleDiffWindow, &ctx);
+        let second = repo
+            .detached_request
+            .take()
+            .ok_or("missing second window")?;
+        assert_ne!(first.diff_viewport(), second.diff_viewport());
+        assert_eq!(repo.diff.as_ref().map(|view| &view.key), Some(&key));
+        first.refs.head = "first".into();
+        first.history = vec![Commit {
+            hash: "first".into(),
+            ..Default::default()
+        }];
+        first.rebuild(&ctx);
+        assert_eq!(first.diff.as_ref().map(|view| &view.key), Some(&key));
+        first.apply(Action::CloseDiff, &ctx);
+        assert!(first.diff.is_none());
+        assert_eq!(second.diff.as_ref().map(|view| &view.key), Some(&key));
+        assert_eq!(repo.diff.as_ref().map(|view| &view.key), Some(&key));
+        drop(first);
+        drop(second);
+        drop(repo);
+        std::fs::remove_dir_all(path)?;
+        Ok(())
+    }
+
     #[test]
     fn branch_shortcut_uses_the_selected_commit_or_head_for_changes() {
         use super::{Commit, WIP_HASH, shortcut_branch_base};

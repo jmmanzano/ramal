@@ -22,6 +22,7 @@ const SOURCES: &[(&str, &str)] = icons![
     "arrow-up",
     "arrow-up-from-line",
     "book-open",
+    "branch-timeline",
     "check",
     "chevron-down",
     "chevron-left",
@@ -50,8 +51,11 @@ const SOURCES: &[(&str, &str)] = icons![
     "git-merge",
     "git-pull-request",
     "globe",
+    "hand",
     "heart",
     "history",
+    "history-graph",
+    "house",
     "laptop",
     "list",
     "log-in",
@@ -203,7 +207,14 @@ pub fn tool_button_count(
 pub fn small_button(ui: &mut Ui, icon: &str, tooltip: &str) -> Response {
     let t = Tokens::get(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
-    if resp.hovered() {
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::Button,
+            ui.is_enabled(),
+            crate::i18n::tr(tooltip),
+        )
+    });
+    if resp.hovered() || resp.has_focus() {
         ui.painter().rect_filled(rect, t.radius_sm, t.pressed);
     }
     let tint = if !ui.is_enabled() {

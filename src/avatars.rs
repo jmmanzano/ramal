@@ -206,7 +206,10 @@ fn fetch(agent: &ureq::Agent, email: &str, hint: Option<&Hint>) -> State {
 /// Paints `email`'s avatar into `rect` if it is loaded; returns false (and queues a download)
 /// otherwise, so the caller keeps its initials.
 pub fn paint(ui: &egui::Ui, rect: Rect, email: &str) -> bool {
-    if email.is_empty() || !crate::settings::Settings::get(ui.ctx()).avatars {
+    if email.is_empty()
+        || crate::enterprise::managed(ui.ctx())
+        || !crate::settings::Settings::get(ui.ctx()).avatars
+    {
         return false;
     }
     let av = avatars(ui.ctx());

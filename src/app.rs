@@ -13,7 +13,7 @@ use crate::code_theme::{self, CodeColors, SyntaxStyle};
 use crate::git;
 use crate::icons;
 use crate::repo::{BranchFilter, RepoTab};
-use crate::settings::{CodeTheme, Settings};
+use crate::settings::{CodeTheme, MonitorResolution, Settings};
 use crate::tab_look::{self, TabLook};
 use crate::theme::{self, ThemeKind, Tokens};
 use crate::update;
@@ -34,8 +34,10 @@ struct Saved {
     active: usize,
     recent: Vec<PathBuf>,
     repository_tags: BTreeMap<PathBuf, String>,
+    tag_looks: BTreeMap<String, TabLook>,
     theme: ThemeKind,
     clone_parent: Option<PathBuf>,
+    last_repo_folder: Option<PathBuf>,
     settings: Settings,
     /// Unix time of the last update check.
     update_checked: i64,
@@ -45,6 +47,7 @@ struct Saved {
     tab_looks: BTreeMap<PathBuf, TabLook>,
     /// Branches hidden from or soloed in each repository's graph.
     branch_filters: BTreeMap<PathBuf, BranchFilter>,
+    help: crate::manual::HelpState,
 }
 
 enum Tab {
@@ -71,11 +74,14 @@ struct CloneForm {
 pub struct App {
     git_version: Result<String, String>,
     tabs: Vec<Tab>,
+    diff_windows: Vec<Box<crate::repo::RepoTab>>,
     active: usize,
     recent: Vec<PathBuf>,
     repository_tags: BTreeMap<PathBuf, String>,
+    tag_looks: BTreeMap<String, TabLook>,
     theme: ThemeKind,
     clone_parent: Option<PathBuf>,
+    last_repo_folder: Option<PathBuf>,
     error: Option<String>,
     was_focused: bool,
     clone_form: Option<CloneForm>,
@@ -91,8 +97,16 @@ pub struct App {
     tab_looks: BTreeMap<PathBuf, TabLook>,
     branch_filters: BTreeMap<PathBuf, BranchFilter>,
     settings: Settings,
+    settings_notice: Option<(String, bool)>,
+    monitor_resolution: Option<MonitorResolution>,
+    applied_ui_scale: Option<f32>,
+    pending_import: Option<(Settings, ThemeKind)>,
+    confirm_settings_reset: bool,
     ssh_manager: crate::ssh_manager::SshManager,
+    git_config: crate::git_config::Editor,
     manual_open: bool,
+    manual_help: crate::manual::HelpState,
+    help_window_open: bool,
     palette: Option<Palette>,
     toasts: Vec<Toast>,
     tab_drag: Option<TabDrag>,
@@ -145,6 +159,7 @@ enum AppCommand {
     Clone,
     Settings,
     Manual,
+    Situations,
     Theme(ThemeKind),
 }
 
@@ -162,6 +177,7 @@ impl App {
             .and_then(|s| eframe::get_value(s, eframe::APP_KEY))
             .unwrap_or_default();
         let ctx = &cc.egui_ctx;
+        crate::enterprise::initialize(ctx);
         egui_extras::install_image_loaders(ctx);
         askpass::init(ctx);
         theme::install_fonts(ctx);
@@ -176,14 +192,25 @@ impl App {
         let mut app = Self {
             git_version: git::version(),
             tabs: Vec::new(),
+            diff_windows: Vec::new(),
             active: 0,
             recent: saved.recent,
             repository_tags: saved.repository_tags,
+            tag_looks: saved.tag_looks,
             theme: saved.theme,
             clone_parent: saved.clone_parent,
+            last_repo_folder: saved.last_repo_folder,
             settings: saved.settings.clone(),
+            settings_notice: None,
+            monitor_resolution: None,
+            applied_ui_scale: None,
+            pending_import: None,
+            confirm_settings_reset: false,
             ssh_manager: crate::ssh_manager::SshManager::default(),
+            git_config: crate::git_config::Editor::default(),
             manual_open: false,
+            manual_help: saved.help,
+            help_window_open: false,
             palette: None,
             toasts: Vec::new(),
             tab_drag: None,
@@ -202,7 +229,10 @@ impl App {
             branch_filters: saved.branch_filters,
         };
         app.apply_theme(ctx);
-        if saved.settings.check_updates && git::now() - saved.update_checked > update::INTERVAL {
+        if !crate::enterprise::managed(ctx)
+            && saved.settings.check_updates
+            && git::now() - saved.update_checked > update::INTERVAL
+        {
             let (tx, rx) = channel();
             let ctx2 = ctx.clone();
             std::thread::spawn(move || {
@@ -244,6 +274,7 @@ impl App {
         };
         let root = std::fs::canonicalize(&root).unwrap_or(root);
         let root = strip_verbatim(root);
+        self.last_repo_folder = root.parent().map(Path::to_path_buf);
         self.remember(&root);
         self.error = None;
 
@@ -274,6 +305,9 @@ impl App {
         match crate::desktop_integration::pick_folder(
             "Open a git repository",
             self.settings.wsl_integration,
+            self.last_repo_folder
+                .as_deref()
+                .or(self.clone_parent.as_deref()),
         ) {
             Ok(Some(dir)) => self.open_repo(&dir, ctx),
             Ok(None) => {}
@@ -285,6 +319,9 @@ impl App {
         let dir = match crate::desktop_integration::pick_folder(
             "Choose a folder for the new repository",
             self.settings.wsl_integration,
+            self.last_repo_folder
+                .as_deref()
+                .or(self.clone_parent.as_deref()),
         ) {
             Ok(Some(dir)) => dir,
             Ok(None) => return,
@@ -308,8 +345,9 @@ impl App {
 
     fn start_clone(&mut self) {
         let parent = self
-            .clone_parent
+            .last_repo_folder
             .clone()
+            .or_else(|| self.clone_parent.clone())
             .or_else(|| {
                 self.recent
                     .first()
@@ -582,7 +620,13 @@ impl App {
                 // By the pointer, not `hovered()`: over the close button, that one has the hover.
                 let hovered = dragging.is_none() && ui.rect_contains_pointer(rect);
                 let look = match tab {
-                    Tab::Repo(r) => self.tab_looks.get(&r.path).unwrap_or(&default_look),
+                    Tab::Repo(r) => effective_repo_look(
+                        &r.path,
+                        &self.repository_tags,
+                        &self.tag_looks,
+                        &self.tab_looks,
+                    )
+                    .unwrap_or(&default_look),
                     Tab::Home | Tab::Settings => &default_look,
                 };
                 let accent = look.color.color(&t);
@@ -673,7 +717,8 @@ impl App {
                     egui::Popup::context_menu(&resp)
                         .style(crate::theme::menu_style)
                         .show(|ui| {
-                            if let Some(new) = tab_look::menu(ui, look) {
+                            let individual = self.tab_looks.get(&r.path).unwrap_or(&default_look);
+                            if let Some(new) = tab_look::menu(ui, individual) {
                                 restyle = Some((r.path.clone(), new));
                             }
                         });
@@ -743,6 +788,7 @@ impl App {
                 if icons::bar_button(ui, "book-open", "Manual and keyboard shortcuts (F1)")
                     .clicked()
                 {
+                    self.manual_help.situations = false;
                     self.manual_open = true;
                 }
                 // A newer release: first in the row, before the icons.
@@ -824,6 +870,7 @@ impl App {
         let mut open = None;
         let mut forget = None;
         let mut action = None;
+        let mut group_action: Option<(bool, Vec<PathBuf>)> = None;
 
         egui::ScrollArea::vertical()
             .auto_shrink(false)
@@ -934,20 +981,30 @@ impl App {
                                 .chain(untagged.into_iter().map(|indices| (None, indices)))
                             {
                                 let title = tag.as_deref().unwrap_or(crate::i18n::tr("Untagged"));
-                                egui::CollapsingHeader::new(format!(
-                                    "{} ({})",
-                                    title,
-                                    indices.len()
-                                ))
+                                let style = tag.as_ref().and_then(|tag| self.tag_looks.get(tag)).cloned();
+                                let full_heading = format!("{} ({})", title, indices.len());
+                                let mut display_heading = full_heading.clone();
+                                let max_text_width = (ui.available_width() - 70.0).max(0.0);
+                                let font = egui::TextStyle::Button.resolve(ui.style());
+                                if ui.painter().layout_no_wrap(display_heading.clone(), font.clone(), t.text).size().x > max_text_width {
+                                    while !display_heading.is_empty() && ui.painter().layout_no_wrap(format!("{display_heading}…"), font.clone(), t.text).size().x > max_text_width {
+                                        display_heading.pop();
+                                    }
+                                    display_heading.push('…');
+                                }
+                                let mut heading = RichText::new(display_heading);
+                                if let Some(look) = &style { heading = heading.color(look.color.color(&t)); }
+                                let response = egui::CollapsingHeader::new(heading)
                                 .id_salt(("repository_group", &tag))
                                 .default_open(true)
                                 .show(ui, |ui| {
                                     for i in indices {
                                         let path = &self.recent[i];
+                                        let look = effective_repo_look(path, &self.repository_tags, &self.tag_looks, &self.tab_looks).cloned().unwrap_or_default();
                                         let tags =
                                             self.repository_tags.entry(path.clone()).or_default();
                                         ui.push_id((&tag, path), |ui| {
-                                            match recent_row(ui, path, tags, &known_tags) {
+                                            match recent_row(ui, path, tags, &known_tags, &look) {
                                                 Some(RecentClick::Open) => {
                                                     open = Some(path.clone())
                                                 }
@@ -957,6 +1014,37 @@ impl App {
                                         });
                                     }
                                 });
+                                if let Some(look) = &style {
+                                    let rect = response.header_response.rect;
+                                    icons::paint(ui, Rect::from_center_size(pos2(rect.right() + 12.0, rect.center().y), vec2(16.0, 16.0)), look.icon(), 14.0, look.color.color(&t));
+                                }
+                                response.header_response.clone().on_hover_text(full_heading);
+                                if let Some(tag) = &tag {
+                                    let paths: Vec<_> = self.recent.iter().filter(|path| self.repository_tags.get(*path).is_some_and(|tags| parse_repository_tags(tags).contains(tag))).cloned().collect();
+                                    egui::Popup::context_menu(&response.header_response)
+                                        .style(crate::theme::menu_style)
+                                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                                        .show(|ui| {
+                                            if ui.button(crate::i18n::tr("Open all repositories in this tag")).clicked() {
+                                                group_action = Some((true, paths.clone()));
+                                                ui.close();
+                                            }
+                                            if ui.button(crate::i18n::tr("Close all repositories in this tag")).clicked() {
+                                                group_action = Some((false, paths.clone()));
+                                                ui.close();
+                                            }
+                                            ui.separator();
+                                            ui.label(crate::i18n::tr("Tag appearance"));
+                                            ui.label(RichText::new(crate::i18n::tr("The first styled tag in a repository's tag list takes precedence over its individual appearance.")).small());
+                                            let look = style.clone().unwrap_or_default();
+                                            if let Some(new) = tab_look::menu(ui, &look) {
+                                                self.tag_looks.insert(tag.clone(), new);
+                                            }
+                                            if style.is_some() && ui.button(crate::i18n::tr("Remove tag appearance")).clicked() {
+                                                self.tag_looks.remove(tag);
+                                            }
+                                        });
+                                }
                             }
                         });
                     }
@@ -972,6 +1060,50 @@ impl App {
         if let Some(path) = open {
             self.open_repo(&path, &ctx);
         }
+        if let Some((opening, paths)) = group_action {
+            if opening {
+                let mut errors = Vec::new();
+                for path in paths {
+                    self.open_repo(&path, &ctx);
+                    if let Some(error) = self.error.take() {
+                        errors.push(format!("{}: {error}", path.display()));
+                    }
+                }
+                if !errors.is_empty() {
+                    let error = errors.join("\n");
+                    self.error = Some(error.clone());
+                    self.toasts.push(Toast {
+                        text: error,
+                        error: true,
+                        until: std::time::Instant::now() + std::time::Duration::from_secs(12),
+                    });
+                }
+            } else {
+                let mut skipped = false;
+                for path in paths {
+                    if let Some(i) = self.tabs.iter().position(
+                        |tab| matches!(tab, Tab::Repo(repo) if same_path(&repo.path, &path)),
+                    ) {
+                        if matches!(self.tabs.get(i), Some(Tab::Repo(repo)) if repo.is_busy()) {
+                            skipped = true;
+                            continue;
+                        }
+                        let before = self.tabs.len();
+                        self.close_tab(i);
+                        if self.tabs.len() == before {
+                            break;
+                        }
+                    }
+                }
+                if skipped {
+                    self.toasts.push(Toast {
+                        text: crate::i18n::tr("Busy repositories were not closed.").to_owned(),
+                        error: true,
+                        until: std::time::Instant::now() + std::time::Duration::from_secs(6),
+                    });
+                }
+            }
+        }
         if let Some(i) = forget {
             let path = self.recent.remove(i);
             self.repository_tags.remove(&path);
@@ -983,6 +1115,7 @@ impl App {
             return;
         };
         let t = Tokens::get(ctx);
+        let managed = crate::enterprise::managed(ctx);
         let frame = theme::modal_frame(ctx, t);
         let mut submit = false;
         let mut cancel = false;
@@ -1019,7 +1152,7 @@ impl App {
                         .add(egui::Button::new(crate::i18n::tr("Browse…")).min_size(vec2(80.0, 28.0)))
                         .clicked()
                     {
-                        match crate::desktop_integration::pick_folder("Clone into", self.settings.wsl_integration) {
+                        match crate::desktop_integration::pick_folder("Clone into", self.settings.wsl_integration, Some(Path::new(form.parent.trim()))) {
                             Ok(Some(dir)) => form.parent = dir.display().to_string(),
                             Ok(None) => {},
                             Err(e) => form.error = Some(e),
@@ -1044,7 +1177,7 @@ impl App {
                         .color(t.text_faint)
                         .small(),
                 );
-                if form.auth {
+                if form.auth && !managed {
                     ui.add_space(6.0);
                     ui.label(
                         RichText::new(crate::i18n::tr("The remote wants to know who you are. Most hosts take a personal access token as the password."))
@@ -1103,9 +1236,11 @@ impl App {
                 return;
             }
             let url = form.url.trim().to_owned();
-            let creds = (form.auth && !form.username.trim().is_empty()).then(|| git::Credentials {
-                username: form.username.trim().to_owned(),
-                password: form.password.clone(),
+            let creds = (!managed && form.auth && !form.username.trim().is_empty()).then(|| {
+                git::Credentials {
+                    username: form.username.trim().to_owned(),
+                    password: form.password.clone(),
+                }
             });
             self.clone_parent = Some(PathBuf::from(form.parent.trim()));
             let (tx, rx) = channel();
@@ -1150,7 +1285,10 @@ impl App {
                 // Show it in a start page tab if one is active, otherwise in a new tab.
                 self.open_repo(&dest, ctx);
                 // The credentials that cloned it also fetch and push in its tab.
-                if let Some(form) = self.cloning_form.take().filter(|f| f.auth)
+                if let Some(form) = self
+                    .cloning_form
+                    .take()
+                    .filter(|f| f.auth && !crate::enterprise::managed(ctx))
                     && let Some(Tab::Repo(repo)) = self.tabs.get_mut(self.active)
                 {
                     repo.set_credentials(git::Credentials {
@@ -1160,19 +1298,23 @@ impl App {
                 }
             }
             // Back to the form, asking for credentials.
-            Err(e) if git::is_auth_error(&e) => match self.cloning_form.take() {
-                Some(mut form) => {
-                    form.error = Some(if form.auth {
-                        "Those credentials were refused.".to_owned()
-                    } else {
-                        "This repository needs you to sign in.".to_owned()
-                    });
-                    form.auth = true;
-                    form.password.clear();
-                    self.clone_form = Some(form);
+            Err(e) if git::is_auth_error(&e) => {
+                match self.cloning_form.take() {
+                    Some(mut form) => {
+                        form.error = Some(if crate::enterprise::managed(ctx) {
+                            crate::i18n::tr("Authenticate using the company's Git credential manager or SSH agent.").to_owned()
+                        } else if form.auth {
+                            "Those credentials were refused.".to_owned()
+                        } else {
+                            "This repository needs you to sign in.".to_owned()
+                        });
+                        form.auth = !crate::enterprise::managed(ctx);
+                        form.password.clear();
+                        self.clone_form = Some(form);
+                    }
+                    None => self.error = Some(format!("Clone failed: {e}")),
                 }
-                None => self.error = Some(format!("Clone failed: {e}")),
-            },
+            }
             Err(e) => self.error = Some(format!("Clone failed: {e}")),
         }
         self.cloning_form = None;
@@ -1180,12 +1322,37 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        if input.viewport_id != egui::ViewportId::ROOT {
+            return;
+        }
+        let monitor = input
+            .viewports
+            .get(&egui::ViewportId::ROOT)
+            .and_then(|viewport| MonitorResolution::from_viewport(viewport, ctx.zoom_factor()));
+        let zoom = self.settings.zoom_for_monitor(monitor);
+        if monitor != self.monitor_resolution || self.applied_ui_scale != Some(zoom) {
+            self.monitor_resolution = monitor;
+            self.applied_ui_scale = Some(zoom);
+            ctx.set_zoom_factor(zoom);
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let t = Tokens::get(&ctx);
         // Settings changed outside the Settings tab (the diff view's options, the column widths
         // dragged in a graph header) live in the context; keep them for saving.
         self.settings = Settings::get(&ctx);
+
+        #[cfg(target_os = "linux")]
+        if self.settings.has_monitor_scales()
+            && (std::env::var_os("WAYLAND_DISPLAY").is_some()
+                || std::env::var_os("WAYLAND_SOCKET").is_some())
+        {
+            // Wayland may switch outputs without a move event or a DPI change.
+            ctx.request_repaint_after(std::time::Duration::from_millis(500));
+        }
 
         // eframe shows the window after the first frame; maximize it on the next one.
         if MAXIMIZE_WHEN_SHOWN.load(Ordering::Relaxed) {
@@ -1216,7 +1383,7 @@ impl eframe::App for App {
             || self.askpass.is_some()
             || self.palette.is_some()
             || self.manual_open
-            || ctx.egui_wants_keyboard_input();
+            || crate::terminal::keyboard_input_active(&ctx);
         let (new_tab, reopen, close, refresh, focused, palette, manual) = ctx.input(|i| {
             (
                 i.modifiers.command
@@ -1241,9 +1408,12 @@ impl eframe::App for App {
             )
         });
         if manual && self.clone_form.is_none() && self.palette.is_none() {
+            if !self.manual_open {
+                self.manual_help.situations = false;
+            }
             self.manual_open = !self.manual_open;
         }
-        if palette && self.clone_form.is_none() {
+        if palette && self.clone_form.is_none() && !crate::terminal::terminal_has_focus(&ctx) {
             if self.palette.is_some() {
                 self.palette = None;
             } else {
@@ -1308,6 +1478,9 @@ impl eframe::App for App {
                     || self.clone_form.is_some()
                     || self.askpass.is_some();
                 repo.ui(ui);
+                if let Some(window) = repo.detached_request.take() {
+                    self.diff_windows.push(window);
+                }
                 // A worktree asked to be opened in its own tab.
                 if let Some(path) = repo.open_request.take() {
                     self.open_repo(&path, &ctx);
@@ -1324,9 +1497,15 @@ impl eframe::App for App {
                     .show(ui, |ui| self.home(ui));
             }
         }
+        self.diff_windows
+            .retain_mut(|window| window.detached_ui(&ctx));
         self.clone_dialog(&ctx);
         self.palette_ui(&ctx);
         self.manual_ui(&ctx);
+        if crate::manual::help_window(&ctx, &mut self.manual_help, &mut self.help_window_open) {
+            self.manual_help.situations = true;
+            self.manual_open = true;
+        }
         self.askpass_ui(&ctx);
 
         // Long operations that ended: a toast, and a desktop notification when away.
@@ -1343,6 +1522,26 @@ impl eframe::App for App {
                     until: std::time::Instant::now() + std::time::Duration::from_secs(6),
                 });
             }
+        }
+        if self.pending_import.is_some() || self.confirm_settings_reset {
+            let importing = self.pending_import.is_some();
+            egui::Modal::new(egui::Id::new("confirm-global-settings"))
+                .show(&ctx, |ui| {
+                    ui.heading(crate::i18n::tr(if importing { "Import settings?" } else { "Reset global settings?" }));
+                    ui.label(crate::i18n::tr(if importing { "This replaces your portable global preferences. Repository settings and machine-specific settings are kept." } else { "This restores global settings to their defaults. Repository settings are kept. Restart Ramal to apply Git and SSH changes." }));
+                    ui.horizontal(|ui| {
+                        if ui.button(crate::i18n::tr("Cancel")).clicked() { self.pending_import = None; self.confirm_settings_reset = false; }
+                        if ui.button(crate::i18n::tr("Confirm")).clicked() {
+                            if let Some((settings, appearance)) = self.pending_import.take() { self.settings = settings; self.theme = appearance; }
+                            else { let repository_git = std::mem::take(&mut self.settings.repository_git); self.settings = Settings::default(); self.settings.repository_git = repository_git; self.theme = ThemeKind::default(); }
+                            self.confirm_settings_reset = false;
+                            self.settings.set(&ctx);
+                            ctx.request_repaint();
+                            self.apply_theme(&ctx);
+                            self.settings_notice = Some((crate::i18n::tr("Settings updated.").to_owned(), false));
+                        }
+                    });
+                });
         }
         self.toasts_ui(&ctx);
     }
@@ -1380,13 +1579,16 @@ impl eframe::App for App {
             active,
             recent: self.recent.clone(),
             repository_tags: self.repository_tags.clone(),
+            tag_looks: self.tag_looks.clone(),
             theme: self.theme,
             clone_parent: self.clone_parent.clone(),
+            last_repo_folder: self.last_repo_folder.clone(),
             settings: self.settings.clone(),
             update_checked: self.update_checked,
             skipped_version: self.skipped_version.clone(),
             tab_looks: self.tab_looks.clone(),
             branch_filters: self.branch_filters.clone(),
+            help: self.manual_help.clone(),
         };
         eframe::set_value(storage, eframe::APP_KEY, &saved);
     }
@@ -1459,11 +1661,25 @@ fn parse_repository_tags(tags: &str) -> Vec<String> {
     result
 }
 
+fn effective_repo_look<'a>(
+    path: &Path,
+    tags: &BTreeMap<PathBuf, String>,
+    tag_looks: &'a BTreeMap<String, TabLook>,
+    individual: &'a BTreeMap<PathBuf, TabLook>,
+) -> Option<&'a TabLook> {
+    tags.get(path)
+        .into_iter()
+        .flat_map(|tags| parse_repository_tags(tags))
+        .find_map(|tag| tag_looks.get(&tag))
+        .or_else(|| individual.get(path))
+}
+
 fn recent_row(
     ui: &mut Ui,
     path: &Path,
     tags: &mut String,
     known_tags: &[String],
+    look: &TabLook,
 ) -> Option<RecentClick> {
     let t = Tokens::get(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
@@ -1475,9 +1691,9 @@ fn recent_row(
     icons::paint(
         ui,
         Rect::from_center_size(pos2(rect.left() + 20.0, y), vec2(18.0, 18.0)),
-        "folder-git-2",
+        look.icon(),
         16.0,
-        t.icon,
+        look.color.color(&t),
     );
     let name = path
         .file_name()
@@ -1671,6 +1887,11 @@ impl App {
                 "F1".to_owned(),
                 Entry::App(AppCommand::Manual),
             ),
+            (
+                crate::i18n::tr("Common situations").to_owned(),
+                "help".to_owned(),
+                Entry::App(AppCommand::Situations),
+            ),
         ];
         for kind in ThemeKind::ALL {
             list.push((
@@ -1695,7 +1916,14 @@ impl App {
             Entry::App(AppCommand::Create) => self.pick_new(ctx),
             Entry::App(AppCommand::Clone) => self.start_clone(),
             Entry::App(AppCommand::Settings) => self.open_settings(),
-            Entry::App(AppCommand::Manual) => self.manual_open = true,
+            Entry::App(AppCommand::Manual) => {
+                self.manual_help.situations = false;
+                self.manual_open = true;
+            }
+            Entry::App(AppCommand::Situations) => {
+                self.manual_help.situations = true;
+                self.manual_open = true;
+            }
             Entry::App(AppCommand::Theme(kind)) => self.set_theme(ctx, kind),
             Entry::Repo(i) => {
                 if let Some(Tab::Repo(repo)) = self.tabs.get_mut(self.active)
@@ -1855,16 +2083,46 @@ impl App {
                             RichText::new(crate::i18n::tr("Settings")).font(theme::semibold(22.0)),
                         );
                         ui.add_space(4.0);
+                        egui::CollapsingHeader::new(crate::i18n::tr("IMPORT, EXPORT AND RESET"))
+                            .id_salt("settings-import-export-reset")
+                            .default_open(false)
+                            .show(ui, |ui| {
+                            ui.label(crate::i18n::tr("Exported preferences can contain task URLs and AI instructions. Machine paths, Git identities and repository settings are excluded."));
+                            ui.horizontal_wrapped(|ui| {
+                                if ui.button(crate::i18n::tr("Export settings" )).clicked() {
+                                    if let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name("ramal-settings.json").save_file() {
+                                        let result = crate::settings::SettingsArchive::from_settings(&self.settings, self.theme)
+                                            .and_then(|archive| serde_json::to_vec_pretty(&archive).map_err(|e| e.to_string()))
+                                            .and_then(|bytes| std::fs::write(path, bytes).map_err(|e| e.to_string()));
+                                        self.settings_notice = Some(match result { Ok(()) => (crate::i18n::tr("Settings exported.").to_owned(), false), Err(e) => (e, true) });
+                                    }
+                                }
+                                if ui.button(crate::i18n::tr("Import settings")).clicked() {
+                                    if let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() {
+                                        let result = std::fs::read(path).map_err(|e| e.to_string())
+                                            .and_then(|bytes| serde_json::from_slice::<crate::settings::SettingsArchive>(&bytes).map_err(|e| e.to_string()))
+                                            .and_then(|archive| archive.apply(&self.settings));
+                                        match result { Ok(settings) => self.pending_import = Some(settings), Err(e) => self.settings_notice = Some((e, true)) }
+                                    }
+                                }
+                                if ui.button(crate::i18n::tr("Reset global settings")).clicked() { self.confirm_settings_reset = true; }
+                            });
+                            if let Some((message, error)) = &self.settings_notice { if *error { ui.colored_label(Tokens::get(ui.ctx()).danger, message); } else { ui.label(message); } }
+                        });
                         let before = self.settings.clone();
-                        if self.settings.ui(ui) {
+                        if self.settings.ui(ui, &mut self.git_config, self.monitor_resolution) {
                             self.settings.set(ui.ctx());
+                            ui.ctx().request_repaint();
                             if self.settings.theme != before.theme
                                 || self.settings.imported_themes != before.imported_themes
                             {
                                 self.apply_theme(ui.ctx());
                             }
                         }
-                        self.ssh_manager.ui(ui);
+                        egui::CollapsingHeader::new(crate::i18n::tr("SSH MANAGEMENT"))
+                            .id_salt("settings-ssh-management")
+                            .default_open(false)
+                            .show(ui, |ui| self.ssh_manager.ui(ui));
                         let distributions = self.ssh_manager.distribution_names();
                         ui.ctx().data_mut(|d| {
                             d.insert_temp(egui::Id::new("wsl-distributions"), distributions)
@@ -1957,6 +2215,7 @@ impl App {
         let t = Tokens::get(ctx);
         let frame = theme::modal_frame(ctx, t);
         let mut close = false;
+        let mut detach = false;
         let resp = egui::Modal::new(egui::Id::new("manual"))
             .frame(frame)
             .backdrop_color(egui::Color32::from_black_alpha(110))
@@ -1973,13 +2232,26 @@ impl App {
                         }
                     });
                 });
+                crate::manual::navigation(ui, &mut self.manual_help);
+                if self.manual_help.situations
+                    && ui
+                        .button(crate::i18n::tr("Open help in a separate window"))
+                        .clicked()
+                {
+                    detach = true;
+                }
                 let max = (ctx.content_rect().height() - 140.0).max(240.0);
                 egui::ScrollArea::vertical()
+                    .id_salt(("manual-scroll", self.manual_help.situations))
+                    .auto_shrink([false, false])
                     .max_height(max)
                     .min_scrolled_height(max)
-                    .show(ui, crate::manual::ui);
+                    .show(ui, |ui| crate::manual::contents(ui, &mut self.manual_help));
             });
-        if close || resp.should_close() {
+        if detach {
+            self.help_window_open = true;
+        }
+        if close || detach || resp.should_close() {
             self.manual_open = false;
         }
     }
@@ -2048,7 +2320,7 @@ fn notify(text: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Saved, fuzzy, parse_repository_tags, window_icon};
+    use super::{Saved, effective_repo_look, fuzzy, parse_repository_tags, window_icon};
     use crate::tab_look::{TabColor, TabLook};
 
     #[test]
@@ -2064,6 +2336,7 @@ mod tests {
         let saved: Saved = serde_json::from_str(r#"{"recent":["/tmp/repo"]}"#)?;
         assert_eq!(saved.recent.len(), 1);
         assert!(saved.repository_tags.is_empty());
+        assert!(saved.tag_looks.is_empty());
         Ok(())
     }
 
@@ -2100,6 +2373,74 @@ mod tests {
                 |b| b.tab_looks.get(std::path::Path::new("C:/code/app")) == Some(&look)
             )
         );
+    }
+
+    #[test]
+    fn tag_looks_persist_and_follow_label_order_without_destroying_individual_style()
+    -> Result<(), serde_json::Error> {
+        let path = std::path::PathBuf::from("/repo");
+        let individual = TabLook {
+            icon: Some("code".into()),
+            color: TabColor::Green,
+        };
+        let first = TabLook {
+            icon: Some("rocket".into()),
+            color: TabColor::Purple,
+        };
+        let second = TabLook {
+            icon: Some("server".into()),
+            color: TabColor::Red,
+        };
+        let mut saved = Saved::default();
+        saved
+            .repository_tags
+            .insert(path.clone(), "work, personal".into());
+        saved.tab_looks.insert(path.clone(), individual.clone());
+        saved.tag_looks.insert("work".into(), first.clone());
+        saved.tag_looks.insert("personal".into(), second.clone());
+        let json = serde_json::to_string(&saved)?;
+        let mut restored: Saved = serde_json::from_str(&json)?;
+        assert!(
+            effective_repo_look(
+                &path,
+                &restored.repository_tags,
+                &restored.tag_looks,
+                &restored.tab_looks
+            ) == Some(&first)
+        );
+        restored.tag_looks.remove("work");
+        assert!(
+            effective_repo_look(
+                &path,
+                &restored.repository_tags,
+                &restored.tag_looks,
+                &restored.tab_looks
+            ) == Some(&second)
+        );
+        restored.tag_looks.clear();
+        assert!(
+            effective_repo_look(
+                &path,
+                &restored.repository_tags,
+                &restored.tag_looks,
+                &restored.tab_looks
+            ) == Some(&individual)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn last_repository_folder_persists_and_old_state_is_compatible() -> Result<(), serde_json::Error>
+    {
+        let old: Saved = serde_json::from_str("{}")?;
+        assert_eq!(old.last_repo_folder, None);
+        let saved = Saved {
+            last_repo_folder: Some(std::path::PathBuf::from("folder/repositories")),
+            ..Default::default()
+        };
+        let restored: Saved = serde_json::from_str(&serde_json::to_string(&saved)?)?;
+        assert_eq!(restored.last_repo_folder, saved.last_repo_folder);
+        Ok(())
     }
 
     #[test]
