@@ -1093,3 +1093,4 @@ A changed file may contain secrets; generation was stopped.	Un archivo modificad
 No changes between the selected branches.	No hay cambios entre las ramas seleccionadas.
 The diff exceeds the configured AI limit.	El diff supera el límite configurado para la IA.
 AI generation failed.	Falló la generación con IA.
+Original: {original} bytes · AI: {compact} bytes · Saved: {saved}%	Original: {original} bytes · IA: {compact} bytes · Ahorro: {saved}%

@@ -816,9 +816,10 @@ impl RepoTab {
                     ai.poll(pr_title, body, &format!("refs/remotes/{target_remote}/{base}"), &format!("refs/remotes/{source_remote}/{branch}"));
                     if let Some(error) = &ai.error { ui.colored_label(t.warning, error); }
                     if ai.receiver.is_some() { ui.spinner(); }
-                    if let Some((key, diff, config)) = ai.preview.clone() {
+                    if let Some((key, diff, config, size)) = ai.preview.clone() {
                         ui.label(crate::i18n::tr("Review the diff before sending it to AI."));
                         ui.label(crate::i18n::tr("Generated text will replace the title and description."));
+                        ui.label(size.label());
                         egui::ScrollArea::vertical().id_salt("pr-ai-preview").max_height(160.0).show(ui, |ui| {
                             ui.add(egui::TextEdit::multiline(&mut diff.as_str()).code_editor().desired_width(f32::INFINITY).desired_rows(6));
                         });
@@ -1056,14 +1057,19 @@ mod cherry_pick_tests {
 #[derive(Default)]
 pub struct PrAi {
     receiver: Option<std::sync::mpsc::Receiver<PrAiResult>>,
-    preview: Option<((String, String), String, crate::commit_ai::Config)>,
+    preview: Option<(
+        (String, String),
+        String,
+        crate::commit_ai::Config,
+        crate::commit_ai::DiffSize,
+    )>,
     error: Option<String>,
 }
 
 enum PrAiResult {
     Preview(
         (String, String),
-        Result<(String, crate::commit_ai::Config), String>,
+        Result<(String, crate::commit_ai::Config, crate::commit_ai::DiffSize), String>,
     ),
     Generated(
         (String, String),
@@ -1119,10 +1125,16 @@ impl PrAi {
                 if diff.trim().is_empty() {
                     return Err("No changes between the selected branches.".to_owned());
                 }
+                let original = diff.len();
+                let diff = crate::commit_ai::compact_diff(&diff);
+                let size = crate::commit_ai::DiffSize {
+                    original,
+                    compact: diff.len(),
+                };
                 if diff.len() > config.max_diff_kib.clamp(1, 16384) * 1024 {
                     return Err("The diff exceeds the configured AI limit.".to_owned());
                 }
-                Ok((diff, config))
+                Ok((diff, config, size))
             })();
             let _ = tx.send(PrAiResult::Preview(key, result));
             ctx.request_repaint();
@@ -1156,7 +1168,7 @@ impl PrAi {
         if self
             .preview
             .as_ref()
-            .is_some_and(|(key, _, _)| key.0 != base || key.1 != head)
+            .is_some_and(|(key, _, _, _)| key.0 != base || key.1 != head)
         {
             self.preview = None;
         }
@@ -1173,7 +1185,7 @@ impl PrAi {
         self.receiver = None;
         match result {
             PrAiResult::Preview(key, result) if key.0 == base && key.1 == head => match result {
-                Ok((diff, config)) => self.preview = Some((key, diff, config)),
+                Ok((diff, config, size)) => self.preview = Some((key, diff, config, size)),
                 Err(error) => self.error = Some(error),
             },
             PrAiResult::Generated(key, result) if key.0 == base && key.1 == head => match result {
