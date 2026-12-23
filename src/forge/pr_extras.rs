@@ -38,22 +38,6 @@ fn pages(json: &str) -> Result<Vec<serde_json::Value>, String> {
     Ok(result)
 }
 
-fn append_page(
-    result: &mut Vec<serde_json::Value>,
-    previous: &mut Vec<serde_json::Value>,
-    values: Vec<serde_json::Value>,
-) -> Result<bool, String> {
-    if values.is_empty() {
-        return Ok(false);
-    }
-    if values == *previous {
-        return Err("Gitea returned a repeated page; results may be incomplete.".to_owned());
-    }
-    *previous = values.clone();
-    result.extend(values);
-    Ok(true)
-}
-
 fn api(
     repo: &Path,
     forge: Forge,
@@ -72,48 +56,22 @@ fn api(
             }) {
                 return Err("Invalid GitHub repository path".to_owned());
             }
-            let endpoint = format!("repos/{path}/{suffix}");
+            // `--paginate` works with older gh releases without `--slurp`.
+            // Each REST page is emitted as a separate JSON array.
+            let endpoint = format!("repos/{path}/{suffix}?per_page=100");
             tool(
                 forge,
                 repo,
-                &[
-                    "api",
-                    &endpoint,
-                    "--hostname",
-                    &host,
-                    "--paginate",
-                    "--slurp",
-                ],
+                &["api", &endpoint, "--hostname", &host, "--paginate"],
             )?
         }
         Forge::Gitea => {
             let endpoint = format!("repos/{{owner}}/{{repo}}/{suffix}");
-            let mut result = Vec::new();
-            let mut previous = Vec::new();
-            for page in 1..=1000 {
-                let page = format!("page={page}");
-                let output = tool(
-                    forge,
-                    repo,
-                    &[
-                        "api",
-                        &endpoint,
-                        "--remote",
-                        &remote.name,
-                        "--method",
-                        "GET",
-                        "--raw-field",
-                        &page,
-                        "--raw-field",
-                        "limit=100",
-                    ],
-                )?;
-                let values = pages(&output)?;
-                if !append_page(&mut result, &mut previous, values)? {
-                    return Ok(result);
-                }
-            }
-            return Err("Pagination limit reached; results may be incomplete.".to_owned());
+            tool(
+                forge,
+                repo,
+                &["api", &endpoint, "--remote", &remote.name, "--paginate"],
+            )?
         }
         Forge::GitLab => return Err("Merge request details are unavailable".to_owned()),
     };
@@ -160,6 +118,16 @@ fn comment(v: &serde_json::Value) -> Result<PrComment, String> {
     })
 }
 
+fn gitea_inline_comment(v: &serde_json::Value) -> Result<PrComment, String> {
+    let mut result = comment(v)?;
+    result.line = result.line.or_else(|| {
+        ["position", "original_position"]
+            .iter()
+            .find_map(|key| v[*key].as_i64().filter(|line| *line > 0))
+    });
+    Ok(result)
+}
+
 pub fn comments(
     repo: &Path,
     forge: Forge,
@@ -168,44 +136,25 @@ pub fn comments(
     inline: bool,
 ) -> Result<Vec<PrComment>, String> {
     if inline && forge == Forge::Gitea {
-        // The CLI exposes inline comments by page. Continue until an empty page,
-        // since a server may clamp the requested page size.
+        // Gitea exposes inline comments through each pull request review.
         let mut result = Vec::new();
-        let mut previous = Vec::new();
-        for page in 1..=1000 {
-            let output = tool(
-                forge,
-                repo,
-                &[
-                    "pr",
-                    "review",
-                    "comments",
-                    &number.to_string(),
-                    "--remote",
-                    &remote.name,
-                    "--limit",
-                    "100",
-                    "--page",
-                    &page.to_string(),
-                    "--json",
-                    "author,body,path,line,old_line",
-                ],
-            )?;
-            let values = pages(&output)?;
-            let mut mapped = Vec::new();
-            if !append_page(&mut mapped, &mut previous, values)? {
-                return Ok(result);
+        for review in api(repo, forge, remote, &format!("pulls/{number}/reviews"))? {
+            if review["comments_count"].as_u64() == Some(0) {
+                continue;
             }
-            for mut value in mapped {
-                if value["line"].as_i64().is_none() {
-                    value["line"] = value["old_line"].clone();
-                }
-                result.push(comment(&value)?);
+            let id = review["id"]
+                .as_u64()
+                .ok_or_else(|| "Review ID missing from API response".to_owned())?;
+            for value in api(
+                repo,
+                forge,
+                remote,
+                &format!("pulls/{number}/reviews/{id}/comments"),
+            )? {
+                result.push(gitea_inline_comment(&value)?);
             }
         }
-        return Err(
-            "Inline comment pagination limit reached; results may be incomplete.".to_owned(),
-        );
+        return Ok(result);
     }
     let suffix = if inline {
         format!("pulls/{number}/comments")
@@ -239,24 +188,17 @@ pub fn reviews(
 mod tests {
     use super::*;
     #[test]
-    fn pagination_stops_on_empty_and_rejects_repeated_pages() -> Result<(), String> {
-        let mut result = Vec::new();
-        let mut previous = Vec::new();
-        assert!(append_page(&mut result, &mut previous, pages("[1,2]")?)?);
-        assert!(append_page(&mut result, &mut previous, pages("[3]")?)?);
-        assert_eq!(result.len(), 3);
-        assert!(append_page(&mut result, &mut previous, pages("[3]")?).is_err());
-        assert!(!append_page(&mut result, &mut previous, pages("[]")?)?);
-        assert_eq!(result.len(), 3);
-        Ok(())
-    }
-    #[test]
     fn reads_paginated_and_slurped_responses() -> Result<(), String> {
         assert_eq!(
             pages("[[{\"filename\":\"a\"}],[{\"filename\":\"b\"}]]")?.len(),
             2
         );
         assert_eq!(pages("[]\n[{\"body\":\"hello\"}]")?.len(), 1);
+        assert_eq!(
+            pages("[{\"filename\":\"a\"}]\n[{\"filename\":\"b\"}]")?[1]["filename"],
+            "b"
+        );
+        assert!(pages("[{\"body\":\"ok\"}]\n{\"message\":\"error\"}").is_err());
         assert!(pages("{}").is_err());
         assert!(pages("").is_err());
         Ok(())
@@ -269,6 +211,11 @@ mod tests {
         assert_eq!(c.author, "ana");
         assert_eq!(c.line, Some(12));
         assert!(comment(&serde_json::json!({"path":"x"})).is_err());
+        let c = gitea_inline_comment(
+            &serde_json::json!({"body":"fix", "user":{"login":"ana"}, "path":"src/lib.rs", "position":0, "original_position":7}),
+        )?;
+        assert_eq!(c.author, "ana");
+        assert_eq!(c.line, Some(7));
         Ok(())
     }
 }

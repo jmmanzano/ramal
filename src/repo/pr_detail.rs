@@ -18,7 +18,9 @@ pub(super) struct View {
     merge_method: Option<forge::MergeMethod>,
     pub(super) diff: Option<Result<forge::PrDiff, String>>,
     diff_loading: bool,
+    selected_file: Option<String>,
     sending: bool,
+    submitted_comment: bool,
     body: String,
     notice: Option<(String, bool)>,
 }
@@ -66,7 +68,9 @@ impl RepoTab {
             merge_method: None,
             diff: None,
             diff_loading: false,
+            selected_file: None,
             sending: false,
+            submitted_comment: false,
             body: String::new(),
             notice: None,
         });
@@ -117,9 +121,14 @@ impl RepoTab {
         }
         view.sending = false;
         view.confirming = None;
+        let submitted_comment = std::mem::take(&mut view.submitted_comment);
         match result {
             Ok(_) => {
                 view.notice = Some(("Submission completed".to_owned(), false));
+                if submitted_comment {
+                    view.body.clear();
+                    view.tab = 2;
+                }
                 self.pr_request = self.pr_request.wrapping_add(1);
                 view.id = self.pr_request;
                 let id = view.id;
@@ -130,6 +139,7 @@ impl RepoTab {
                 view.reviews = None;
                 view.diff = None;
                 view.diff_loading = false;
+                view.selected_file = None;
                 let path = self.path.clone();
                 let remote = view.remote.clone();
                 let forge = view.forge;
@@ -164,6 +174,9 @@ impl RepoTab {
                 spawn(&self.tx, ctx, move || {
                     Msg::PrDetail(id, forge::detail(&path, forge, &remote, number))
                 });
+                if submitted_comment {
+                    self.load_prs(ctx);
+                }
             }
             Err(error) => view.notice = Some((error, true)),
         }
@@ -230,7 +243,11 @@ impl RepoTab {
         let mut load_diff = false;
         let resp = egui::Modal::new(egui::Id::new(("pr-detail", &self.path)))
             .show(ctx, |ui| {
-                ui.set_width(560.0);
+                ui.set_width(if view.tab == 1 {
+                    900.0_f32.min((ctx.content_rect().width() - 48.0).max(300.0))
+                } else {
+                    560.0
+                });
                 ui.horizontal(|ui| {
                     ui.heading(format!("#{} {}", view.number, view.title));
                     if ui.add_enabled(!view.sending, egui::Button::new("×")).clicked() { close = true; }
@@ -264,19 +281,16 @@ impl RepoTab {
                             ui.selectable_value(&mut view.tab, 0, crate::i18n::tr("Description"));
                             ui.selectable_value(&mut view.tab, 1, crate::i18n::tr("Files"));
                             ui.selectable_value(&mut view.tab, 2, crate::i18n::tr("Comments"));
-                            ui.selectable_value(&mut view.tab, 3, crate::i18n::tr("Diff"));
                         });
-                        let scroll = if view.tab == 3 { egui::ScrollArea::both() } else { egui::ScrollArea::vertical() };
-                        scroll.id_salt(("pr-content", view.tab)).max_height(360.0).show(ui, |ui| {
+                        if view.tab == 1 {
+                            if view.forge == Forge::GitHub && view.files.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|files| files.len() >= 3000)) {
+                                ui.colored_label(Tokens::get(ui.ctx()).warning, crate::i18n::tr("GitHub limits pull request files to 3000; the list may be incomplete."));
+                            }
+                            files_and_diff_ui(ui, view);
+                        } else {
+                        egui::ScrollArea::vertical().id_salt(("pr-content", view.tab)).max_height(360.0).show(ui, |ui| {
                             match view.tab {
                                 0 => { ui.label(if detail.body.is_empty() { crate::i18n::tr("No description") } else { &detail.body }); }
-                                1 => {
-                                    if view.forge == Forge::GitHub && view.files.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|files| files.len() >= 3000)) {
-                                        ui.colored_label(Tokens::get(ui.ctx()).warning, crate::i18n::tr("GitHub limits pull request files to 3000; the list may be incomplete."));
-                                    }
-                                    files_ui(ui, &view.files);
-                                }
-                                3 => diff_ui(ui, &view.diff, view.diff_loading),
                                 _ => {
                                     ui.strong(crate::i18n::tr("Conversation"));
                                     comments_ui(ui, &view.comments);
@@ -289,6 +303,7 @@ impl RepoTab {
                                 }
                             }
                         });
+                        }
                     }
                 }
                 if let Some((notice, error)) = &view.notice {
@@ -372,7 +387,7 @@ impl RepoTab {
                         }
                     });
                 }
-                if view.tab == 3 && view.diff.is_none() && !view.diff_loading {
+                if view.tab == 1 && view.selected_file.is_some() && view.diff.is_none() && !view.diff_loading {
                     load_diff = true;
                 }
                 if view.sending { ui.spinner(); }
@@ -392,6 +407,7 @@ impl RepoTab {
         }
         if let Some(action) = submit {
             view.sending = true;
+            view.submitted_comment = action == forge::PrSubmission::Comment;
             view.confirming = None;
             let (id, forge, remote, number, body, path) = (
                 view.id,
@@ -450,30 +466,112 @@ impl RepoTab {
     }
 }
 
-fn files_ui(ui: &mut Ui, files: &Option<Result<Vec<forge::PrFile>, String>>) {
-    match files {
+fn files_and_diff_ui(ui: &mut Ui, view: &mut View) {
+    let files = match &view.files {
         None => {
             ui.spinner();
+            return;
         }
         Some(Err(error)) => {
             ui.colored_label(Tokens::get(ui.ctx()).warning, crate::i18n::tr(error));
+            return;
         }
         Some(Ok(files)) if files.is_empty() => {
             ui.label(crate::i18n::tr("No changed files"));
+            return;
         }
-        Some(Ok(files)) => {
-            for file in files {
-                ui.horizontal_wrapped(|ui| {
-                    ui.monospace(&file.path);
-                    if !file.status.is_empty() {
-                        ui.label(crate::i18n::tr(&file.status));
+        Some(Ok(files)) => files,
+    };
+    if !view
+        .selected_file
+        .as_ref()
+        .is_some_and(|path| files.iter().any(|f| &f.path == path))
+    {
+        view.selected_file = files.first().map(|file| file.path.clone());
+    }
+    let panel_height = (ui.ctx().content_rect().height() * 0.32).clamp(120.0, 280.0);
+    let list = |ui: &mut Ui, selected: &mut Option<String>| {
+        egui::ScrollArea::vertical()
+            .id_salt("pr-file-list")
+            .min_scrolled_height(panel_height)
+            .max_height(panel_height)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for file in files {
+                    let label = match (file.additions, file.deletions) {
+                        (Some(add), Some(del)) => format!("{}  +{add} −{del}", file.path),
+                        _ => file.path.clone(),
+                    };
+                    if ui
+                        .add(
+                            egui::Button::selectable(selected.as_ref() == Some(&file.path), label)
+                                .truncate(),
+                        )
+                        .on_hover_text(&file.status)
+                        .clicked()
+                    {
+                        *selected = Some(file.path.clone());
                     }
-                    if let (Some(add), Some(del)) = (file.additions, file.deletions) {
-                        ui.label(format!("+{add} −{del}"));
-                    }
-                });
-            }
-        }
+                }
+            });
+    };
+    // Reserve a single bounded rectangle. Child content must not enlarge the
+    // modal, even for very long lines or scrollable diffs.
+    let (panels, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width().max(1.0), panel_height),
+        egui::Sense::hover(),
+    );
+    let list_width = (panels.width() * 0.30).clamp(1.0, 270.0);
+    let divider_x = panels.left() + list_width;
+    let left = egui::Rect::from_min_max(panels.min, egui::pos2(divider_x - 4.0, panels.bottom()));
+    let right = egui::Rect::from_min_max(egui::pos2(divider_x + 8.0, panels.top()), panels.max);
+    let layout = egui::Layout::top_down(egui::Align::Min);
+    let mut list_ui = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(left)
+            .layout(layout)
+            .id_salt("pr-list-panel"),
+    );
+    list_ui.set_clip_rect(ui.clip_rect().intersect(left));
+    list(&mut list_ui, &mut view.selected_file);
+    ui.painter().vline(
+        divider_x,
+        panels.y_range(),
+        ui.visuals().widgets.noninteractive.bg_stroke,
+    );
+    let mut diff_panel = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(right)
+            .layout(layout)
+            .id_salt("pr-diff-panel"),
+    );
+    diff_panel.set_clip_rect(ui.clip_rect().intersect(right));
+    file_diff_ui(
+        &mut diff_panel,
+        &view.selected_file,
+        &view.diff,
+        view.diff_loading,
+        panel_height,
+    );
+}
+
+fn file_diff_ui(
+    ui: &mut Ui,
+    selected: &Option<String>,
+    diff: &Option<Result<forge::PrDiff, String>>,
+    loading: bool,
+    height: f32,
+) {
+    if let Some(path) = selected.as_ref() {
+        ui.add(egui::Label::new(egui::RichText::new(path).strong()).truncate())
+            .on_hover_text(path);
+        ui.separator();
+        egui::ScrollArea::both()
+            .id_salt(("pr-file-diff", path))
+            .min_scrolled_height((height - 36.0).max(80.0))
+            .max_height((height - 36.0).max(80.0))
+            .auto_shrink([false, false])
+            .show(ui, |ui| diff_ui(ui, diff, loading, path));
     }
 }
 
@@ -509,7 +607,73 @@ fn comments_ui(ui: &mut Ui, comments: &Option<Result<Vec<forge::PrComment>, Stri
     }
 }
 
-fn diff_ui(ui: &mut Ui, diff: &Option<Result<forge::PrDiff, String>>, loading: bool) {
+// Git quotes unusual paths using C escapes and octal UTF-8 bytes.
+fn decode_git_path(path: &str) -> Option<String> {
+    if !path.starts_with('"') {
+        return Some(path.to_owned());
+    }
+    let bytes = path.strip_prefix('"')?.strip_suffix('"')?.as_bytes();
+    let mut decoded = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let byte = bytes[i];
+        i += 1;
+        if byte != b'\\' {
+            decoded.push(byte);
+            continue;
+        }
+        let escaped = *bytes.get(i)?;
+        i += 1;
+        let value = match escaped {
+            b'0'..=b'7' => {
+                let mut value = u16::from(escaped - b'0');
+                for _ in 0..2 {
+                    if let Some(next @ b'0'..=b'7') = bytes.get(i).copied() {
+                        value = value * 8 + u16::from(next - b'0');
+                        i += 1;
+                    } else {
+                        break;
+                    }
+                }
+                u8::try_from(value).ok()?
+            }
+            b't' => b'\t',
+            b'n' => b'\n',
+            b'r' => b'\r',
+            b'a' => 7,
+            b'b' => 8,
+            b'v' => 11,
+            b'f' => 12,
+            b'\\' | b'"' => escaped,
+            _ => return None,
+        };
+        decoded.push(value);
+    }
+    String::from_utf8(decoded).ok()
+}
+
+fn file_diff<'a>(diff: &'a str, path: &str) -> Option<&'a str> {
+    let mut headers = diff
+        .match_indices("diff --git ")
+        .filter(|(index, _)| *index == 0 || diff.as_bytes()[index - 1] == b'\n')
+        .map(|(index, _)| index)
+        .peekable();
+    while let Some(start) = headers.next() {
+        let end = headers.peek().copied().unwrap_or(diff.len());
+        let block = &diff[start..end];
+        let header = block.lines().next()?.strip_prefix("diff --git ")?;
+        if header.match_indices(' ').any(|(index, _)| {
+            decode_git_path(&header[index + 1..])
+                .and_then(|decoded| decoded.strip_prefix("b/").map(str::to_owned))
+                .is_some_and(|candidate| candidate == path)
+        }) {
+            return Some(block);
+        }
+    }
+    None
+}
+
+fn diff_ui(ui: &mut Ui, diff: &Option<Result<forge::PrDiff, String>>, loading: bool, path: &str) {
     match diff {
         None if loading => {
             ui.spinner();
@@ -525,11 +689,11 @@ fn diff_ui(ui: &mut Ui, diff: &Option<Result<forge::PrDiff, String>>, loading: b
                     crate::i18n::tr("Diff truncated at 2 MiB."),
                 );
             }
-            if diff.text.trim().is_empty() {
+            let Some(text) = file_diff(&diff.text, path) else {
                 ui.label(crate::i18n::tr("No diff available"));
                 return;
-            }
-            if diff.text.lines().any(|line| {
+            };
+            if text.lines().any(|line| {
                 line.starts_with("Binary files ") || line.starts_with("GIT binary patch")
             }) {
                 ui.label(crate::i18n::tr(
@@ -539,7 +703,7 @@ fn diff_ui(ui: &mut Ui, diff: &Option<Result<forge::PrDiff, String>>, loading: b
             let t = Tokens::get(ui.ctx());
             let mut job = egui::text::LayoutJob::default();
             let font = crate::theme::mono(11.5);
-            for line in diff.text.split_inclusive('\n') {
+            for line in text.split_inclusive('\n') {
                 let color = if line.starts_with("+++")
                     || line.starts_with("---")
                     || line.starts_with("diff ")
@@ -567,5 +731,96 @@ fn diff_ui(ui: &mut Ui, diff: &Option<Result<forge::PrDiff, String>>, loading: b
             job.wrap.max_width = f32::INFINITY;
             ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_panels_do_not_expand_the_modal() {
+        let ctx = egui::Context::default();
+        let mut view = View {
+            id: 1,
+            forge: Forge::GitHub,
+            remote: Remote {
+                name: "origin".into(),
+                url: "https://github.com/example/repo".into(),
+            },
+            number: 1,
+            title: "Test".into(),
+            result: None,
+            files: Some(Ok((0..100)
+                .map(|i| forge::PrFile {
+                    path: format!("file{i}"),
+                    status: "modified".into(),
+                    additions: None,
+                    deletions: None,
+                })
+                .collect())),
+            comments: None,
+            inline: None,
+            reviews: None,
+            tab: 1,
+            confirming: None,
+            confirm_close: false,
+            merge_method: None,
+            diff: Some(Ok(forge::PrDiff {
+                text: format!(
+                    "diff --git a/file0 b/file0\n{}",
+                    "+a long line of changes\n".repeat(10_000)
+                ),
+                truncated: false,
+            })),
+            diff_loading: false,
+            selected_file: None,
+            sending: false,
+            submitted_comment: false,
+            body: String::new(),
+            notice: None,
+        };
+        for _ in 0..5 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1800.0, 940.0),
+                )),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx();
+                let modal = egui::Modal::new(egui::Id::new("test-pr-files")).show(ctx, |ui| {
+                    ui.set_width(900.0);
+                    files_and_diff_ui(ui, &mut view);
+                });
+                assert!(
+                    modal.response.rect.height() < 400.0,
+                    "{:?}",
+                    modal.response.rect
+                );
+                assert!(
+                    modal.response.rect.width() < 1000.0,
+                    "{:?}",
+                    modal.response.rect
+                );
+            });
+            output.textures_delta.clear();
+        }
+    }
+
+    #[test]
+    fn selects_only_the_requested_file_diff() {
+        let diff = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-old\n+new\ndiff --git a/a b/space name\nsimilarity index 100%\nrename from a\nrename to space name\n";
+        assert!(file_diff(diff, "a").is_some_and(|block| !block.contains("rename to")));
+        assert!(file_diff(diff, "space name").is_some_and(|block| block.contains("rename to")));
+        assert!(file_diff(diff, "missing").is_none());
+    }
+
+    #[test]
+    fn selects_git_quoted_utf8_paths() {
+        let diff = "diff --git \"a/caf\\303\\251\" \"b/caf\\303\\251\"\nBinary files differ\n";
+        assert!(file_diff(diff, "café").is_some());
+        assert!(decode_git_path("\"bad\\x\"").is_none());
     }
 }
