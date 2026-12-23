@@ -106,13 +106,29 @@ pub fn section_with_button(
     let id = ui.id().with(("section", id));
     let mut open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(default_open);
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
+    resp.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::CollapsingHeader,
+            ui.is_enabled(),
+            open,
+            crate::i18n::tr(title),
+        )
+    });
     if resp.clicked() {
         open = !open;
         ui.data_mut(|d| d.insert_temp(id, open));
     }
     let painter = ui.painter();
-    if resp.hovered() {
+    if resp.hovered() || resp.has_focus() {
         painter.rect_filled(rect, 0.0, t.hover);
+    }
+    if resp.has_focus() {
+        painter.rect_stroke(
+            rect,
+            0.0,
+            egui::Stroke::new(1.0, t.accent),
+            egui::StrokeKind::Inside,
+        );
     }
     let y = rect.center().y;
     let chevron = if open {
@@ -152,12 +168,27 @@ pub fn section_with_button(
     if let Some((icon, tooltip)) = button {
         // Left of the count, however long it reads (`120/870` while branches are hidden).
         let x = (count.left() - 18.0).min(rect.right() - 36.0);
-        let r = Rect::from_center_size(pos2(x, y), vec2(20.0, 20.0));
+        let r = Rect::from_center_size(pos2(x, y), vec2(24.0, 24.0));
         let b = ui
             .interact(r, id.with("button"), Sense::click())
-            .on_hover_text(tooltip);
-        if b.hovered() {
+            .on_hover_text(crate::i18n::tr(tooltip));
+        b.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::WidgetType::Button,
+                ui.is_enabled(),
+                crate::i18n::tr(tooltip),
+            )
+        });
+        if b.hovered() || b.has_focus() {
             ui.painter().rect_filled(r, t.radius_sm, t.pressed);
+        }
+        if b.has_focus() {
+            ui.painter().rect_stroke(
+                r,
+                t.radius_sm,
+                egui::Stroke::new(1.0, t.accent),
+                egui::StrokeKind::Inside,
+            );
         }
         icons::paint(ui, r, icon, 13.0, if b.hovered() { t.text } else { t.icon });
         clicked = b.clicked();
@@ -408,6 +439,54 @@ pub fn primary_button(ui: &mut Ui, text: &str, enabled: bool, width: f32) -> Res
     )
 }
 
+/// Secondary actions share the height and type of primary and destructive buttons.
+pub fn secondary_button(ui: &mut Ui, text: &str, enabled: bool, width: f32) -> Response {
+    ui.add_enabled(
+        enabled,
+        egui::Button::new(crate::i18n::tr(text)).min_size(vec2(width, 30.0)),
+    )
+}
+
+/// An action that requires explicit destructive confirmation.
+pub fn danger_button(ui: &mut Ui, text: &str, enabled: bool, width: f32) -> Response {
+    let tokens = Tokens::get(ui.ctx());
+    let fill = if enabled { tokens.danger } else { tokens.hover };
+    let color = if enabled {
+        theme::contrasting_text(fill)
+    } else {
+        tokens.text_faint
+    };
+    ui.add_enabled(
+        enabled,
+        egui::Button::new(
+            egui::RichText::new(crate::i18n::tr(text))
+                .color(color)
+                .font(theme::medium(12.5)),
+        )
+        .fill(fill)
+        .min_size(vec2(width, 30.0)),
+    )
+}
+
+/// Keep the same icons, order and selection indicator in every diff.
+pub fn diff_layout_buttons(ui: &mut Ui, split: bool) -> Option<bool> {
+    let tokens = Tokens::get(ui.ctx());
+    let mut selected = None;
+    for (mode, icon, label) in [
+        (false, "rows-2", "Unified"),
+        (true, "columns-2", "Side by side"),
+    ] {
+        let button = icons::small_button(ui, icon, label);
+        if split == mode {
+            active_underline(ui, button.rect, tokens.accent);
+        }
+        if button.clicked() {
+            selected = Some(mode);
+        }
+    }
+    selected
+}
+
 /// A round avatar: the author's picture when one is loaded (see `avatars`), their initials in
 /// a colour of their own until then.
 pub fn avatar(ui: &Ui, center: egui::Pos2, radius: f32, name: &str, email: &str) {
@@ -417,13 +496,14 @@ pub fn avatar(ui: &Ui, center: egui::Pos2, radius: f32, name: &str, email: &str)
     }
     let t = Tokens::get(ui.ctx());
     let painter = ui.painter();
-    painter.circle_filled(center, radius, t.lane(name_hash(name)));
+    let fill = t.lane(name_hash(name));
+    painter.circle_filled(center, radius, fill);
     painter.text(
         center,
         Align2::CENTER_CENTER,
         initials(name),
         theme::semibold(radius * 0.8),
-        Color32::WHITE,
+        theme::contrasting_text(fill),
     );
 }
 

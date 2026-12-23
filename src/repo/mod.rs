@@ -970,7 +970,7 @@ impl RepoTab {
         // Keep the pages already loaded.
         let count = self.history.len().clamp(git::LOG_PAGE, MAX_HISTORY);
         let revs = self.graph_filter.revs();
-        let managed = crate::enterprise::managed(ctx);
+        let managed = !crate::enterprise::permissions(ctx).pull_requests;
         spawn(&self.tx, ctx, move || {
             Msg::Loaded((|| {
                 let refs = git::refs(&path)?;
@@ -1020,7 +1020,7 @@ impl RepoTab {
     }
 
     fn load_prs(&mut self, ctx: &egui::Context) {
-        if crate::enterprise::managed(ctx) {
+        if !crate::enterprise::permissions(ctx).pull_requests {
             return;
         }
         let Some(forge) = self.forge else { return };
@@ -2037,7 +2037,10 @@ impl RepoTab {
     /// Once per tab, on a GitHub / GitLab repository: tells the avatar loader where its authors'
     /// account pictures are.
     fn hint_avatars(&mut self, ctx: &egui::Context) {
-        if self.avatars_hinted || crate::enterprise::managed(ctx) || !Settings::get(ctx).avatars {
+        if self.avatars_hinted
+            || !crate::enterprise::permissions(ctx).avatars
+            || !Settings::get(ctx).avatars
+        {
             return;
         }
         let Some(forge) = self.forge else { return };
@@ -2418,7 +2421,7 @@ impl RepoTab {
         }
 
         // Background fetch.
-        let minutes = if crate::enterprise::managed(ctx) {
+        let minutes = if !crate::enterprise::permissions(ctx).background_fetch {
             0
         } else {
             Settings::get(ctx).auto_fetch_minutes
@@ -3200,7 +3203,7 @@ impl RepoTab {
                 else {
                     return;
                 };
-                if self.busy_op.is_some() || crate::enterprise::managed(ctx) {
+                if self.busy_op.is_some() || !crate::enterprise::permissions(ctx).pull_requests {
                     return;
                 }
                 let expected_host = self
@@ -3243,7 +3246,7 @@ impl RepoTab {
                 draft,
             } => {
                 let Some(forge) = self.forge else { return };
-                if self.busy_op.is_some() {
+                if self.busy_op.is_some() || !crate::enterprise::permissions(ctx).pull_requests {
                     return;
                 }
                 let label = format!("Create {}", forge.noun());

@@ -136,7 +136,7 @@ Para consultar y aprobar solicitudes de GitHub o Gitea, instala `gh` o `gt` e in
 5. Para cerrar una solicitud abierta sin fusionarla, pulsa **Cerrar pull request**, verifica el host y el número, y elige **Confirmar cierre**. El forge cambia su estado a cerrada, conserva las ramas y no modifica el árbol de trabajo ni el índice. La operación requiere permisos en el servidor.
 6. Comprueba el resultado en el detalle. El servidor puede rechazar la revisión por permisos o políticas. En Gitea, aprobar o solicitar cambios puede publicar toda la revisión pendiente, incluidos sus comentarios. Un comentario nuevo puede sustituir el texto de esa revisión.
 
-Las solicitudes de GitLab conservan las acciones existentes, pero este detalle y la aprobación están disponibles para GitHub y Gitea. En modo empresarial gestionado el detalle está desactivado.
+Las solicitudes de GitLab conservan las acciones existentes, pero este detalle y la aprobación están disponibles para GitHub y Gitea. En modo empresa, la disponibilidad del detalle depende del permiso de pull requests.
 
 ### Crear y fusionar pull requests
 
@@ -217,4 +217,4 @@ En macOS sustituye **Ctrl** por **Cmd**. Los atajos dependen del panel enfocado;
 
 **No puedo guardar o aplicar un cambio.** Si un archivo cambió externamente, vuelve a abrirlo y revisa su contenido. Si falla la aplicación de un bloque de comparación, el contexto puede haber cambiado: revisa el diff actual antes de volver a intentarlo.
 
-En el diálogo de creación de PR, **Generar con IA** prepara un título y una descripción a partir del diff entre las ramas publicadas. Revisa el diff y confirma su envío al proveedor configurado. El resultado sustituye los campos actuales y se puede editar antes de crear la PR. Esta opción usa la configuración personal de IA y no está disponible en modo empresarial gestionado.
+En el diálogo de creación de PR, **Generar con IA** prepara un título y una descripción a partir del diff entre las ramas publicadas. Revisa el diff y confirma su envío al proveedor configurado. El resultado sustituye los campos actuales y se puede editar antes de crear la PR. Esta opción usa la configuración personal de IA. En modo empresa necesita los permisos de IA personal y pull requests.

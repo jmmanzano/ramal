@@ -86,19 +86,19 @@ impl Tokens {
                 pressed: Color32::from_rgb(78, 78, 78),
                 text: Color32::from_rgb(222, 222, 222),
                 text_dim: Color32::from_rgb(178, 178, 178),
-                text_faint: Color32::from_rgb(128, 128, 128),
+                text_faint: Color32::from_rgb(153, 153, 153),
                 icon: Color32::from_rgb(200, 200, 200),
-                accent: Color32::from_rgb(55, 142, 240),
-                accent_text: Color32::WHITE,
-                separator: Color32::from_rgb(30, 30, 30),
+                accent: Color32::from_rgb(134, 179, 221),
+                accent_text: Color32::BLACK,
+                separator: Color32::from_rgb(74, 74, 74),
                 shadow: Color32::from_black_alpha(150),
-                danger: Color32::from_rgb(236, 91, 98),
-                warning: Color32::from_rgb(232, 176, 70),
-                success: Color32::from_rgb(92, 196, 122),
+                danger: Color32::from_rgb(240, 139, 146),
+                warning: Color32::from_rgb(232, 185, 108),
+                success: Color32::from_rgb(133, 202, 161),
                 tab_strip: Color32::from_rgb(38, 38, 38),
-                row_selected: Color32::from_rgb(38, 76, 122),
-                diff_add_bg: Color32::from_rgba_unmultiplied(92, 196, 122, 34),
-                diff_del_bg: Color32::from_rgba_unmultiplied(236, 91, 98, 34),
+                row_selected: Color32::from_rgb(52, 66, 82),
+                diff_add_bg: Color32::from_rgba_unmultiplied(133, 202, 161, 34),
+                diff_del_bg: Color32::from_rgba_unmultiplied(240, 139, 146, 34),
                 radius_sm: 3.0,
                 radius: 4.0,
                 radius_lg: 6.0,
@@ -114,11 +114,17 @@ impl Tokens {
                 pressed: Color32::from_rgb(112, 112, 112),
                 text: Color32::from_rgb(238, 238, 238),
                 text_dim: Color32::from_rgb(212, 212, 212),
-                text_faint: Color32::from_rgb(160, 160, 160),
+                text_faint: Color32::from_rgb(204, 204, 204),
                 icon: Color32::from_rgb(226, 226, 226),
-                separator: Color32::from_rgb(62, 62, 62),
+                accent: Color32::from_rgb(176, 206, 232),
+                danger: Color32::from_rgb(251, 192, 197),
+                success: Color32::from_rgb(160, 218, 192),
+                warning: Color32::from_rgb(240, 204, 139),
+                separator: Color32::from_rgb(104, 104, 104),
                 tab_strip: Color32::from_rgb(74, 74, 74),
-                row_selected: Color32::from_rgb(52, 98, 150),
+                row_selected: Color32::from_rgb(68, 87, 107),
+                diff_add_bg: Color32::from_rgba_unmultiplied(160, 218, 192, 18),
+                diff_del_bg: Color32::from_rgba_unmultiplied(251, 192, 197, 18),
                 ..Tokens::for_kind(ThemeKind::Dark)
             },
             ThemeKind::Light => Tokens {
@@ -132,15 +138,15 @@ impl Tokens {
                 pressed: Color32::from_rgb(206, 206, 206),
                 text: Color32::from_rgb(20, 20, 20),
                 text_dim: Color32::from_rgb(64, 64, 64),
-                text_faint: Color32::from_rgb(120, 120, 120),
+                text_faint: Color32::from_rgb(107, 107, 107),
                 icon: Color32::from_rgb(46, 46, 46),
-                accent: Color32::from_rgb(16, 110, 220),
+                accent: Color32::from_rgb(23, 100, 177),
                 accent_text: Color32::WHITE,
                 separator: Color32::from_rgb(214, 214, 214),
                 shadow: Color32::from_black_alpha(50),
-                danger: Color32::from_rgb(200, 50, 60),
-                warning: Color32::from_rgb(180, 120, 10),
-                success: Color32::from_rgb(30, 140, 70),
+                danger: Color32::from_rgb(173, 39, 50),
+                warning: Color32::from_rgb(145, 94, 8),
+                success: Color32::from_rgb(23, 115, 59),
                 tab_strip: Color32::from_rgb(226, 226, 226),
                 row_selected: Color32::from_rgb(198, 220, 246),
                 diff_add_bg: Color32::from_rgba_unmultiplied(30, 160, 70, 40),
@@ -180,14 +186,7 @@ impl Tokens {
             ],
             base.accent,
         );
-        // Dark text on a bright accent, white on a dark one.
-        let [r, g, b, _] = accent.to_srgba_unmultiplied();
-        let luma = 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32;
-        let accent_text = if luma > 150.0 {
-            Color32::from_rgb(30, 30, 30)
-        } else {
-            Color32::WHITE
-        };
+        let accent_text = contrasting_text(accent);
         let mix = |a: Color32, b: Color32, t: f32| a.lerp_to_gamma(b, t);
         Tokens {
             chrome: sidebar,
@@ -245,16 +244,16 @@ impl Tokens {
     /// Colour of a graph lane; lanes keep their colour for their whole life.
     pub fn lane(&self, lane: usize) -> Color32 {
         const DARK: [Color32; 10] = [
-            Color32::from_rgb(64, 156, 255),
-            Color32::from_rgb(255, 120, 80),
-            Color32::from_rgb(90, 200, 120),
-            Color32::from_rgb(200, 110, 230),
-            Color32::from_rgb(250, 200, 60),
-            Color32::from_rgb(60, 205, 210),
-            Color32::from_rgb(240, 90, 150),
-            Color32::from_rgb(160, 200, 70),
-            Color32::from_rgb(150, 140, 255),
-            Color32::from_rgb(230, 150, 70),
+            Color32::from_rgb(133, 166, 185),
+            Color32::from_rgb(218, 154, 126),
+            Color32::from_rgb(133, 202, 161),
+            Color32::from_rgb(190, 155, 213),
+            Color32::from_rgb(222, 192, 120),
+            Color32::from_rgb(125, 193, 196),
+            Color32::from_rgb(215, 145, 176),
+            Color32::from_rgb(178, 201, 125),
+            Color32::from_rgb(166, 165, 217),
+            Color32::from_rgb(218, 170, 114),
         ];
         const LIGHT: [Color32; 10] = [
             Color32::from_rgb(20, 110, 220),
@@ -269,7 +268,31 @@ impl Tokens {
             Color32::from_rgb(190, 100, 20),
         ];
         let set = if self.dark() { &DARK } else { &LIGHT };
-        set[lane % set.len()]
+        let color = set[lane % set.len()];
+        if self.kind == ThemeKind::MediumGray {
+            color.lerp_to_gamma(Color32::WHITE, 0.12)
+        } else {
+            color
+        }
+    }
+}
+
+/// Choose the more legible foreground for an opaque, coloured surface.
+pub fn contrasting_text(background: Color32) -> Color32 {
+    let [r, g, b, _] = background.to_srgba_unmultiplied();
+    let linear = |channel: u8| {
+        let value = f32::from(channel) / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    if (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
     }
 }
 
@@ -296,6 +319,13 @@ pub fn modal_frame(ctx: &egui::Context, t: Tokens) -> egui::Frame {
         .corner_radius(t.radius_lg)
         .inner_margin(egui::Margin::same(18))
         .shadow(ctx.global_style().visuals.window_shadow)
+}
+
+/// Consistent surface, padding and backdrop for every modal.
+pub fn modal(ctx: &egui::Context, id: egui::Id) -> egui::Modal {
+    egui::Modal::new(id)
+        .frame(modal_frame(ctx, Tokens::get(ctx)))
+        .backdrop_color(Color32::from_black_alpha(110))
 }
 
 pub fn medium(size: f32) -> FontId {
@@ -403,8 +433,9 @@ pub fn apply(ctx: &egui::Context, t: Tokens) {
         spread: 0,
         color: t.shadow,
     };
-    v.selection.bg_fill = t.accent;
-    v.selection.stroke = Stroke::new(1.0, t.accent_text);
+    // Text fields and native selection widgets also use this stroke for keyboard focus.
+    v.selection.bg_fill = t.row_selected;
+    v.selection.stroke = Stroke::new(1.0, t.accent);
     v.striped = false;
     let r = CornerRadius::same(t.radius_sm as u8);
     let w = &mut v.widgets;

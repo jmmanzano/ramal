@@ -107,7 +107,7 @@ fn timeline_controls(ui: &Ui, head_available: bool) -> (f32, bool, bool) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let button = |icon: &str, fill: Color32| {
-                    egui::Button::image(icons::image(icon, 19.0, t.accent_text))
+                    egui::Button::image(icons::image(icon, 19.0, theme::contrasting_text(fill)))
                         .fill(fill)
                         .min_size(vec2(38.0, 38.0))
                 };
@@ -490,7 +490,9 @@ fn dark_graph(t: Tokens) -> bool {
 
 /// A muted blue for the timeline on dark backgrounds.
 fn timeline_accent(t: Tokens) -> Color32 {
-    if dark_graph(t) {
+    if t.kind == crate::theme::ThemeKind::MediumGray {
+        Color32::from_rgb(159, 184, 199)
+    } else if dark_graph(t) {
         Color32::from_rgb(133, 166, 185)
     } else {
         t.accent
@@ -745,7 +747,7 @@ impl RepoTab {
                 });
             });
         if self.confirm_repo_settings_reset {
-            egui::Modal::new(egui::Id::new("confirm-repo-settings-reset")).show(ui.ctx(), |ui| {
+            theme::modal(ui.ctx(), egui::Id::new("confirm-repo-settings-reset")).show(ui.ctx(), |ui| {
                 ui.heading(crate::i18n::tr("Reset repository settings?"));
                 ui.label(crate::i18n::tr("This removes repository styles, priorities, author colours, task link selection and Git/SSH overrides. Global settings will apply. Restart Ramal to apply Git and SSH changes."));
                 ui.horizontal(|ui| {
@@ -823,6 +825,15 @@ impl RepoTab {
     }
 
     fn branch_names_settings(&mut self, ui: &mut Ui) {
+        if let Some(rules) = crate::enterprise::branch_names(ui.ctx()) {
+            ui.label(crate::i18n::tr(
+                "Branch names are defined by the enterprise policy.",
+            ));
+            for rule in rules {
+                ui.monospace(rule);
+            }
+            return;
+        }
         let global = Settings::get(ui.ctx()).branch_names;
         let mut enabled = self.branch_names.is_some();
         if ui
@@ -4028,7 +4039,6 @@ fn ref_pill(
 ) -> Rect {
     const ICON: f32 = PILL_ICON;
     let t = Tokens::get(ui.ctx());
-    let white = Color32::WHITE;
     let fill = match badge.kind {
         BadgeKind::Branch if badge.local => lane,
         // Only on a remote: a darker shade of the lane.
@@ -4042,6 +4052,7 @@ fn ref_pill(
     } else {
         fill.lerp_to_gamma(Color32::BLACK, DIMMED)
     };
+    let white = theme::contrasting_text(fill);
     let (lead, trail, font) = pill_parts(badge, pr);
     let icons_w = (lead.len() + trail.len()) as f32 * ICON;
     let text_room = (max_w - 16.0 - icons_w).max(16.0);

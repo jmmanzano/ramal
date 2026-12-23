@@ -892,7 +892,7 @@ Staged changes changed before sending; review them again.	Los cambios preparados
 The enterprise destination changed; review the request again.	El destino empresarial ha cambiado. Revisa de nuevo la solicitud.
 Preparing or generating the enterprise commit message…	Preparando o generando el mensaje de commit empresarial…
 Enterprise AI checks the company policy and asks before sending the diff.	La IA empresarial comprueba la política de empresa y pide confirmación antes de enviar el diff.
-In enterprise mode, the machine policy defines each company's approved AI provider. Review the provider and staged diff before sending.	En modo empresa, la política del equipo define el proveedor de IA autorizado para cada empresa. Revisa el proveedor y el diff preparado antes de enviarlo.
+In Settings › Enterprise security, import an enterprise JSON policy and restart Ramal. The policy defines allowed features, optional branch names and approved company AI providers. Review the provider and staged diff before sending.	En Configuración › Seguridad empresarial, importa una política JSON y reinicia Ramal. La política define las funciones permitidas, los nombres de rama opcionales y los proveedores de IA corporativos. Revisa el proveedor y el diff preparado antes de enviar.
 Go to current commit	Ir al commit actual
 A house marks the current commit. Use the floating house button to return to it when it is loaded.	Una casa señala el commit actual. Usa el botón flotante de la casa para volver a él cuando esté cargado.
 Same commit on both branches	El mismo commit en ambas ramas
@@ -1007,7 +1007,7 @@ New commit	Nuevo commit
 Commit D	Commit D
 Reset target	Destino del reset
 Example based on checked steps	Ejemplo según los pasos marcados
-For GitHub and Gitea, right-click a pull request and choose Pull request details to inspect its description, branches and status. Files and Comments show changed files and conversations with automatic pagination; GitHub limits the file list to 3000. Select a file in Files to view its diff. The diff is limited to 2 MiB. Request changes, publish a general comment or close an open request without merging, with confirmation. Closing keeps the branches. Merge an open request after choosing a method and confirming; check its state because the forge may queue it. Use the pull requests + button to create a request from published source and target remote branches without pushing. Approve an open request with an optional comment and confirmation using the signed-in CLI account. Gitea may also publish pending review comments. Managed enterprise mode disables these details.	En GitHub y Gitea, haz clic derecho en una pull request y elige Detalles de la pull request para consultar su descripción, ramas y estado. Archivos y Comentarios muestran los cambios y conversaciones con paginación automática; GitHub limita la lista a 3000 archivos. Selecciona un archivo en Archivos para ver su diff. El diff se limita a 2 MiB. Solicita cambios, publica un comentario general o cierra una solicitud abierta sin fusionarla, con confirmación. El cierre conserva las ramas. Fusiona una solicitud abierta eligiendo un método y confirmando; comprueba su estado porque el forge puede ponerla en cola. Usa el botón + de pull requests para crear una solicitud desde ramas remotas publicadas de origen y destino sin hacer push. Aprueba una solicitud abierta con un comentario opcional y confirmación usando la cuenta de la CLI. Gitea también puede publicar comentarios de una revisión pendiente. El modo empresarial gestionado desactiva estos detalles.
+For GitHub and Gitea, right-click a pull request and choose Pull request details to inspect its description, branches and status. Files and Comments show changed files and conversations with automatic pagination; GitHub limits the file list to 3000. Select a file in Files to view its diff. The diff is limited to 2 MiB. Request changes, publish a general comment or close an open request without merging, with confirmation. Closing keeps the branches. Merge an open request after choosing a method and confirming; check its state because the forge may queue it. Use the pull requests + button to create a request from published source and target remote branches without pushing. Approve an open request with an optional comment and confirmation using the signed-in CLI account. Gitea may also publish pending review comments. In enterprise mode, these details require the pull requests permission.	En GitHub y Gitea, haz clic derecho en una pull request y elige Detalles de la pull request para consultar su descripción, ramas y estado. Archivos y Comentarios muestran los cambios y conversaciones con paginación automática; GitHub limita la lista a 3000 archivos. Selecciona un archivo en Archivos para ver su diff. El diff se limita a 2 MiB. Solicita cambios, publica un comentario general o cierra una solicitud abierta sin fusionarla, con confirmación. El cierre conserva las ramas. Fusiona una solicitud abierta eligiendo un método y confirmando; comprueba su estado porque el forge puede ponerla en cola. Usa el botón + de pull requests para crear una solicitud desde ramas remotas publicadas de origen y destino sin hacer push. Aprueba una solicitud abierta con un comentario opcional y confirmación usando la cuenta de la CLI. Gitea también puede publicar comentarios de una revisión pendiente. En modo empresa, estos detalles requieren el permiso de pull requests.
 Pull request details	Detalles de la pull request
 Approval submitted	Aprobación enviada
 Loading pull request…	Cargando pull request…
@@ -1112,3 +1112,28 @@ No valid branch names configured	No hay nombres de rama válidos configurados
 Branch name	Nombre de la rama
 Use letters, numbers and hyphens; the name cannot start with a hyphen.	Usa letras, números y guiones. El nombre no puede empezar por guion.
 When creating a branch, select a configured name or prefix. The suffix accepts ASCII letters, numbers and hyphens and cannot start with a hyphen. Configure the global list in Settings or override it in repository settings; the same rules apply when creating a worktree branch.	Al crear una rama, selecciona un nombre o prefijo configurado. El sufijo admite letras ASCII, números y guiones y no puede empezar por guion. Configura la lista global en Ajustes o sustitúyela en la configuración del repositorio. Las mismas reglas se aplican al crear una rama para un worktree.
+Enterprise policy file	Archivo de política empresarial
+Import enterprise JSON…	Importar JSON de empresa…
+Remove imported policy	Retirar política importada
+A machine enterprise policy is installed.	Hay una política empresarial instalada por administración.
+Policy saved. Restart Ramal to apply it.	Política guardada. Reinicia Ramal para aplicarla.
+Enterprise mode. Permissions are defined by the policy.	Modo empresa. Los permisos se definen en la política.
+Restart Ramal after importing or removing the policy.	Reinicia Ramal después de importar o retirar la política.
+Branch names are defined by the enterprise policy.	Los nombres de rama se definen en la política empresarial.
+Clone credentials	Credenciales de clonación
+Personal AI	IA personal
+Enterprise AI	IA de empresa
+Allowed	Permitido
+Enterprise AI is disabled by the policy.	La IA empresarial está deshabilitada por la política.
+Could not find the application data directory.	No se pudo encontrar el directorio de datos de la aplicación.
+Disabled	Desactivado
+Pull requests	Pull requests
+Disabled by the enterprise policy.	Desactivado por la política empresarial.
+AI generation is disabled by the enterprise policy.	La generación con IA está desactivada por la política empresarial.
+Codex rejected the configured model. Check the model ID and account access.	Codex rechazó el modelo configurado. Comprueba su identificador y el acceso de la cuenta.
+Sign in to the AI CLI with your work account and try again.	Inicia sesión en la CLI de IA con tu cuenta de trabajo y vuelve a intentarlo.
+The AI CLI could not connect. Check the network and proxy settings.	La CLI de IA no pudo conectarse. Comprueba la red y la configuración del proxy.
+The AI CLI rejected an option. Check that the CLI is up to date.	La CLI de IA rechazó una opción. Comprueba que esté actualizada.
+Could not verify the Codex account email. Sign in with an authorised account.	No se pudo verificar el correo de Codex. Inicia sesión con una cuenta autorizada.
+The signed-in AI account is not authorised by the enterprise policy.	La política empresarial no autoriza la cuenta de IA conectada.
+The AI provider rejected the request because the input exceeds its context limit.	El proveedor de IA rechazó la petición porque supera su límite de contexto.

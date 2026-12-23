@@ -294,7 +294,9 @@ enum Outcome {
 impl RepoTab {
     pub(super) fn dialogs(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
         let pr_remote = self.default_remote();
-        let branch_rules = if self.branch_names_load_failed {
+        let branch_rules = if let Some(rules) = crate::enterprise::branch_names(ctx) {
+            rules
+        } else if self.branch_names_load_failed {
             Vec::new()
         } else {
             self.branch_names
@@ -305,10 +307,7 @@ impl RepoTab {
             return;
         };
         let t = Tokens::get(ctx);
-        let frame = crate::theme::modal_frame(ctx, t);
-        let modal = egui::Modal::new(egui::Id::new("ramal-dialog"))
-            .frame(frame)
-            .backdrop_color(egui::Color32::from_black_alpha(110));
+        let modal = theme::modal(ctx, egui::Id::new("ramal-dialog"));
 
         let local = &self.refs.local;
         let worktrees = &self.worktrees;
@@ -378,8 +377,7 @@ impl RepoTab {
                                 undo: Undo::Custom { undo, redo: vec![args] },
                             });
                         }
-                        if ui
-                            .add(egui::Button::new(crate::i18n::tr("Cancel")).min_size(egui::vec2(80.0, 30.0)))
+                        if widgets::secondary_button(ui, "Cancel", true, 80.0)
                             .clicked()
                         {
                             outcome = Outcome::Cancel;
@@ -582,8 +580,7 @@ impl RepoTab {
                                 refresh: Refresh::All,
                             });
                         }
-                        if ui
-                            .add(egui::Button::new(crate::i18n::tr("Cancel")).min_size(egui::vec2(80.0, 30.0)))
+                        if widgets::secondary_button(ui, "Cancel", true, 80.0)
                             .clicked()
                         {
                             outcome = Outcome::Cancel;
@@ -819,7 +816,7 @@ impl RepoTab {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(crate::i18n::tr("Pull request message")).font(theme::semibold(13.0)));
                         let config = crate::settings::Settings::get(ui.ctx()).commit_ai;
-                        if config.enabled && config.provider.available() && !crate::enterprise::managed(ui.ctx())
+                        if config.enabled && config.provider.available() && crate::enterprise::permissions(ui.ctx()).personal_ai && crate::enterprise::permissions(ui.ctx()).pull_requests
                             && ui.add_enabled(ai.receiver.is_none(), egui::Button::new(crate::i18n::tr("Generate with AI"))).clicked() {
                             if !source_remote.is_empty() && !target_remote.is_empty() && !branch.is_empty() && !base.is_empty() {
                                 ai.preview = None;
@@ -836,21 +833,13 @@ impl RepoTab {
                         ui.label(crate::i18n::tr("Review the diff before sending it to AI."));
                         ui.label(crate::i18n::tr("Generated text will replace the title and description."));
                         ui.label(size.label());
-                        let width = ui.available_width();
-                        egui::ScrollArea::both().id_salt("pr-ai-preview").max_height(160.0).auto_shrink([false, false]).show(ui, |ui| {
-                            let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, _width: f32| {
-                                let mut job = egui::text::LayoutJob::simple(buffer.as_str().to_owned(), egui::FontId::monospace(13.0), ui.visuals().text_color(), f32::INFINITY);
-                                job.wrap.max_width = f32::INFINITY;
-                                ui.fonts_mut(|fonts| fonts.layout_job(job))
-                            };
-                            ui.add(egui::TextEdit::multiline(&mut diff.as_str()).code_editor().desired_width(width).desired_rows(6).layouter(&mut layouter));
-                        });
+                        ui.push_id("pr-ai-preview", |ui| Self::ai_diff_preview(ui, &diff, 160.0));
                         ui.horizontal(|ui| {
-                            if ui.button(crate::i18n::tr("Send to AI")).clicked() {
+                            if widgets::primary_button(ui, "Send to AI", true, 110.0).clicked() {
                                 ai.preview = None;
                                 ai.start_generate(key, diff, config, ui.ctx());
                             }
-                            if ui.button(crate::i18n::tr("Cancel")).clicked() { ai.preview = None; }
+                            if widgets::secondary_button(ui, "Cancel", true, 80.0).clicked() { ai.preview = None; }
                         });
                     }
                     field(ui, pr_title, "Title", focus);
@@ -944,14 +933,7 @@ impl RepoTab {
                     ui.add_space(14.0);
                     let mut outcome = Outcome::Open;
                     ui.horizontal(|ui| {
-                        let danger = egui::Button::new(
-                            RichText::new(crate::i18n::tr(button.as_str()))
-                                .color(egui::Color32::WHITE)
-                                .font(theme::medium(12.5)),
-                        )
-                        .fill(t.danger)
-                        .min_size(egui::vec2(90.0, 30.0));
-                        if ui.add(danger).clicked() {
+                        if widgets::danger_button(ui, button, true, 90.0).clicked() {
                             let steps = match (alternative, *use_alternative) {
                                 (Some((_, alt)), true) => alt.clone(),
                                 _ => ops.clone(),
@@ -970,8 +952,7 @@ impl RepoTab {
                                 },
                             });
                         }
-                        if ui
-                            .add(egui::Button::new(crate::i18n::tr("Cancel")).min_size(egui::vec2(80.0, 30.0)))
+                        if widgets::secondary_button(ui, "Cancel", true, 80.0)
                             .clicked()
                         {
                             outcome = Outcome::Cancel;
@@ -1040,10 +1021,7 @@ fn buttons(
         if widgets::primary_button(ui, label, valid, 90.0).clicked() || (enter && valid) {
             outcome = Outcome::Done(done());
         }
-        if ui
-            .add(egui::Button::new(crate::i18n::tr("Cancel")).min_size(egui::vec2(80.0, 30.0)))
-            .clicked()
-        {
+        if widgets::secondary_button(ui, "Cancel", true, 80.0).clicked() {
             outcome = Outcome::Cancel;
         }
     });
@@ -1153,9 +1131,7 @@ impl PrAi {
                     original,
                     compact: diff.len(),
                 };
-                if diff.len() > config.max_diff_kib.clamp(1, 16384) * 1024 {
-                    return Err("The diff exceeds the configured AI limit.".to_owned());
-                }
+
                 Ok((diff, config, size))
             })();
             let _ = tx.send(PrAiResult::Preview(key, result));

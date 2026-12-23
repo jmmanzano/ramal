@@ -162,6 +162,24 @@ pub fn tool_button_count(
     };
     ui.add_enabled(enabled, |ui: &mut Ui| {
         let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 28.0), Sense::click());
+        let accessible_name = if label.is_empty() {
+            crate::i18n::tr(match icon {
+                "undo-2" => "Undo",
+                "redo-2" => "Redo",
+                "chevron-down" => "Push options",
+                "search" => "Search commits (Ctrl+F)",
+                "folder-tree" => "Find in files (Ctrl+Shift+F)",
+                "external-link" => "Open the folder…",
+                "refresh-cw" => "Reload (F5)",
+                "settings" => "Repository settings",
+                _ => icon,
+            })
+        } else {
+            label
+        };
+        resp.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), accessible_name)
+        });
         let r = egui::CornerRadius::same(t.radius_sm as u8);
         if resp.is_pointer_button_down_on() {
             ui.painter().rect_filled(rect, r, t.pressed);
@@ -170,7 +188,14 @@ pub fn tool_button_count(
             ui.painter().rect_stroke(
                 rect,
                 r,
-                egui::Stroke::new(1.0, t.field_border),
+                egui::Stroke::new(
+                    1.0,
+                    if resp.has_focus() {
+                        t.accent
+                    } else {
+                        t.field_border
+                    },
+                ),
                 egui::StrokeKind::Inside,
             );
         }
@@ -206,7 +231,7 @@ pub fn tool_button_count(
 /// A small square icon-only button (rows, panel headers).
 pub fn small_button(ui: &mut Ui, icon: &str, tooltip: &str) -> Response {
     let t = Tokens::get(ui.ctx());
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::WidgetType::Button,
@@ -214,8 +239,16 @@ pub fn small_button(ui: &mut Ui, icon: &str, tooltip: &str) -> Response {
             crate::i18n::tr(tooltip),
         )
     });
-    if resp.hovered() || resp.has_focus() {
+    if ui.is_enabled() && (resp.hovered() || resp.has_focus()) {
         ui.painter().rect_filled(rect, t.radius_sm, t.pressed);
+    }
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            t.radius_sm,
+            egui::Stroke::new(1.0, t.accent),
+            egui::StrokeKind::Inside,
+        );
     }
     let tint = if !ui.is_enabled() {
         t.text_faint
@@ -232,10 +265,31 @@ pub fn small_button(ui: &mut Ui, icon: &str, tooltip: &str) -> Response {
 pub fn bar_button(ui: &mut Ui, icon: &str, tooltip: &str) -> Response {
     let t = Tokens::get(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-    if resp.hovered() {
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::Button,
+            ui.is_enabled(),
+            crate::i18n::tr(tooltip),
+        )
+    });
+    if ui.is_enabled() && (resp.hovered() || resp.has_focus()) {
         ui.painter().rect_filled(rect, t.radius, t.pressed);
     }
-    let tint = if resp.hovered() { t.text } else { t.icon };
+    if resp.has_focus() {
+        ui.painter().rect_stroke(
+            rect,
+            t.radius,
+            egui::Stroke::new(1.0, t.accent),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let tint = if !ui.is_enabled() {
+        t.text_faint
+    } else if resp.hovered() {
+        t.text
+    } else {
+        t.icon
+    };
     paint(ui, rect, icon, 17.0, tint);
     resp.on_hover_text(crate::i18n::tr(tooltip))
 }
