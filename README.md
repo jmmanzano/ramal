@@ -10,6 +10,10 @@ Está escrito en Rust con [egui/eframe](https://github.com/emilk/egui), la misma
 
 **Manual de usuario:** consulta la [guía completa en español](docs/manual-usuario.md) o pulsa **F1** en la aplicación.
 
+## Versionado
+
+Desde la raíz, ejecuta `scripts/bump-version.sh fix`, `minor` o `major`. En Windows usa `./scripts/bump-version.ps1 fix` con el nivel deseado. Se requiere Python 3. Añade `--dry-run` para previsualizar el cambio. Los scripts actualizan Cargo.toml, Cargo.lock y el instalador Windows. No crean commits ni etiquetas.
+
 ## Capturas
 
 Historial de commits con el gráfico de ramas y el detalle de un commit:

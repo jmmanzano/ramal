@@ -10,6 +10,10 @@ It is written in Rust with [egui/eframe](https://github.com/emilk/egui), the sam
 
 **User guide:** read the [complete Spanish manual](docs/manual-usuario.md) or press **F1** in the application.
 
+## Versioning
+
+From the repository root, run `scripts/bump-version.sh fix`, replacing `fix` with `minor` or `major` as needed. On Windows use `./scripts/bump-version.ps1 fix`. Python 3 is required. Add `--dry-run` to preview the change. The scripts update Cargo.toml, Cargo.lock and the Windows installer. They do not create commits or tags.
+
 ## Screenshots
 
 Commit history, branch graph and commit details:

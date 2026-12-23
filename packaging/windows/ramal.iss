@@ -1,5 +1,5 @@
 ﻿; Inno Setup script for ramal's Windows installer. Built by the release workflow:
-;   iscc /DAppVersion=1.4.6 /DOutputName=ramal-v1.4.6-windows-x86_64-setup packaging\windows\ramal.iss
+;   iscc packaging\windows\ramal.iss
 ; Installs per user (no administrator rights needed) unless the user picks "all users".
 
 #ifndef AppVersion
