@@ -488,6 +488,15 @@ fn dark_graph(t: Tokens) -> bool {
         < 128_000
 }
 
+/// A muted blue for the timeline on dark backgrounds.
+fn timeline_accent(t: Tokens) -> Color32 {
+    if dark_graph(t) {
+        Color32::from_rgb(133, 166, 185)
+    } else {
+        t.accent
+    }
+}
+
 fn row_background(t: Tokens, index: usize, hovered: bool, selected: bool) -> Color32 {
     let tint = ROW_TINTS[index % ROW_TINTS.len()];
     let base = if selected { t.row_selected } else { t.dock };
@@ -1043,16 +1052,18 @@ impl RepoTab {
             let previous_view = self.branch_history_view;
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
-                ui.selectable_value(
-                    &mut self.branch_history_view,
-                    false,
-                    crate::i18n::tr("Graph"),
-                );
-                ui.selectable_value(
-                    &mut self.branch_history_view,
-                    true,
-                    crate::i18n::tr("Branches"),
-                );
+                for (view, icon, label) in [
+                    (false, "history-graph", "Graph"),
+                    (true, "branch-timeline", "Branches"),
+                ] {
+                    let button = icons::small_button(ui, icon, label);
+                    if self.branch_history_view == view {
+                        widgets::active_underline(ui, button.rect, t.accent);
+                    }
+                    if button.clicked() {
+                        self.branch_history_view = view;
+                    }
+                }
             });
             if previous_view != self.branch_history_view && !self.history_view_load_failed {
                 let view = if self.branch_history_view {
@@ -1828,6 +1839,7 @@ impl RepoTab {
             });
         }
         scroll.show(ui, |ui| {
+            let graph_accent = timeline_accent(t);
             let (rect, _) =
                 ui.allocate_exact_size(egui::vec2(canvas_w, canvas_h), egui::Sense::hover());
             let p = ui.painter_at(rect);
@@ -1922,7 +1934,7 @@ impl RepoTab {
                                 ne: if i + 1 == lane_rows.len() { 8 } else { 0 },
                                 se: if i + 1 == lane_rows.len() { 8 } else { 0 },
                             },
-                            t.accent.gamma_multiply(0.30),
+                            graph_accent.gamma_multiply(0.20),
                         );
                     }
                 }
@@ -1999,7 +2011,7 @@ impl RepoTab {
                         let end = egui::pos2(x_of(to), target_y);
                         if parent_number == 0 {
                             let color = if remote_rows[row] {
-                                t.accent
+                                graph_accent
                             } else {
                                 t.warning
                             };
@@ -2109,9 +2121,9 @@ impl RepoTab {
                             .colors
                             .get(&crate::author_colors::key(&c.email, &c.author))
                             .map(|&[r, g, b]| Color32::from_rgb(r, g, b))
-                            .unwrap_or(t.accent)
+                            .unwrap_or(graph_accent)
                     } else {
-                        t.accent
+                        graph_accent
                     };
                     p.circle_stroke(point, 8.0, egui::Stroke::new(1.5, color));
                     p.circle_stroke(point, 4.5, egui::Stroke::new(1.5, color));
@@ -2260,9 +2272,9 @@ impl RepoTab {
                             .colors
                             .get(&crate::author_colors::key(&c.email, &c.author))
                             .map(|&[r, g, b]| Color32::from_rgb(r, g, b))
-                            .unwrap_or(t.accent)
+                            .unwrap_or(graph_accent)
                     } else {
-                        t.accent
+                        graph_accent
                     };
                     p.circle_filled(point, 8.0, t.dock);
                     if selected {

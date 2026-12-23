@@ -1009,50 +1009,79 @@ impl RepoTab {
     fn ai_split_preview(ui: &mut egui::Ui, diff: &str) {
         use super::diff::{Kind, pair_lines, parse};
         let tokens = crate::theme::Tokens::get(ui.ctx());
-        let width = ((ui.available_width() - 12.0) / 2.0).max(80.0);
-        let render = |ui: &mut egui::Ui, file: &str| {
-            ui.colored_label(tokens.accent, file.lines().next().unwrap_or_default());
+        let mut rows = Vec::new();
+        let mut file = String::new();
+        let mut append_file = |file: &str| {
+            let heading = file.lines().next().unwrap_or_default().to_owned();
+            rows.push(((heading.clone(), tokens.accent), (heading, tokens.accent)));
             let lines = parse(file);
-            let (_, rows) = pair_lines(&lines);
-            for (left, right) in rows {
-                ui.horizontal(|ui| {
-                    for (index, left_side) in [(left, true), (right, false)] {
-                        let (text, color) = match index.and_then(|i| lines.get(i)) {
-                            Some(l) => match l.kind {
-                                Kind::Hunk => (l.text.as_str(), tokens.accent),
-                                Kind::Del if left_side => (l.text.as_str(), tokens.danger),
-                                Kind::Add if !left_side => (l.text.as_str(), tokens.success),
-                                Kind::Context | Kind::Meta => (l.text.as_str(), tokens.text),
-                                _ => ("", tokens.text),
-                            },
-                            None => ("", tokens.text),
+            let (_, pairs) = pair_lines(&lines);
+            for (left, right) in pairs {
+                let cell = |index: Option<usize>, left_side: bool| match index
+                    .and_then(|i| lines.get(i))
+                {
+                    Some(line) => {
+                        let color = match line.kind {
+                            Kind::Hunk => tokens.accent,
+                            Kind::Del if left_side => tokens.danger,
+                            Kind::Add if !left_side => tokens.success,
+                            Kind::Context | Kind::Meta => tokens.text,
+                            _ => return (String::new(), tokens.text),
                         };
-                        let (rect, _) =
-                            ui.allocate_exact_size(egui::vec2(width, 19.0), egui::Sense::hover());
-                        ui.painter()
-                            .with_clip_rect(rect.intersect(ui.clip_rect()))
-                            .text(
-                                rect.left_center(),
-                                egui::Align2::LEFT_CENTER,
-                                text,
-                                egui::FontId::monospace(13.0),
-                                color,
-                            );
+                        (line.text.clone(), color)
                     }
-                });
+                    None => (String::new(), tokens.text),
+                };
+                rows.push((cell(left, true), cell(right, false)));
             }
         };
-        let mut file = String::new();
         for line in diff.split_inclusive('\n') {
             if line.starts_with("diff --git ") && !file.is_empty() {
-                render(ui, &file);
+                append_file(&file);
                 file.clear();
             }
             file.push_str(line);
         }
         if !file.is_empty() {
-            render(ui, &file);
+            append_file(&file);
         }
+        ui.columns(2, |columns| {
+            for (side, column) in columns.iter_mut().enumerate() {
+                column.strong(crate::i18n::tr(if side == 0 { "Before" } else { "After" }));
+                egui::ScrollArea::horizontal()
+                    .id_salt(("ai-split-column", side))
+                    .auto_shrink([false, true])
+                    .show(column, |ui| {
+                        for row in &rows {
+                            let (text, color) = if side == 0 { &row.0 } else { &row.1 };
+                            let galley = ui.painter().layout_no_wrap(
+                                text.clone(),
+                                egui::FontId::monospace(13.0),
+                                *color,
+                            );
+                            let (rect, _) = ui.allocate_exact_size(
+                                egui::vec2(galley.size().x.max(1.0), 19.0),
+                                egui::Sense::hover(),
+                            );
+                            ui.painter().galley(
+                                rect.left_center() - egui::vec2(0.0, galley.size().y * 0.5),
+                                galley,
+                                *color,
+                            );
+                        }
+                    });
+            }
+            let x = (columns[0].max_rect().right() + columns[1].max_rect().left()) * 0.5;
+            let top = columns[0].min_rect().top();
+            let bottom = columns[0]
+                .min_rect()
+                .bottom()
+                .max(columns[1].min_rect().bottom());
+            columns[0].painter().line_segment(
+                [egui::pos2(x, top), egui::pos2(x, bottom)],
+                egui::Stroke::new(1.0, tokens.separator),
+            );
+        });
     }
 
     fn enterprise_review_ui(&mut self, ctx: &egui::Context) {
@@ -1097,18 +1126,40 @@ impl RepoTab {
                 .data(|d| d.get_temp::<bool>(view_id))
                 .unwrap_or(false);
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut split, false, crate::i18n::tr("Unified"));
-                ui.selectable_value(&mut split, true, crate::i18n::tr("Side by side"));
+                let unified = icons::small_button(ui, "rows-2", "Unified");
+                if !split {
+                    widgets::active_underline(
+                        ui,
+                        unified.rect,
+                        crate::theme::Tokens::get(ui.ctx()).accent,
+                    );
+                }
+                if unified.clicked() {
+                    split = false;
+                }
+                let side_by_side = icons::small_button(ui, "columns-2", "Side by side");
+                if split {
+                    widgets::active_underline(
+                        ui,
+                        side_by_side.rect,
+                        crate::theme::Tokens::get(ui.ctx()).accent,
+                    );
+                }
+                if side_by_side.clicked() {
+                    split = true;
+                }
             });
             ui.ctx().data_mut(|d| d.insert_temp(view_id, split));
             if split {
                 egui::ScrollArea::vertical()
+                    .id_salt("ai-review-split-scroll")
                     .auto_shrink([false, false])
                     .max_height((ctx.content_rect().height() * 0.6).clamp(100.0, 700.0))
                     .show(ui, |ui| Self::ai_split_preview(ui, &review.prepared.diff));
             } else {
                 let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, _width: f32| {
                     let mut job = egui::text::LayoutJob::default();
+                    job.wrap.max_width = f32::INFINITY;
                     let font_id = egui::FontId::monospace(13.0);
                     let tokens = crate::theme::Tokens::get(ui.ctx());
                     for line in buffer.as_str().split_inclusive('\n') {
