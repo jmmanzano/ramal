@@ -820,8 +820,14 @@ impl RepoTab {
                         ui.label(crate::i18n::tr("Review the diff before sending it to AI."));
                         ui.label(crate::i18n::tr("Generated text will replace the title and description."));
                         ui.label(size.label());
-                        egui::ScrollArea::vertical().id_salt("pr-ai-preview").max_height(160.0).show(ui, |ui| {
-                            ui.add(egui::TextEdit::multiline(&mut diff.as_str()).code_editor().desired_width(f32::INFINITY).desired_rows(6));
+                        let width = ui.available_width();
+                        egui::ScrollArea::both().id_salt("pr-ai-preview").max_height(160.0).auto_shrink([false, false]).show(ui, |ui| {
+                            let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, _width: f32| {
+                                let mut job = egui::text::LayoutJob::simple(buffer.as_str().to_owned(), egui::FontId::monospace(13.0), ui.visuals().text_color(), f32::INFINITY);
+                                job.wrap.max_width = f32::INFINITY;
+                                ui.fonts_mut(|fonts| fonts.layout_job(job))
+                            };
+                            ui.add(egui::TextEdit::multiline(&mut diff.as_str()).code_editor().desired_width(width).desired_rows(6).layouter(&mut layouter));
                         });
                         ui.horizontal(|ui| {
                             if ui.button(crate::i18n::tr("Send to AI")).clicked() {
