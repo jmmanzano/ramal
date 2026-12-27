@@ -160,7 +160,7 @@ El rebase interactivo permite ordenar commits y elegir `pick`, `reword`, `squash
 ## Mensajes de commit con IA
 
 1. Abre **Ajustes → Mensajes de commit con IA** y activa la función.
-2. Selecciona Ollama, Codex CLI o GitHub Copilot CLI. Para Ollama, configura la URL y un modelo instalado. Para las CLI, instala la herramienta e inicia sesión en ella. Ramal consulta los modelos disponibles; si no puede cargar la lista, permite escribir el nombre manualmente.
+2. Selecciona Ollama, Codex CLI, GitHub Copilot CLI o Claude Code CLI. Para Ollama, configura la URL y un modelo instalado. Para las CLI, instala la herramienta e inicia sesión en ella. Ramal consulta los modelos disponibles; si no puede cargar la lista, permite escribir el nombre manualmente.
 3. Elige idioma, formato, instrucciones opcionales y tiempo límite. Prepara los cambios que quieras incluir.
 4. Pulsa el icono de destellos junto a **Commit**. Ramal genera resumen y descripción y los coloca en sus campos; pide confirmación si ya contienen texto. Revisa ambos campos antes de crear el commit.
 

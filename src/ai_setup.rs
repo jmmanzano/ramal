@@ -25,6 +25,13 @@ const GUIDES: &[Guide] = &[
         command: Some("copilot login"),
     },
     Guide {
+        name: "Claude Code CLI",
+        url: "https://code.claude.com/docs/en/quickstart",
+        install: None,
+        next: "Install Claude Code with the official installer, then start claude in a terminal and sign in with /login.",
+        command: Some("claude"),
+    },
+    Guide {
         name: "Ollama",
         url: "https://ollama.com/download",
         install: None,
@@ -43,7 +50,7 @@ const GUIDES: &[Guide] = &[
 fn command(ui: &mut Ui, text: &str) {
     ui.horizontal_wrapped(|ui| {
         ui.monospace(text);
-        if ui.button(crate::i18n::tr("Copy command")).clicked() {
+        if crate::repo::widgets::secondary_button(ui, "Copy command", true, 0.0).clicked() {
             ui.ctx().copy_text(text.to_owned());
         }
     });
@@ -79,7 +86,7 @@ pub(crate) fn ui(ui: &mut Ui, wsl: bool) {
                             && ui.button(crate::i18n::tr("Open installation instructions")).clicked()
                             && let Err(error) = crate::desktop_integration::open_url(guide.url, wsl)
                         {
-                            ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                            ui.colored_label(crate::theme::Tokens::get(ui.ctx()).danger, error.to_string());
                         }
                     });
             }

@@ -32,7 +32,10 @@ pub enum Provider {
 
 impl Provider {
     pub fn available(self) -> bool {
-        matches!(self, Provider::Ollama | Provider::Codex | Provider::Copilot)
+        matches!(
+            self,
+            Provider::Ollama | Provider::Codex | Provider::Copilot | Provider::Claude
+        )
     }
 }
 
@@ -332,6 +335,17 @@ fn endpoint(base: &str, path: &str) -> Result<String, String> {
         return Err("Invalid Ollama server URL".into());
     }
     Ok(format!("{base}/api/{path}"))
+}
+
+/// Claude often wraps JSON in one Markdown fence; other fences are still rejected.
+fn strip_code_fence(text: &str) -> &str {
+    let trimmed = text.trim();
+    trimmed
+        .strip_prefix("```")
+        .and_then(|rest| rest.strip_suffix("```"))
+        .and_then(|inner| inner.split_once('\n'))
+        .filter(|(language, _)| matches!(language.trim(), "" | "json"))
+        .map_or(trimmed, |(_, body)| body.trim())
 }
 
 fn clean_response(text: &str) -> Result<String, String> {
@@ -660,6 +674,109 @@ pub fn codex_models() -> Result<Vec<ModelOption>, String> {
     Ok(models)
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClaudeAccount {
+    pub email: Option<String>,
+    pub auth_method: String,
+}
+
+/// Aliases accepted by `claude --model`; an empty ID keeps Claude Code's default.
+pub fn claude_models() -> Vec<ModelOption> {
+    vec![
+        ModelOption {
+            id: String::new(),
+            name: crate::i18n::tr("Claude Code default").to_owned(),
+            is_default: true,
+        },
+        ModelOption {
+            id: "sonnet".into(),
+            name: "Sonnet".into(),
+            is_default: false,
+        },
+        ModelOption {
+            id: "opus".into(),
+            name: "Opus".into(),
+            is_default: false,
+        },
+        ModelOption {
+            id: "haiku".into(),
+            name: "Haiku".into(),
+            is_default: false,
+        },
+    ]
+}
+
+fn parse_claude_account(text: &[u8]) -> ClaudeAccount {
+    let value: serde_json::Value = serde_json::from_slice(text).unwrap_or_default();
+    let text_field = |name: &str| {
+        value
+            .get(name)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    ClaudeAccount {
+        email: text_field("email"),
+        auth_method: text_field("authMethod").unwrap_or_else(|| "unknown".into()),
+    }
+}
+
+/// Check the Claude Code sign-in with `claude auth status`; no prompt is sent.
+/// `Ok(None)` means the CLI reports that nobody is signed in.
+pub fn claude_account() -> Result<Option<ClaudeAccount>, String> {
+    use std::process::{Command, Stdio};
+    if !installed("claude") {
+        return Err(crate::i18n::message(
+            "{program} CLI is not installed or not on PATH.",
+            &[("program", "claude")],
+        ));
+    }
+    let temp = TempDir(temporary_dir()?);
+    let mut child = Command::new("claude")
+        .args(["auth", "status"])
+        .current_dir(&temp.0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| {
+            crate::i18n::message("Could not start {program} CLI.", &[("program", "claude")])
+        })?;
+    let stdout = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        stdout.map_or(Ok((Vec::new(), false)), |stdout| {
+            read_limited(stdout, 16 * 1024)
+        })
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(crate::i18n::tr("The AI CLI request timed out.").to_owned());
+            }
+            Err(_) => return Err("Could not wait for the AI CLI.".into()),
+        }
+    };
+    let (output, _) = reader
+        .join()
+        .map_err(|_| "Could not read the CLI response.".to_owned())??;
+    match status.code() {
+        Some(0) => Ok(Some(parse_claude_account(&output))),
+        Some(1) => Ok(None),
+        _ => Err(crate::i18n::message(
+            "Could not read {program} sign-in status.",
+            &[("program", "Claude Code")],
+        )),
+    }
+}
+
 /// Query the signed-in Copilot CLI through ACP without sending a prompt.
 pub fn copilot_models() -> Result<Vec<ModelOption>, String> {
     use std::io::{BufRead, BufReader, Write};
@@ -853,7 +970,7 @@ pub fn generate(
         Provider::Ollama => OllamaBackend.generate(config, diff, spanish_ui, cancelled),
         Provider::Codex => CliBackend::Codex.generate(config, diff, spanish_ui, cancelled),
         Provider::Copilot => CliBackend::Copilot.generate(config, diff, spanish_ui, cancelled),
-        Provider::Claude => Err("Claude Code is not a supported commit message provider.".into()),
+        Provider::Claude => CliBackend::Claude.generate(config, diff, spanish_ui, cancelled),
     }
 }
 
@@ -939,7 +1056,11 @@ pub(crate) fn generate_for_company(
 enum CliBackend {
     Codex,
     Copilot,
+    Claude,
 }
+
+// Claude Code runs in print mode with every tool disabled, so the diff is only text input.
+const CLAUDE_SYSTEM_PROMPT: &str = "You write Git commit messages from the staged diff supplied by the user. Follow the user's instructions exactly and return only the requested JSON object.";
 
 #[derive(Clone, Copy)]
 enum CliDiagnostics {
@@ -1040,6 +1161,7 @@ impl CliBackend {
         match self {
             Self::Codex => "codex",
             Self::Copilot => "copilot",
+            Self::Claude => "claude",
         }
     }
 
@@ -1072,6 +1194,17 @@ impl CliBackend {
                 "--deny-tool=shell".into(),
                 "--deny-tool=write".into(),
                 "--available-tools=".into(),
+            ],
+            Self::Claude => vec![
+                "--print".into(),
+                "--output-format".into(),
+                "text".into(),
+                "--tools".into(),
+                String::new(),
+                "--no-session-persistence".into(),
+                "--disable-slash-commands".into(),
+                "--system-prompt".into(),
+                CLAUDE_SYSTEM_PROMPT.into(),
             ],
         };
         let model = if matches!(self, Self::Copilot) {
@@ -1166,9 +1299,10 @@ fn sanitize_cli_diagnostic(stderr: &[u8], prompt: &str, diff: &str, truncated: b
         let suffix_start = end + "</staged_diff>".len();
         diagnostic.replace_range(..suffix_start, "[Partial prompt and staged diff omitted]");
     } else if truncated && !prompt_seen {
-        diagnostic =
-            "Codex diagnostics omitted because the truncated output may contain the staged diff."
-                .into();
+        diagnostic = crate::i18n::tr(
+            "Diagnostics omitted because the truncated output may contain the staged diff.",
+        )
+        .into();
     }
     diagnostic.into_bytes()
 }
@@ -1317,7 +1451,7 @@ fn run_cli(
     let (raw_stderr, stderr_truncated) = error_reader
         .join()
         .map_err(|_| "Could not read the CLI response.".to_owned())??;
-    let (stdout, stderr) = if matches!(backend, CliBackend::Codex) {
+    let (stdout, stderr) = if matches!(backend, CliBackend::Codex | CliBackend::Claude) {
         (
             sanitize_cli_diagnostic(&stdout, prompt, diff, stdout_truncated),
             sanitize_cli_diagnostic(&raw_stderr, prompt, diff, stderr_truncated),
@@ -1415,6 +1549,9 @@ fn run_cli(
     }
     let message = String::from_utf8(response)
         .map_err(|_| "The CLI returned an invalid response encoding.".to_owned())?;
+    if matches!(backend, CliBackend::Claude) {
+        return clean_response(strip_code_fence(&message));
+    }
     clean_response(&message)
 }
 
@@ -1638,6 +1775,52 @@ mod tests {
         };
         let args = super::CliBackend::Copilot.args(&config, std::path::Path::new("output"));
         assert!(args.windows(2).any(|w| w == ["--model", "copilot-model"]));
+    }
+
+    #[test]
+    fn claude_account_parses_email_and_method_without_requiring_email() {
+        let account = super::parse_claude_account(
+            br#"{"loggedIn":true,"authMethod":"claude.ai","email":"dev@example.com"}"#,
+        );
+        assert_eq!(account.email.as_deref(), Some("dev@example.com"));
+        assert_eq!(account.auth_method, "claude.ai");
+        let account = super::parse_claude_account(br#"{"loggedIn":true,"authMethod":"api_key"}"#);
+        assert_eq!(account.email, None);
+        assert_eq!(account.auth_method, "api_key");
+        assert_eq!(
+            super::parse_claude_account(b"not json").auth_method,
+            "unknown"
+        );
+    }
+
+    #[test]
+    fn claude_response_loses_only_an_outer_code_fence() {
+        assert_eq!(
+            super::strip_code_fence("```json\n{\"a\":1}\n```\n"),
+            "{\"a\":1}"
+        );
+        assert_eq!(super::strip_code_fence("{\"a\":1}"), "{\"a\":1}");
+        assert_eq!(
+            super::strip_code_fence("text\n```\ncode\n```"),
+            "text\n```\ncode\n```"
+        );
+    }
+
+    #[test]
+    fn claude_runs_print_mode_without_tools_or_saved_sessions() {
+        assert!(super::Provider::Claude.available());
+        let config = super::Config {
+            provider: super::Provider::Claude,
+            cli_model: "sonnet".into(),
+            ..super::Config::default()
+        };
+        let args = super::CliBackend::Claude.args(&config, std::path::Path::new("output"));
+        assert_eq!(super::CliBackend::Claude.executable(), "claude");
+        assert_eq!(args.first().map(String::as_str), Some("--print"));
+        assert!(args.windows(2).any(|w| w == ["--tools", ""]));
+        assert!(args.iter().any(|arg| arg == "--no-session-persistence"));
+        assert!(args.iter().any(|arg| arg == "--disable-slash-commands"));
+        assert!(args.windows(2).any(|w| w == ["--model", "sonnet"]));
     }
 
     use super::*;

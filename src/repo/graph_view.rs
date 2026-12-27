@@ -718,32 +718,44 @@ impl RepoTab {
             .id_salt("repository_settings")
             .show(ui, |ui| {
                 ui.add_space(8.0);
-                if ui
-                    .button(crate::i18n::tr("Reset repository settings"))
+                ui.collapsing(
+                    crate::i18n::tr("Repository Git and SSH").to_uppercase(),
+                    |ui| self.repo_git_settings(ui),
+                );
+                ui.collapsing(
+                    crate::i18n::tr("Repository task links").to_uppercase(),
+                    |ui| self.task_link_settings(ui),
+                );
+                ui.collapsing(
+                    crate::i18n::tr("Repository branch styles").to_uppercase(),
+                    |ui| self.branch_styles_settings(ui),
+                );
+                ui.collapsing(
+                    crate::i18n::tr("Repository branch names").to_uppercase(),
+                    |ui| self.branch_names_settings(ui),
+                );
+                ui.collapsing(
+                    crate::i18n::tr("Repository branch priorities").to_uppercase(),
+                    |ui| self.branch_priorities_settings(ui),
+                );
+                ui.collapsing(
+                    crate::i18n::tr("Repository author colours").to_uppercase(),
+                    |ui| self.author_colors_settings(ui),
+                );
+                ui.collapsing(crate::i18n::tr("Reset").to_uppercase(), |ui| {
+                    if crate::repo::widgets::secondary_button(
+                        ui,
+                        "Reset repository settings",
+                        true,
+                        0.0,
+                    )
                     .clicked()
-                {
-                    self.confirm_repo_settings_reset = true;
-                }
-                if let Some(error) = &self.repo_settings_reset_error {
-                    ui.colored_label(Tokens::get(ui.ctx()).danger, error);
-                }
-                ui.collapsing(crate::i18n::tr("Repository Git and SSH"), |ui| {
-                    self.repo_git_settings(ui)
-                });
-                ui.collapsing(crate::i18n::tr("Repository task links"), |ui| {
-                    self.task_link_settings(ui)
-                });
-                ui.collapsing(crate::i18n::tr("Repository branch styles"), |ui| {
-                    self.branch_styles_settings(ui)
-                });
-                ui.collapsing(crate::i18n::tr("Repository branch names"), |ui| {
-                    self.branch_names_settings(ui)
-                });
-                ui.collapsing(crate::i18n::tr("Repository branch priorities"), |ui| {
-                    self.branch_priorities_settings(ui)
-                });
-                ui.collapsing(crate::i18n::tr("Repository author colours"), |ui| {
-                    self.author_colors_settings(ui)
+                    {
+                        self.confirm_repo_settings_reset = true;
+                    }
+                    if let Some(error) = &self.repo_settings_reset_error {
+                        ui.colored_label(Tokens::get(ui.ctx()).danger, error);
+                    }
                 });
             });
         if self.confirm_repo_settings_reset {

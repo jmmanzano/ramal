@@ -4,9 +4,9 @@ La guía se aplica a los temas nativos, a los temas importados de VS Code y a la
 
 ## Abrir el prototipo
 
-Abre el archivo en FigCraft y presenta el flujo **Ramal · Recorrido completo**. El índice enlaza las vistas y sus estados. Dentro de cada vista, los controles de navegación, opciones y botones de confirmación recorren los escenarios. El acceso «Índice del prototipo» permite regresar al mapa desde cualquier pantalla. Los datos son ejemplos ficticios. El prototipo simula cambios de estado y navegación, las operaciones Git se ejecutan en Ramal.
+Abre [ramal.figcraft](ramal.figcraft) en FigCraft y presenta el flujo **Ramal · Recorrido completo** (empieza en el historial) o **Ramal · Desde el inicio**. También puede abrirse [ramal-prototipo.html](ramal-prototipo.html) en un navegador, sin FigCraft. El prototipo se muestra solo en tema claro, con medidas de ventana de 1400×860. Los datos son ejemplos ficticios y las operaciones Git se simulan.
 
-El archivo tiene variables de color con modos Oscuro, Gris y Claro. Los componentes de barra, panel de ramas y botones se reutilizan mediante instancias; el botón de icono tiene variantes de normal, hover, foco, activo y deshabilitado. Los controles conservan capas editables y los enlaces de navegación se pueden modificar en la pestaña Prototipo.
+La barra de pestañas, la barra de herramientas y el panel de ramas son componentes compartidos: sus enlaces se editan una sola vez. Los botones son instancias de un componente por tipo (primario, secundario, peligro, éxito, aviso, neutro e inactivo) y los colores usan la colección de variables «Ramal claro». Los iconos son los SVG de la aplicación.
 
 ## Colores
 
@@ -59,6 +59,6 @@ Las pantallas nuevas deben reutilizar los componentes anteriores y probarse en l
 
 ## Verificación
 
-El prototipo contiene 81 marcos, con 993 interacciones y todas las pantallas accesibles desde el índice. La navegación del archivo se ha comprobado con el MCP de FigCraft y la validación del grafo de enlaces. La auditoría de contraste del documento no detectó incidencias de severidad alta. Se revisaron capturas del índice, el modal de PR, la vista de IA en paralelo y las muestras de temas. Las variantes del prototipo muestran los tres temas y los flujos principales. El diseño mantiene ejemplos de contenido para que puedan recorrerse sin acceder a repositorios reales.
+El prototipo contiene 211 pantallas. La vista de ramas reproduce la de la aplicación con un historial de ejemplo de siete ramas: cada commit se puede seleccionar, hay enlaces de merge, menú de commit, zoom y desplazamiento. Los mensajes emergentes al pasar el ratón por un commit solo se ven al presentar en FigCraft, porque la exportación HTML no incluye superposiciones. En la exportación HTML se comprobó que todas las pantallas son alcanzables desde el historial, que ninguna carece de salida y, en un navegador sin ventana, un recorrido por la barra, el panel de ramas y ambos ajustes. Se revisaron capturas de una muestra de pantallas, no de todas.
 
 Se revisaron capturas reales del historial, la vista de ramas y el diálogo de creación en los temas nativos con un repositorio temporal. Los nuevos permisos empresariales y el esquema de nombres se comprobaron con una política de prueba. Para repetir la verificación, usar `cargo test --locked` y capturas reales con `examples/ui_shot.rs` en un repositorio temporal. Comprobar especialmente el historial, vista de ramas, selector de rama, revisión IA y PR, y los temas oscuro, gris y claro. Los marcos del prototipo son una referencia de diseño con datos de muestra y las combinaciones de contenidos, herramientas externas y sistemas operativos requieren pruebas específicas.

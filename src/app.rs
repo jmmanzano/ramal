@@ -2196,7 +2196,7 @@ impl App {
                             .show(ui, |ui| {
                             ui.label(crate::i18n::tr("Exported preferences can contain task URLs and AI instructions. Machine paths, Git identities and repository settings are excluded."));
                             ui.horizontal_wrapped(|ui| {
-                                if ui.button(crate::i18n::tr("Export settings" )).clicked() {
+                                if crate::repo::widgets::secondary_button(ui, "Export settings", true, 0.0).clicked() {
                                     if let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).set_file_name("ramal-settings.json").save_file() {
                                         let result = crate::settings::SettingsArchive::from_settings(&self.settings, self.theme)
                                             .and_then(|archive| serde_json::to_vec_pretty(&archive).map_err(|e| e.to_string()))
@@ -2204,7 +2204,7 @@ impl App {
                                         self.settings_notice = Some(match result { Ok(()) => (crate::i18n::tr("Settings exported.").to_owned(), false), Err(e) => (e, true) });
                                     }
                                 }
-                                if ui.button(crate::i18n::tr("Import settings")).clicked() {
+                                if crate::repo::widgets::secondary_button(ui, "Import settings", true, 0.0).clicked() {
                                     if let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() {
                                         let result = std::fs::read(path).map_err(|e| e.to_string())
                                             .and_then(|bytes| serde_json::from_slice::<crate::settings::SettingsArchive>(&bytes).map_err(|e| e.to_string()))
@@ -2212,7 +2212,7 @@ impl App {
                                         match result { Ok(settings) => self.pending_import = Some(settings), Err(e) => self.settings_notice = Some((e, true)) }
                                     }
                                 }
-                                if ui.button(crate::i18n::tr("Reset global settings")).clicked() { self.confirm_settings_reset = true; }
+                                if crate::repo::widgets::secondary_button(ui, "Reset global settings", true, 0.0).clicked() { self.confirm_settings_reset = true; }
                             });
                             if let Some((message, error)) = &self.settings_notice { if *error { ui.colored_label(Tokens::get(ui.ctx()).danger, message); } else { ui.label(message); } }
                         });

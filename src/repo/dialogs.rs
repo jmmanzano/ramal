@@ -771,8 +771,9 @@ impl RepoTab {
                         ("Source", &mut *source_remote, &mut *branch),
                         ("Target", &mut *target_remote, &mut *base),
                     ] {
-                        egui::Frame::new().fill(t.field).corner_radius(t.radius_sm)
+                        egui::Frame::new().fill(t.chrome).stroke(egui::Stroke::new(1.0, t.separator)).corner_radius(t.radius_sm)
                             .inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
                         ui.label(RichText::new(crate::i18n::tr(label)).color(t.text_dim).font(theme::semibold(12.0)));
                         ui.horizontal(|ui| {
                             egui::ComboBox::from_id_salt(("pr-remote", label))

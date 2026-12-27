@@ -811,7 +811,12 @@ impl Settings {
                             ui.label(crate::i18n::tr("Provider"));
                             let previous_provider = self.commit_ai.provider;
                             egui::ComboBox::from_id_salt("ai-provider")
-                                .selected_text(format!("{:?}", self.commit_ai.provider))
+                                .selected_text(match self.commit_ai.provider {
+                                    Provider::Ollama => "Ollama",
+                                    Provider::Codex => "Codex CLI",
+                                    Provider::Copilot => "GitHub Copilot CLI",
+                                    Provider::Claude => "Claude Code CLI",
+                                })
                                 .show_ui(ui, |ui| {
                                     for (value, label) in [
                                         (Provider::Ollama, "Ollama"),
@@ -850,21 +855,20 @@ impl Settings {
                                 ));
                                 ui.end_row();
                                 ui.label(crate::i18n::tr("Authentication"));
-                                ui.label(crate::i18n::tr("Unknown"));
-                                ui.end_row();
                                 if self.commit_ai.provider == Provider::Claude {
-                                    ui.label("");
-                                    ui.label(crate::i18n::tr(
-                                "Claude Code is not supported as a commit message provider.",
-                            ));
-                                    ui.end_row();
+                                    self.claude_account(ui);
+                                } else {
+                                    ui.label(crate::i18n::tr("Unknown"));
                                 }
+                                ui.end_row();
                                 ui.label(crate::i18n::tr("Model"));
                                 if matches!(
                                     self.commit_ai.provider,
                                     Provider::Codex | Provider::Copilot
                                 ) {
                                     self.cli_models(ui);
+                                } else if self.commit_ai.provider == Provider::Claude {
+                                    self.claude_model(ui);
                                 } else {
                                     ui.add(
                                         egui::TextEdit::singleline(&mut self.commit_ai.cli_model)
@@ -1242,6 +1246,88 @@ impl Settings {
                 ui.add(egui::TextEdit::singleline(model).desired_width(200.0));
             }
         }
+    }
+
+    fn claude_model(&mut self, ui: &mut Ui) {
+        let models = crate::commit_ai::claude_models();
+        let selected = models
+            .iter()
+            .find(|model| model.id == self.commit_ai.cli_model)
+            .map(|model| model.name.clone())
+            .unwrap_or_else(|| {
+                if self.commit_ai.cli_model.trim().is_empty() {
+                    crate::i18n::tr("Claude Code default").to_owned()
+                } else {
+                    self.commit_ai.cli_model.clone()
+                }
+            });
+        ui.vertical(|ui| {
+            egui::ComboBox::from_id_salt("claude-models")
+                .selected_text(selected)
+                .show_ui(ui, |ui| {
+                    for option in models {
+                        ui.selectable_value(&mut self.commit_ai.cli_model, option.id, option.name);
+                    }
+                });
+            ui.add(
+                egui::TextEdit::singleline(&mut self.commit_ai.cli_model)
+                    .hint_text(crate::i18n::tr("Other model or alias"))
+                    .desired_width(200.0),
+            );
+        });
+    }
+
+    fn claude_account(&mut self, ui: &mut Ui) {
+        type Lookup = std::sync::Arc<
+            std::sync::Mutex<Option<Result<Option<crate::commit_ai::ClaudeAccount>, String>>>,
+        >;
+        let id = egui::Id::new("claude-account-lookup");
+        ui.horizontal_wrapped(|ui| {
+            // Do not start Claude Code just because the settings page is open.
+            if ui.button(crate::i18n::tr("Check sign-in")).clicked() {
+                let result = std::sync::Arc::new(std::sync::Mutex::new(None));
+                let shared = result.clone();
+                let ctx = ui.ctx().clone();
+                std::thread::spawn(move || {
+                    let response = crate::commit_ai::claude_account();
+                    if let Ok(mut slot) = shared.lock() {
+                        *slot = Some(response);
+                    }
+                    ctx.request_repaint();
+                });
+                ui.ctx().data_mut(|data| data.insert_temp(id, result));
+            }
+            let state = ui.ctx().data(|data| data.get_temp::<Lookup>(id));
+            let Some(state) = state else {
+                ui.label(crate::i18n::tr("Not checked"));
+                return;
+            };
+            match state.lock().ok().and_then(|slot| slot.clone()) {
+                None => {
+                    ui.spinner();
+                }
+                Some(Ok(Some(account))) => match account.email {
+                    Some(email) => {
+                        ui.label(crate::i18n::message(
+                            "Signed in as {account} ({method})",
+                            &[("account", &email), ("method", &account.auth_method)],
+                        ));
+                    }
+                    None => {
+                        ui.label(crate::i18n::message(
+                            "Signed in ({method})",
+                            &[("method", &account.auth_method)],
+                        ));
+                    }
+                },
+                Some(Ok(None)) => {
+                    ui.label(crate::i18n::tr("Not signed in"));
+                }
+                Some(Err(error)) => {
+                    ui.colored_label(Tokens::get(ui.ctx()).danger, crate::i18n::tr(&error));
+                }
+            }
+        });
     }
 
     fn ollama_models(&mut self, ui: &mut Ui, url_changed: bool) {
