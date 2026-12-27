@@ -482,6 +482,10 @@ pub(crate) enum Action {
     FindInFiles,
     /// A file in the editor, at a line (1-based).
     OpenInEditorAt(PathBuf, u32),
+    /// A file or folder in a chosen editor (its command), at a line if there is one.
+    OpenWith(PathBuf, String, Option<u32>),
+    /// Resolves a conflicted file with the merge tool (`git mergetool`).
+    ExternalMergetool(String),
     SetIdentity(String, String),
     /// How diffs show: side by side, without whitespace changes, the whole file.
     SetDiffOptions {
@@ -1338,9 +1342,9 @@ impl RepoTab {
             }
             None => {
                 self.status = Some((
-                    format!(
-                        "Commit {} is not in the loaded history",
-                        hash.get(..8).unwrap_or(hash)
+                    crate::i18n::message(
+                        "Commit {hash} is not in the loaded history",
+                        &[("hash", hash.get(..8).unwrap_or(hash))],
                     ),
                     true,
                 ));
@@ -1811,7 +1815,7 @@ impl RepoTab {
             }
         };
         self.run_undoable(
-            &format!("Checkout {target}"),
+            &crate::i18n::message("Checkout {target}", &[("target", target)]),
             ops(&[&["checkout", target]]),
             Refresh::All,
             undo,
@@ -1850,12 +1854,18 @@ impl RepoTab {
         ]);
         let (label, undo) = if current {
             (
-                format!("Fast-forward {branch} to {target}"),
+                crate::i18n::message(
+                    "Fast-forward {branch} to {target}",
+                    &[("branch", branch), ("target", target)],
+                ),
                 Undo::HeadMove { mode: "--keep" },
             )
         } else {
             (
-                format!("Checkout {branch} at {target}"),
+                crate::i18n::message(
+                    "Checkout {branch} at {target}",
+                    &[("branch", branch), ("target", target)],
+                ),
                 self.back_to_previous(branch, &was, run.clone()),
             )
         };
@@ -1907,9 +1917,9 @@ impl RepoTab {
             .unwrap_or_default();
         let commits = |n: u32| {
             if n == 1 {
-                "1 commit".to_owned()
+                crate::i18n::tr("1 commit").to_owned()
             } else {
-                format!("{n} commits")
+                crate::i18n::message("{count} commits", &[("count", &n.to_string())])
             }
         };
         let option = |label: String, tip: String, step: &[&str], danger: bool| {
@@ -1932,29 +1942,53 @@ impl RepoTab {
             (label, tip, action, danger)
         };
         Prompt {
-            text: format!(
-                "{branch} and {target} have diverged: {} only on {branch}, {} only on {target}.",
-                commits(here),
-                commits(there)
+            text: crate::i18n::message(
+                "{branch} and {target} have diverged: {here} only on {branch}, {there} only on {target}.",
+                &[
+                    ("branch", branch),
+                    ("target", target),
+                    ("here", &commits(here)),
+                    ("there", &commits(there)),
+                ],
             ),
             options: vec![
                 option(
-                    format!("Rebase {branch} onto {target}"),
-                    format!("Replays {branch}'s {} on top of {target}", commits(here)),
+                    crate::i18n::message(
+                        "Rebase {branch} onto {target}",
+                        &[("branch", branch), ("target", target)],
+                    ),
+                    crate::i18n::message(
+                        "Replays {branch}'s {commits} on top of {target}",
+                        &[
+                            ("branch", branch),
+                            ("commits", &commits(here)),
+                            ("target", target),
+                        ],
+                    ),
                     &["rebase", "--autostash", target],
                     false,
                 ),
                 option(
-                    format!("Merge {target} into {branch}"),
-                    "A merge commit joins the two".to_owned(),
+                    crate::i18n::message(
+                        "Merge {target} into {branch}",
+                        &[("target", target), ("branch", branch)],
+                    ),
+                    crate::i18n::tr("A merge commit joins the two").to_owned(),
                     &["merge", "--autostash", "--no-edit", target],
                     false,
                 ),
                 option(
-                    format!("Reset {branch} to {target}"),
-                    format!(
-                        "Moves {branch} to {target}, leaving out its {}; Undo brings them back",
-                        commits(here)
+                    crate::i18n::message(
+                        "Reset {branch} to {target}",
+                        &[("branch", branch), ("target", target)],
+                    ),
+                    crate::i18n::message(
+                        "Moves {branch} to {target}, leaving out its {commits}; Undo brings them back",
+                        &[
+                            ("branch", branch),
+                            ("target", target),
+                            ("commits", &commits(here)),
+                        ],
                     ),
                     &["reset", "--keep", target],
                     true,
@@ -1984,7 +2018,7 @@ impl RepoTab {
                 amend.extend(["-m", body]);
             }
             self.run_undoable(
-                &format!("Edit the message of {}", short(&hash)),
+                &crate::i18n::message("Edit the message of {hash}", &[("hash", short(&hash))]),
                 ops(&[&amend]),
                 Refresh::All,
                 Undo::HeadMove { mode: "--keep" },
@@ -2004,7 +2038,7 @@ impl RepoTab {
         // The latest commit dropped: a reset, which keeps the uncommitted changes.
         if matches!(edit, QuickEdit::Drop) && hash == self.refs.head {
             self.run_undoable(
-                &format!("Drop {}", short(&hash)),
+                &crate::i18n::message("Drop {hash}", &[("hash", short(&hash))]),
                 ops(&[&["reset", "--keep", &format!("{hash}^")]]),
                 Refresh::All,
                 Undo::HeadMove { mode: "--keep" },
@@ -2040,7 +2074,7 @@ impl RepoTab {
             .clone()
             .unwrap_or_else(|| self.refs.head.clone());
         self.run_undoable(
-            &format!("Checkout {local}"),
+            &crate::i18n::message("Checkout {target}", &[("target", &local)]),
             ops(&[&["checkout", "--track", remote_branch]]),
             Refresh::All,
             Undo::Custom {
@@ -2139,7 +2173,10 @@ impl RepoTab {
                     .remotes
                     .iter()
                     .map(|remote| {
-                        let label = format!("Push {current} to {}", remote.name);
+                        let label = crate::i18n::message(
+                            "Push {branch} to {remote}",
+                            &[("branch", &current), ("remote", &remote.name)],
+                        );
                         (
                             label.clone(),
                             remote.url.clone(),
@@ -2158,7 +2195,10 @@ impl RepoTab {
         // First push of a branch: publish it and track the remote one.
         match self.default_remote() {
             Some(remote) => self.run_ops(
-                &format!("Push {current} to {remote}"),
+                &crate::i18n::message(
+                    "Push {branch} to {remote}",
+                    &[("branch", &current), ("remote", &remote)],
+                ),
                 ops(&[&["push", "-u", &remote, &current]]),
                 Refresh::All,
                 OpKind::Normal(Undo::None, String::new()),
@@ -2204,7 +2244,10 @@ impl RepoTab {
                     args.insert(1, "-u".to_owned());
                 }
                 acts.push(Action::Ops {
-                    label: format!("Push {current} to {}", remote.name),
+                    label: crate::i18n::message(
+                        "Push {branch} to {remote}",
+                        &[("branch", current), ("remote", &remote.name)],
+                    ),
                     ops: vec![args],
                     refresh: Refresh::All,
                 });
@@ -2327,7 +2370,7 @@ impl RepoTab {
             return;
         }
         if let Some(entry) = self.undo_stack.pop() {
-            let label = format!("Undo {}", entry.label);
+            let label = crate::i18n::message("Undo {operation}", &[("operation", &entry.label)]);
             let steps = entry.undo.clone();
             self.run_ops(&label, steps, Refresh::All, OpKind::Undo(entry), ctx);
         }
@@ -2338,7 +2381,7 @@ impl RepoTab {
             return;
         }
         if let Some(entry) = self.redo_stack.pop() {
-            let label = format!("Redo {}", entry.label);
+            let label = crate::i18n::message("Redo {operation}", &[("operation", &entry.label)]);
             let steps = entry.redo.clone();
             self.run_ops(&label, steps, Refresh::All, OpKind::Redo(entry), ctx);
         }
@@ -2489,7 +2532,7 @@ impl RepoTab {
         {
             self.last_fetch = Instant::now();
             self.run_ops_ex(
-                "Background fetch",
+                crate::i18n::tr("Background fetch"),
                 ops(&[&["fetch", "--all", "--prune", "--quiet"]]),
                 Refresh::All,
                 OpKind::Normal(Undo::None, String::new()),
@@ -2633,8 +2676,9 @@ impl RepoTab {
             } => match result {
                 Ok(commits) if commits.is_empty() => {
                     self.status = Some((
-                        format!(
-                            "Nothing to rebase: {label} already contains every commit of this branch"
+                        crate::i18n::message(
+                            "Nothing to rebase: {name} already contains every commit of this branch",
+                            &[("name", &label)],
                         ),
                         true,
                     ));
@@ -2645,14 +2689,28 @@ impl RepoTab {
                     self.file_view = None;
                     self.rebase = Some(rebase::RebaseEditor::new(onto, label, commits));
                 }
-                Err(e) => self.status = Some((format!("Interactive rebase: {e}"), true)),
+                Err(e) => {
+                    self.status = Some((
+                        crate::i18n::message("Interactive rebase: {error}", &[("error", &e)]),
+                        true,
+                    ))
+                }
             },
             Msg::QuickEditCommits { hash, edit, result } => {
                 let label = match &edit {
-                    QuickEdit::Reword(_) => format!("Edit the message of {}", short(&hash)),
-                    QuickEdit::Drop => format!("Drop {}", short(&hash)),
-                    QuickEdit::MoveUp => format!("Move {} up", short(&hash)),
-                    QuickEdit::MoveDown => format!("Move {} down", short(&hash)),
+                    QuickEdit::Reword(_) => crate::i18n::message(
+                        "Edit the message of {hash}",
+                        &[("hash", short(&hash))],
+                    ),
+                    QuickEdit::Drop => {
+                        crate::i18n::message("Drop {hash}", &[("hash", short(&hash))])
+                    }
+                    QuickEdit::MoveUp => {
+                        crate::i18n::message("Move {hash} up", &[("hash", short(&hash))])
+                    }
+                    QuickEdit::MoveDown => {
+                        crate::i18n::message("Move {hash} down", &[("hash", short(&hash))])
+                    }
                 };
                 let result = result.and_then(|commits| {
                     let onto = match edit {
@@ -2871,7 +2929,7 @@ impl RepoTab {
                         }
                         // Quiet success for staging, which happens all the time.
                         if refresh == Refresh::All && !quiet {
-                            self.status = Some((format!("{label}: done"), false));
+                            self.status = Some((done(&label), false));
                         }
                         if label.contains("etch") {
                             self.load_prs(ctx);
@@ -2885,7 +2943,13 @@ impl RepoTab {
                     Err(e) if git::is_auth_error(e) && !quiet => {
                         // Typed credentials that were refused are forgotten.
                         let refused = self.credentials.take().is_some();
-                        self.status = Some((format!("{label}: sign-in needed"), true));
+                        self.status = Some((
+                            crate::i18n::message(
+                                "{operation}: sign-in needed",
+                                &[("operation", crate::i18n::tr(&label))],
+                            ),
+                            true,
+                        ));
                         let url = self
                             .default_remote()
                             .and_then(|r| self.remotes.iter().find(|x| x.name == r))
@@ -2895,12 +2959,12 @@ impl RepoTab {
                     }
                     Err(e) if e.contains(AUTOSTASH_CONFLICT) => {
                         self.focus_wip = true;
-                        self.status = Some((format!("{label}: done"), false));
+                        self.status = Some((done(&label), false));
                         self.prompt = Some(Prompt {
-                            text: "Your changes didn't apply cleanly on top: fix the files \
-                                   marked as conflicted in Changes. They are kept in the stash \
-                                   as well."
-                                .to_owned(),
+                            text: crate::i18n::tr(
+                                "Your changes didn't apply cleanly on top: fix the files marked as conflicted in Changes. They are kept in the stash as well.",
+                            )
+                            .to_owned(),
                             options: Vec::new(),
                         });
                         self.record_undo(&label, kind);
@@ -2923,7 +2987,7 @@ impl RepoTab {
                     }
                     Err(e) => {
                         self.focus_wip = e.contains("CONFLICT") || e.contains("could not apply");
-                        self.status = Some((format!("{label} failed: {e}"), true));
+                        self.status = Some((failed(&label, e), true));
                         // A failed undo stays undoable.
                         match kind {
                             OpKind::Undo(entry) => self.undo_stack.push(entry),
@@ -2938,9 +3002,9 @@ impl RepoTab {
                 }
                 if long && !quiet {
                     self.finished = Some(match &result {
-                        Ok(_) => (format!("{} · {label}: done", self.name), false),
+                        Ok(_) => (format!("{} · {}", self.name, done(&label)), false),
                         Err(e) => (
-                            format!("{} · {label} failed: {}", self.name, headline(e)),
+                            format!("{} · {}", self.name, failed(&label, &headline(e))),
                             true,
                         ),
                     });
@@ -3186,7 +3250,7 @@ impl RepoTab {
                     {
                         let refspec = format!("{}:refs/heads/{branch}", merge.trim());
                         self.run_ops(
-                            &format!("Update {branch}"),
+                            &crate::i18n::message("Update {branch}", &[("branch", &branch)]),
                             vec![vec![
                                 "fetch".into(),
                                 "--".into(),
@@ -3200,7 +3264,10 @@ impl RepoTab {
                     }
                     _ => {
                         self.status = Some((
-                            format!("Cannot update {branch}: no valid upstream configured"),
+                            crate::i18n::message(
+                                "Cannot update {branch}: no valid upstream configured",
+                                &[("branch", &branch)],
+                            ),
                             true,
                         ))
                     }
@@ -3281,7 +3348,7 @@ impl RepoTab {
                     ));
                     return;
                 }
-                let label = format!("Create {}", forge.noun());
+                let label = crate::i18n::message("Create {kind}", &[("kind", forge.noun())]);
                 self.busy_op = Some(label.clone());
                 self.op_started = Some(Instant::now());
                 let path = self.path.clone();
@@ -3309,7 +3376,7 @@ impl RepoTab {
                 if self.busy_op.is_some() || !crate::enterprise::permissions(ctx).pull_requests {
                     return;
                 }
-                let label = format!("Create {}", forge.noun());
+                let label = crate::i18n::message("Create {kind}", &[("kind", forge.noun())]);
                 self.busy_op = Some(label.clone());
                 self.op_started = Some(Instant::now());
                 let path = self.path.clone();
@@ -3347,7 +3414,10 @@ impl RepoTab {
                 let result =
                     crate::desktop_integration::open_url(&url, Settings::get(ctx).wsl_integration);
                 if let Err(e) = result {
-                    self.status = Some((format!("Could not open URL: {e}"), true));
+                    self.status = Some((
+                        format!("{}: {e}", crate::i18n::tr("Could not open URL")),
+                        true,
+                    ));
                 }
             }
             Action::OpenTaskUrl(url, browser, custom) => {
@@ -3365,26 +3435,76 @@ impl RepoTab {
             }
             Action::OpenPath(rel) => {
                 let path = crate::desktop_integration::desktop_path(&self.path.join(rel));
-                if let Err(e) = open::that_detached(path) {
-                    self.status = Some((format!("Could not open path: {e}"), true));
+                let settings = Settings::get(ctx);
+                let result = if path.is_file() {
+                    crate::desktop_integration::open_file(
+                        &path,
+                        &settings.file_apps,
+                        settings.windows_apps,
+                    )
+                } else {
+                    open::that_detached(path).map_err(|e| e.to_string())
+                };
+                if let Err(e) = result {
+                    self.status = Some((
+                        format!("{}: {e}", crate::i18n::tr("Could not open path")),
+                        true,
+                    ));
                 }
             }
             Action::FindInFiles => self.open_file_search(ctx),
             Action::EditFile(path, line) => self.open_text_editor(path, line, ctx),
             Action::OpenInEditor(rel) => {
-                let editor = Settings::get(ctx).editor;
-                if let Err(e) = open_in_editor(&editor, &self.path.join(rel), None) {
+                let settings = Settings::get(ctx);
+                if let Err(e) = open_in_editor(
+                    &settings.editor,
+                    &self.path.join(rel),
+                    None,
+                    settings.windows_apps,
+                ) {
                     self.status = Some((e, true));
                 }
             }
             Action::OpenInEditorAt(rel, line) => {
-                let editor = Settings::get(ctx).editor;
-                if let Err(e) = open_in_editor(&editor, &self.path.join(rel), Some(line)) {
+                let settings = Settings::get(ctx);
+                if let Err(e) = open_in_editor(
+                    &settings.editor,
+                    &self.path.join(rel),
+                    Some(line),
+                    settings.windows_apps,
+                ) {
                     self.status = Some((e, true));
                 }
             }
+            Action::OpenWith(rel, editor, line) => {
+                let settings = Settings::get(ctx);
+                if let Err(e) =
+                    open_in_editor(&editor, &self.path.join(rel), line, settings.windows_apps)
+                {
+                    self.status = Some((e, true));
+                }
+            }
+            Action::ExternalMergetool(path) => {
+                let tool = Settings::get(ctx).merge_tool;
+                let mut args = vec!["mergetool".to_owned(), "--no-prompt".to_owned()];
+                if !tool.trim().is_empty() {
+                    args.push(format!("--tool={}", tool.trim()));
+                }
+                args.push("--".to_owned());
+                args.push(path.clone());
+                // The editor would keep the file as it was before the tool; closing it avoids
+                // saving that stale text over the merge. The status refresh reopens it from disk.
+                self.conflict = None;
+                self.run_ops(
+                    &crate::i18n::message("Merge tool for {path}", &[("path", &path)]),
+                    vec![args],
+                    Refresh::All,
+                    plain,
+                    ctx,
+                );
+            }
             Action::SetIdentity(name, email) => self.run_ops(
-                "Set identity",
+                crate::i18n::tr("Set identity"),
                 ops(&[
                     &["config", "--local", "user.name", &name],
                     &["config", "--local", "user.email", &email],
@@ -3437,7 +3557,10 @@ impl RepoTab {
                 }
                 match editor.command(&self.path) {
                     Ok(command) => {
-                        let label = format!("Interactive rebase onto {}", editor.onto_label);
+                        let label = crate::i18n::message(
+                            "Interactive rebase onto {target}",
+                            &[("target", &editor.onto_label)],
+                        );
                         self.rebase = None;
                         self.run_undoable(
                             &label,
@@ -3470,7 +3593,7 @@ impl RepoTab {
                 Ok(added) => {
                     if git::is_tracked(&self.path, &path) {
                         self.run_ops(
-                            &format!("Ignore {pattern}"),
+                            &crate::i18n::message("Ignore {pattern}", &[("pattern", &pattern)]),
                             ops(&[&["rm", "-r", "--cached", "--quiet", "--", &path]]),
                             Refresh::Status,
                             plain,
@@ -3478,7 +3601,10 @@ impl RepoTab {
                         );
                     } else {
                         let msg = if added {
-                            format!("Added {pattern} to .gitignore")
+                            crate::i18n::message(
+                                "Added {pattern} to .gitignore",
+                                &[("pattern", &pattern)],
+                            )
                         } else {
                             format!("{pattern} was already in .gitignore")
                         };
@@ -4053,7 +4179,9 @@ impl RepoTab {
             let idle = self.busy_op.is_none();
 
             let undo_tip = match self.undo_stack.last() {
-                Some(e) => format!("Undo {} (Ctrl+Z)", e.label),
+                Some(e) => {
+                    crate::i18n::message("Undo {operation} (Ctrl+Z)", &[("operation", &e.label)])
+                }
                 None => crate::i18n::tr("Nothing to undo").to_owned(),
             };
             if icons::tool_button(ui, "undo-2", "", idle && !self.undo_stack.is_empty())
@@ -4064,7 +4192,9 @@ impl RepoTab {
                 acts.push(Action::Undo);
             }
             let redo_tip = match self.redo_stack.last() {
-                Some(e) => format!("Redo {} (Ctrl+Y)", e.label),
+                Some(e) => {
+                    crate::i18n::message("Redo {operation} (Ctrl+Y)", &[("operation", &e.label)])
+                }
                 None => crate::i18n::tr("Nothing to redo").to_owned(),
             };
             if icons::tool_button(ui, "redo-2", "", idle && !self.redo_stack.is_empty())
@@ -4078,8 +4208,12 @@ impl RepoTab {
 
             let has_remote = !self.remotes.is_empty();
             let fetched = format!(
-                "Fetch all remotes (git fetch --all --prune)\nLast fetched {} ago",
-                short_duration(self.last_fetch.elapsed())
+                "{}\n{}",
+                crate::i18n::tr("Fetch all remotes (git fetch --all --prune)"),
+                crate::i18n::message(
+                    "Last fetched {time} ago",
+                    &[("time", &short_duration(self.last_fetch.elapsed()))]
+                )
             );
             if icons::tool_button(ui, "cloud-download", "Fetch", idle && has_remote)
                 .on_hover_text(fetched)
@@ -4235,6 +4369,7 @@ impl RepoTab {
                     if ui.button(crate::i18n::tr("Open in editor")).clicked() {
                         acts.push(Action::OpenInEditor(PathBuf::new()));
                     }
+                    widgets::open_with_menu(ui, Path::new(""), None, acts);
                     if ui.button(crate::i18n::tr("Copy path")).clicked() {
                         ui.ctx().copy_text(
                             crate::desktop_integration::desktop_path(&self.path)
@@ -4294,11 +4429,21 @@ impl RepoTab {
 
             if let Some(state) = self.work.in_progress {
                 ui.add_space(10.0);
-                widgets::chip(ui, &format!("{} in progress", state.label()), t.warning);
+                widgets::chip(
+                    ui,
+                    &crate::i18n::message(
+                        "{operation} in progress",
+                        &[("operation", state.label())],
+                    ),
+                    t.warning,
+                );
                 if ui
                     .add_enabled(
                         idle,
-                        egui::Button::new(format!("Abort {}", state.label().to_lowercase())),
+                        egui::Button::new(crate::i18n::message(
+                            "Abort {operation}",
+                            &[("operation", &state.label().to_lowercase())],
+                        )),
                     )
                     .clicked()
                 {
@@ -4421,7 +4566,7 @@ impl RepoTab {
     }
 
     /// What the command palette offers for this repository.
-    pub(crate) fn palette_items(&self) -> Vec<(String, String, Action)> {
+    pub(crate) fn palette_items(&self, ctx: &egui::Context) -> Vec<(String, String, Action)> {
         let mut items: Vec<(String, String, Action)> = vec![
             ("Fetch".into(), "remote".into(), Action::Fetch),
             ("Pull".into(), "remote".into(), Action::Pull),
@@ -4467,6 +4612,15 @@ impl RepoTab {
                 Action::OpenInEditor(PathBuf::new()),
             ),
         ];
+        for editor in Settings::get(ctx).editors {
+            if !editor.command.trim().is_empty() {
+                items.push((
+                    crate::i18n::message("Open in {editor}", &[("editor", &editor.name)]),
+                    "folder".into(),
+                    Action::OpenWith(PathBuf::new(), editor.command, None),
+                ));
+            }
+        }
         if !self.refs.head.is_empty() {
             items.push((
                 crate::i18n::tr("Create branch").into(),
@@ -4482,7 +4636,7 @@ impl RepoTab {
         for b in &self.refs.local {
             if !b.is_head {
                 items.push((
-                    format!("Check out {}", b.name),
+                    crate::i18n::message("Check out {branch}", &[("branch", &b.name)]),
                     "branch".into(),
                     Action::Checkout(b.name.clone()),
                 ));
@@ -4492,22 +4646,34 @@ impl RepoTab {
             for b in &self.refs.local {
                 if !b.is_head {
                     items.push((
-                        format!("Changes {} adds to {current}", b.name),
+                        crate::i18n::message(
+                            "Changes {branch} adds to {current}",
+                            &[("branch", &b.name), ("current", current)],
+                        ),
                         "compare".into(),
                         compare_action(current, &b.name, true),
                     ));
                     items.push((
-                        format!("Compare {current} with {}", b.name),
+                        crate::i18n::message(
+                            "Compare {current} with {branch}",
+                            &[("current", current), ("branch", &b.name)],
+                        ),
                         "compare".into(),
                         compare_action(current, &b.name, false),
                     ));
                     items.push((
-                        format!("Merge {} into {current}", b.name),
+                        crate::i18n::message(
+                            "Merge {target} into {branch}",
+                            &[("target", &b.name), ("branch", current)],
+                        ),
                         "merge".into(),
                         merge_action(&b.name, current),
                     ));
                     items.push((
-                        format!("Rebase {current} onto {}", b.name),
+                        crate::i18n::message(
+                            "Rebase {branch} onto {target}",
+                            &[("branch", current), ("target", &b.name)],
+                        ),
                         "rebase".into(),
                         rebase_action(&b.name, current),
                     ));
@@ -4517,7 +4683,7 @@ impl RepoTab {
         for (remote, branches) in &self.refs.remotes {
             for b in branches {
                 items.push((
-                    format!("Check out {}", b.name),
+                    crate::i18n::message("Check out {branch}", &[("branch", &b.name)]),
                     remote.clone(),
                     Action::CheckoutRemote(b.name.clone()),
                 ));
@@ -4560,7 +4726,10 @@ pub(crate) fn fast_forward_action(branch: &str, current: &str) -> Action {
 
 pub(crate) fn rebase_action(onto: &str, current: &str) -> Action {
     Action::UndoableOps {
-        label: format!("Rebase {current} onto {onto}"),
+        label: crate::i18n::message(
+            "Rebase {branch} onto {target}",
+            &[("branch", current), ("target", onto)],
+        ),
         ops: ops(&[&["rebase", onto]]),
         refresh: Refresh::All,
         undo: Undo::HeadMove { mode: "--keep" },
@@ -4630,50 +4799,48 @@ fn dragged_commit_args(
 
 fn abort_action(state: InProgress) -> Action {
     Action::Ops {
-        label: format!("Abort {}", state.label().to_lowercase()),
+        label: crate::i18n::message(
+            "Abort {operation}",
+            &[("operation", &state.label().to_lowercase())],
+        ),
         ops: ops(&[&[state.command(), "--abort"]]),
         refresh: Refresh::All,
     }
 }
 
 pub(crate) fn reveal_label() -> &'static str {
-    if cfg!(windows) {
+    crate::i18n::tr(if cfg!(windows) {
         "Show in Explorer"
     } else if cfg!(target_os = "macos") {
         "Show in Finder"
     } else {
         "Open folder"
-    }
+    })
 }
 
 /// Runs the user's editor command with `path`, at `line` when the editor is one that can be
 /// told (through `cmd` on Windows, where editors are usually `.cmd` scripts).
-pub(crate) fn open_in_editor(editor: &str, path: &Path, line: Option<u32>) -> Result<(), String> {
+///
+/// With `windows` set inside WSL, the editor is a Windows program: it starts through `cmd.exe`
+/// and gets the file's Windows path (`\\wsl.localhost\…`).
+pub(crate) fn open_in_editor(
+    editor: &str,
+    path: &Path,
+    line: Option<u32>,
+    windows: bool,
+) -> Result<(), String> {
     let editor = if editor.trim().is_empty() {
         "code"
     } else {
         editor.trim()
     };
-    let mut cmd = if cfg!(windows) {
-        let mut c = std::process::Command::new("cmd");
-        c.arg("/C")
-            .arg(editor)
-            .args(editor_args(editor, path, line));
-        c
+    let target = if windows && crate::desktop_integration::in_wsl() {
+        crate::desktop_integration::windows_path(path)?
     } else {
-        let mut c = std::process::Command::new(editor);
-        c.args(editor_args(editor, path, line));
-        crate::shell_path::apply(&mut c);
-        c
+        path.to_path_buf()
     };
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
-    cmd.spawn()
-        .map(|_| ())
-        .map_err(|e| format!("Could not run {editor}: {e}"))
+    let args = editor_args(editor, &target, line);
+    crate::desktop_integration::run_program(editor, &args, windows)
 }
 
 /// The arguments that open `path` at `line` in `editor`, by the editor's family; just the path
@@ -4697,6 +4864,7 @@ fn editor_args(editor: &str, path: &Path, line: Option<u32>) -> Vec<std::ffi::Os
             vec!["-g".into(), at(":")]
         }
         "subl" | "sublime_text" | "zed" | "zeditor" | "atom" | "pulsar" | "lapce" => vec![at(":")],
+        "notepad++" => vec![format!("-n{line}").into(), path.into()],
         "idea" | "idea64" | "pycharm" | "pycharm64" | "webstorm" | "webstorm64" | "phpstorm"
         | "phpstorm64" | "rider" | "rider64" | "clion" | "clion64" | "goland" | "goland64"
         | "rubymine" | "rubymine64" | "rustrover" | "rustrover64" | "studio" | "studio64" => {
@@ -4800,6 +4968,22 @@ fn successor(
                 .and_then(|rest| rest.iter().rev().find(remains))
         })
         .cloned()
+}
+
+/// "Pull: done" in the interface language. Fixed labels are translated here, because the code
+/// also compares them; labels with names in them arrive already translated.
+fn done(label: &str) -> String {
+    crate::i18n::message(
+        "{operation}: done",
+        &[("operation", crate::i18n::tr(label))],
+    )
+}
+
+fn failed(label: &str, error: &str) -> String {
+    crate::i18n::message(
+        "{operation} failed: {error}",
+        &[("operation", crate::i18n::tr(label)), ("error", error)],
+    )
 }
 
 /// The line of a git error worth showing in the toolbar: conflicts and `error:`/`fatal:` lines
@@ -5140,7 +5324,8 @@ mod tests {
         assert_eq!(args("subl", Some(4)), os(&["src/a.rs:4"]));
         assert_eq!(args("idea64", Some(5)), os(&["--line", "5", "src/a.rs"]));
         assert_eq!(args("nvim", Some(6)), os(&["+6", "src/a.rs"]));
-        assert_eq!(args("notepad++", Some(7)), os(&["src/a.rs"]));
+        assert_eq!(args("notepad++", Some(7)), os(&["-n7", "src/a.rs"]));
+        assert_eq!(args("notepad++.exe", None), os(&["src/a.rs"]));
         assert_eq!(args("code", None), os(&["src/a.rs"]));
     }
 

@@ -280,9 +280,11 @@ impl RepoTab {
                         FontId::proportional(12.5),
                         t.text,
                     );
-                    let resp = resp.on_hover_text(
-                        "Click: this commit's changes to the file\nDouble-click: show the commit in the graph",
-                    );
+                    let resp = resp.on_hover_text(format!(
+                        "{}\n{}",
+                        crate::i18n::tr("Click: this commit's changes to the file"),
+                        crate::i18n::tr("Double-click: show the commit in the graph")
+                    ));
                     if resp.double_clicked() {
                         acts.push(Action::CloseFileView);
                         acts.push(Action::SelectHash(c.hash.clone()));
@@ -396,10 +398,16 @@ impl RepoTab {
                     }
                     if !line.uncommitted() {
                         let gutter_resp = gutter_resp.on_hover_text(format!(
-                            "{} · {}\n{}\nClick to show the commit",
-                            line.author,
-                            crate::i18n::relative_time(line.time, now),
-                            line.summary
+                            "{}\n{}\n{}",
+                            crate::i18n::message(
+                                "{author} · {time}",
+                                &[
+                                    ("author", &line.author),
+                                    ("time", &crate::i18n::relative_time(line.time, now))
+                                ]
+                            ),
+                            line.summary,
+                            crate::i18n::tr("Click to show the commit")
                         ));
                         if gutter_resp.clicked() {
                             acts.push(Action::CloseFileView);

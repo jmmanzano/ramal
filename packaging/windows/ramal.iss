@@ -3,7 +3,7 @@
 ; Installs per user (no administrator rights needed) unless the user picks "all users".
 
 #ifndef AppVersion
-  #define AppVersion "2.0.0-rc.1"
+  #define AppVersion "2.0.0-rc.2"
 #endif
 #ifndef AppNumericVersion
   #define AppNumericVersion "2.0.0.0"

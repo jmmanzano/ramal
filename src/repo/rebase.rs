@@ -87,14 +87,17 @@ impl RebaseEditor {
     pub fn problem(&self) -> Option<String> {
         if self.entries.iter().any(|e| e.commit.merge) {
             return Some(
-                "These commits include merges, which this editor would flatten. Use git rebase -i --rebase-merges in the terminal."
+                crate::i18n::tr("These commits include merges, which this editor would flatten. Use git rebase -i --rebase-merges in the terminal.")
                     .to_owned(),
             );
         }
         let mut kept = self.entries.iter().filter(|e| e.step != Step::Drop);
         match kept.next() {
             None => {
-                return Some("Keep at least one commit (or reset the branch instead).".to_owned());
+                return Some(
+                    crate::i18n::tr("Keep at least one commit (or reset the branch instead).")
+                        .to_owned(),
+                );
             }
             Some(e) if matches!(e.step, Step::Squash | Step::Fixup) => {
                 return Some(format!(
@@ -110,7 +113,7 @@ impl RebaseEditor {
             .iter()
             .any(|e| e.step == Step::Reword && e.message.trim().is_empty())
         {
-            return Some("A reworded commit needs a message.".to_owned());
+            return Some(crate::i18n::tr("A reworded commit needs a message.").to_owned());
         }
         None
     }
@@ -211,9 +214,9 @@ impl RepoTab {
             ui.horizontal(|ui| {
                 icons::inline(ui, "git-merge", 16.0, t.icon);
                 ui.label(
-                    egui::RichText::new(format!(
-                        "Interactive rebase · {branch} onto {}",
-                        editor.onto_label
+                    egui::RichText::new(crate::i18n::message(
+                        "Interactive rebase · {branch} onto {target}",
+                        &[("branch", &branch), ("target", &editor.onto_label)],
                     ))
                     .font(theme::medium(13.0)),
                 );
@@ -242,9 +245,9 @@ impl RepoTab {
                         None => {
                             let n = editor.entries.len();
                             ui.label(
-                                egui::RichText::new(format!(
-                                    "{n} commit{}, newest on top · Ctrl+Z undoes the rebase",
-                                    if n == 1 { "" } else { "s" }
+                                egui::RichText::new(crate::i18n::message(
+                                    "Commits: {count}, newest on top · Ctrl+Z undoes the rebase",
+                                    &[("count", &n.to_string())],
                                 ))
                                 .color(t.text_dim),
                             );
@@ -332,7 +335,7 @@ impl RepoTab {
                             ui.label(text);
                             if matches!(e.step, Step::Squash | Step::Fixup) {
                                 ui.label(
-                                    egui::RichText::new("↓ into the commit below")
+                                    egui::RichText::new(crate::i18n::tr("↓ into the commit below"))
                                         .color(t.accent)
                                         .small(),
                                 );

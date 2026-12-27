@@ -102,6 +102,7 @@ pub struct App {
     branch_filters: BTreeMap<PathBuf, BranchFilter>,
     settings: Settings,
     settings_notice: Option<(String, bool)>,
+    settings_tab: crate::settings::SettingsTab,
     monitor_resolution: Option<MonitorResolution>,
     applied_ui_scale: Option<f32>,
     pending_import: Option<(Settings, ThemeKind)>,
@@ -209,6 +210,7 @@ impl App {
             last_repo_folder: saved.last_repo_folder,
             settings: saved.settings.clone(),
             settings_notice: None,
+            settings_tab: Default::default(),
             monitor_resolution: None,
             applied_ui_scale: None,
             pending_import: None,
@@ -326,7 +328,7 @@ impl App {
 
     fn pick_existing(&mut self, ctx: &egui::Context) {
         match crate::desktop_integration::pick_folder(
-            "Open a git repository",
+            crate::i18n::tr("Open a git repository"),
             self.settings.wsl_integration,
             self.last_repo_folder
                 .as_deref()
@@ -340,7 +342,7 @@ impl App {
 
     fn pick_new(&mut self, ctx: &egui::Context) {
         let dir = match crate::desktop_integration::pick_folder(
-            "Choose a folder for the new repository",
+            crate::i18n::tr("Choose a folder for the new repository"),
             self.settings.wsl_integration,
             self.last_repo_folder
                 .as_deref()
@@ -821,9 +823,12 @@ impl App {
                                 .inner_margin(egui::Margin::symmetric(16, 2))
                                 .show(ui, |ui| {
                                     ui.label(
-                                        RichText::new(format!("VS Code theme: {name}"))
-                                            .color(t.text_faint)
-                                            .small(),
+                                        RichText::new(crate::i18n::message(
+                                            "VS Code theme: {name}",
+                                            &[("name", &name)],
+                                        ))
+                                        .color(t.text_faint)
+                                        .small(),
                                     );
                                 });
                             if ui.button(crate::i18n::tr("Use ramal's themes")).clicked() {
@@ -844,9 +849,12 @@ impl App {
                     ui.add_space(4.0);
                     let pill = ui.add(
                         egui::Button::new(
-                            RichText::new(format!("v{} available", release.version))
-                                .color(t.accent_text)
-                                .font(theme::medium(11.5)),
+                            RichText::new(crate::i18n::message(
+                                "v{version} available",
+                                &[("version", &release.version.to_string())],
+                            ))
+                            .color(t.accent_text)
+                            .font(theme::medium(11.5)),
                         )
                         .fill(t.accent)
                         .corner_radius(10.0),
@@ -865,10 +873,12 @@ impl App {
                                 })
                                 .show(ui, |ui| {
                                     ui.label(
-                                        RichText::new(format!(
-                                            "ramal {} is out (you have {}).",
-                                            release.version,
-                                            update::CURRENT
+                                        RichText::new(crate::i18n::message(
+                                            "ramal {version} is out (you have {current}).",
+                                            &[
+                                                ("version", &release.version.to_string()),
+                                                ("current", update::CURRENT),
+                                            ],
                                         ))
                                         .color(t.text_dim),
                                     );
@@ -991,7 +1001,7 @@ impl App {
                         ui.add_space(12.0);
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label(format!("Cloning into {}…", dest.display()));
+                            ui.label(crate::i18n::message("Cloning into {path}…", &[("path", &dest.display().to_string())]));
                         });
                     }
 
@@ -1197,7 +1207,7 @@ impl App {
                         .add(egui::Button::new(crate::i18n::tr("Browse…")).min_size(vec2(80.0, 28.0)))
                         .clicked()
                     {
-                        match crate::desktop_integration::pick_folder("Clone into", self.settings.wsl_integration, Some(Path::new(form.parent.trim()))) {
+                        match crate::desktop_integration::pick_folder(crate::i18n::tr("Clone into"), self.settings.wsl_integration, Some(Path::new(form.parent.trim()))) {
                             Ok(Some(dir)) => form.parent = dir.display().to_string(),
                             Ok(None) => {},
                             Err(e) => form.error = Some(e),
@@ -1353,17 +1363,27 @@ impl App {
                         )
                         .to_owned()
                     } else if form.auth {
-                        "Those credentials were refused.".to_owned()
+                        crate::i18n::tr("Those credentials were refused.").to_owned()
                     } else {
-                        "This repository needs you to sign in.".to_owned()
+                        crate::i18n::tr("This repository needs you to sign in.").to_owned()
                     });
                     form.auth = crate::enterprise::permissions(ctx).clone_credentials;
                     form.password.clear();
                     self.clone_form = Some(form);
                 }
-                None => self.error = Some(format!("Clone failed: {e}")),
+                None => {
+                    self.error = Some(crate::i18n::message(
+                        "Clone failed: {error}",
+                        &[("error", &e)],
+                    ))
+                }
             },
-            Err(e) => self.error = Some(format!("Clone failed: {e}")),
+            Err(e) => {
+                self.error = Some(crate::i18n::message(
+                    "Clone failed: {error}",
+                    &[("error", &e)],
+                ))
+            }
         }
         self.cloning_form = None;
     }
@@ -1890,7 +1910,9 @@ fn recent_row(
                         .any(|tag| tag.eq_ignore_ascii_case(new_tag))
                     && !draft.iter().any(|tag| tag.eq_ignore_ascii_case(new_tag))
                     && !new_tag.contains(',')
-                    && ui.button(format!("Add ‘{new_tag}’")).clicked()
+                    && ui
+                        .button(crate::i18n::message("Add ‘{tag}’", &[("tag", new_tag)]))
+                        .clicked()
                 {
                     draft.push(new_tag.to_owned());
                     query.clear();
@@ -1957,7 +1979,7 @@ impl App {
     }
 
     /// Every palette entry: (label, hint, what it runs).
-    fn palette_entries(&self) -> Vec<(String, String, Entry)> {
+    fn palette_entries(&self, ctx: &egui::Context) -> Vec<(String, String, Entry)> {
         let mut list = vec![
             (
                 crate::i18n::tr("New tab").to_owned(),
@@ -2002,13 +2024,13 @@ impl App {
         ];
         for kind in ThemeKind::ALL {
             list.push((
-                format!("Theme: {}", kind.label()),
+                crate::i18n::message("Theme: {name}", &[("name", crate::i18n::tr(kind.label()))]),
                 "theme".to_owned(),
                 Entry::App(AppCommand::Theme(kind)),
             ));
         }
         if let Some(Tab::Repo(repo)) = self.tabs.get(self.active) {
-            for (i, (label, hint, _)) in repo.palette_items().into_iter().enumerate() {
+            for (i, (label, hint, _)) in repo.palette_items(ctx).into_iter().enumerate() {
                 list.push((label, hint, Entry::Repo(i)));
             }
         }
@@ -2034,7 +2056,7 @@ impl App {
             Entry::App(AppCommand::Theme(kind)) => self.set_theme(ctx, kind),
             Entry::Repo(i) => {
                 if let Some(Tab::Repo(repo)) = self.tabs.get_mut(self.active)
-                    && let Some((_, _, action)) = repo.palette_items().into_iter().nth(i)
+                    && let Some((_, _, action)) = repo.palette_items(ctx).into_iter().nth(i)
                 {
                     repo.queue(action);
                     ctx.request_repaint();
@@ -2048,7 +2070,7 @@ impl App {
             return;
         }
         let t = Tokens::get(ctx);
-        let entries = self.palette_entries();
+        let entries = self.palette_entries(ctx);
         let Some(palette) = &mut self.palette else {
             return;
         };
@@ -2190,10 +2212,21 @@ impl App {
                             RichText::new(crate::i18n::tr("Settings")).font(theme::semibold(22.0)),
                         );
                         ui.add_space(4.0);
-                        egui::CollapsingHeader::new(crate::i18n::tr("IMPORT, EXPORT AND RESET"))
-                            .id_salt("settings-import-export-reset")
-                            .default_open(false)
-                            .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            for tab in crate::settings::SettingsTab::ALL {
+                                let chosen = self.settings_tab == tab;
+                                let response = ui.selectable_label(chosen, crate::i18n::tr(tab.label()));
+                                if chosen {
+                                    let accent = Tokens::get(ui.ctx()).accent;
+                                    crate::repo::widgets::active_underline(ui, response.rect, accent);
+                                }
+                                if response.clicked() {
+                                    self.settings_tab = tab;
+                                }
+                            }
+                        });
+                        if self.settings_tab == crate::settings::SettingsTab::General {
+                            crate::settings::section(ui, "IMPORT, EXPORT AND RESET", |ui| {
                             ui.label(crate::i18n::tr("Exported preferences can contain task URLs and AI instructions. Machine paths, Git identities and repository settings are excluded."));
                             ui.horizontal_wrapped(|ui| {
                                 if crate::repo::widgets::secondary_button(ui, "Export settings", true, 0.0).clicked() {
@@ -2216,8 +2249,14 @@ impl App {
                             });
                             if let Some((message, error)) = &self.settings_notice { if *error { ui.colored_label(Tokens::get(ui.ctx()).danger, message); } else { ui.label(message); } }
                         });
+                        }
                         let before = self.settings.clone();
-                        if self.settings.ui(ui, &mut self.git_config, self.monitor_resolution) {
+                        if self.settings.ui(
+                            ui,
+                            self.settings_tab,
+                            &mut self.git_config,
+                            self.monitor_resolution,
+                        ) {
                             self.settings.set(ui.ctx());
                             ui.ctx().request_repaint();
                             if self.settings.theme != before.theme
@@ -2226,10 +2265,11 @@ impl App {
                                 self.apply_theme(ui.ctx());
                             }
                         }
-                        egui::CollapsingHeader::new(crate::i18n::tr("SSH MANAGEMENT"))
-                            .id_salt("settings-ssh-management")
-                            .default_open(false)
-                            .show(ui, |ui| self.ssh_manager.ui(ui));
+                        if self.settings_tab == crate::settings::SettingsTab::Git {
+                            crate::settings::section(ui, "SSH MANAGEMENT", |ui| {
+                                self.ssh_manager.ui(ui)
+                            });
+                        }
                         let distributions = self.ssh_manager.distribution_names();
                         ui.ctx().data_mut(|d| {
                             d.insert_temp(egui::Id::new("wsl-distributions"), distributions)
@@ -2256,11 +2296,11 @@ impl App {
             ui.horizontal(|ui| {
                 icons::inline(ui, "server", 16.0, t.icon);
                 let title = if confirm {
-                    "Trust this host?"
+                    crate::i18n::tr("Trust this host?")
                 } else if request.prompt.to_lowercase().contains("passphrase") {
-                    "SSH asks for your key's passphrase"
+                    crate::i18n::tr("SSH asks for your key's passphrase")
                 } else {
-                    "SSH asks for a password"
+                    crate::i18n::tr("SSH asks for a password")
                 };
                 ui.label(RichText::new(title).font(theme::semibold(15.0)));
             });

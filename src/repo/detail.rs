@@ -248,10 +248,7 @@ impl RepoTab {
                         });
                         if detail.committer != detail.author {
                             ui.label(
-                                RichText::new(format!(
-                                    "Committed by {} · {}",
-                                    detail.committer, detail.commit_date
-                                ))
+                                RichText::new(crate::i18n::message("Committed by {author} · {date}", &[("author", &detail.committer), ("date", &detail.commit_date)]))
                                 .color(t.text_faint)
                                 .small(),
                             );
@@ -584,7 +581,10 @@ impl RepoTab {
                 }
                 ui.horizontal(|ui| {
                     let mut since = c.since_fork;
-                    let label = format!("Only what {target_name} changed since they diverged");
+                    let label = crate::i18n::message(
+                        "Only what {target} changed since they diverged",
+                        &[("target", target_name)],
+                    );
                     if ui
                         .checkbox(&mut since, label)
                         .on_hover_text(
@@ -694,9 +694,12 @@ impl RepoTab {
                             ui.horizontal(|ui| {
                                 icons::inline(ui, "circle-alert", 16.0, t.warning);
                                 ui.label(
-                                    RichText::new(format!("{} in progress", state.label()))
-                                        .color(t.warning)
-                                        .font(theme::medium(12.5)),
+                                    RichText::new(crate::i18n::message(
+                                        "{operation} in progress",
+                                        &[("operation", state.label())],
+                                    ))
+                                    .color(t.warning)
+                                    .font(theme::medium(12.5)),
                                 );
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
@@ -714,9 +717,11 @@ impl RepoTab {
                                 );
                             });
                             let hint = if self.work.conflicted.is_empty() {
-                                "All conflicts resolved: commit to finish."
+                                crate::i18n::tr("All conflicts resolved: commit to finish.")
                             } else {
-                                "Fix the conflicted files, mark them resolved, then commit."
+                                crate::i18n::tr(
+                                    "Fix the conflicted files, mark them resolved, then commit.",
+                                )
                             };
                             ui.label(RichText::new(hint).color(t.text_dim).small());
                         });
@@ -1446,9 +1451,12 @@ impl RepoTab {
         let len = self.commit_summary.chars().count();
         if len > 72 {
             ui.label(
-                RichText::new(format!("Summary is {len} characters; 50–72 reads best"))
-                    .color(t.warning)
-                    .small(),
+                RichText::new(crate::i18n::message(
+                    "Summary is {length} characters; 50–72 reads best",
+                    &[("length", &len.to_string())],
+                ))
+                .color(t.warning)
+                .small(),
             );
         }
         ui.add_space(4.0);
@@ -1487,14 +1495,12 @@ impl RepoTab {
         ui.horizontal(|ui| {
             let id = &self.identity;
             let who = if id.name.is_empty() {
-                "No identity set (git config user.name)".to_owned()
+                crate::i18n::tr("No identity set (git config user.name)").to_owned()
             } else {
-                format!(
-                    "as {} <{}>{}",
-                    id.name,
-                    id.email,
-                    if id.local { "" } else { " · global" }
-                )
+                crate::i18n::message(
+                    "as {name} <{email}>",
+                    &[("name", &id.name), ("email", &id.email)],
+                ) + if id.local { "" } else { " · global" }
             };
             ui.add(egui::Label::new(RichText::new(who).color(t.text_faint).small()).truncate());
             let profiles = crate::settings::Settings::get(ui.ctx()).profiles;

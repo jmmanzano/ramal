@@ -270,7 +270,10 @@ impl RepoTab {
                                         .clicked()
                                     {
                                         acts.push(Action::Ops {
-                                            label: format!("Push tag {}", tag.name),
+                                            label: crate::i18n::message(
+                                                "Push tag {tag}",
+                                                &[("tag", &tag.name)],
+                                            ),
                                             ops: ops(&[&[
                                                 "push",
                                                 &remote,
@@ -377,16 +380,30 @@ impl RepoTab {
             acts.push(Action::BranchFilter(Change::Toggle(full)));
         }
         let tip = match (b.upstream.is_empty(), b.upstream_gone()) {
-            (true, _) => "Not tracking a remote branch".to_owned(),
-            (false, true) => format!("{} was deleted on the remote", b.upstream),
-            (false, false) => format!("Tracks {}", b.upstream),
+            (true, _) => crate::i18n::tr("Not tracking a remote branch").to_owned(),
+            (false, true) => crate::i18n::message(
+                "{upstream} was deleted on the remote",
+                &[("upstream", &b.upstream)],
+            ),
+            (false, false) => {
+                crate::i18n::message("Tracks {upstream}", &[("upstream", &b.upstream)])
+            }
         };
         let r = match elsewhere {
             Some(wt) => r.on_hover_text(format!(
-                "{tip}\nChecked out in worktree {}\nDouble-click to open it",
-                wt.path.display()
+                "{}\n{}\n{}",
+                tip,
+                crate::i18n::message(
+                    "Checked out in worktree {path}",
+                    &[("path", &wt.path.display().to_string())]
+                ),
+                crate::i18n::tr("Double-click to open it")
             )),
-            None => r.on_hover_text(format!("{tip}\nDouble-click to check out")),
+            None => r.on_hover_text(format!(
+                "{}\n{}",
+                tip,
+                crate::i18n::tr("Double-click to check out")
+            )),
         };
         if r.double_clicked() && elsewhere.is_some() {
             if let Some(wt) = elsewhere {
@@ -615,7 +632,10 @@ impl RepoTab {
                     push.insert(1, "-u".to_owned());
                 }
                 acts.push(Action::Ops {
-                    label: format!("Push {} to {}", b.name, remote.name),
+                    label: crate::i18n::message(
+                        "Push {branch} to {remote}",
+                        &[("branch", &b.name), ("remote", &remote.name)],
+                    ),
                     ops: vec![push],
                     refresh: Refresh::All,
                 });
@@ -846,9 +866,9 @@ impl RepoTab {
             );
             let r = r.on_hover_text(&remote.url);
             egui::Popup::context_menu(&r).style(crate::theme::menu_style).show(|ui| {
-                if widgets::context_menu_item(ui, format!("Fetch {}", remote.name), egui::Key::F, idle) {
+                if widgets::context_menu_item(ui, crate::i18n::message("Fetch {remote}", &[("remote", &remote.name)]), egui::Key::F, idle) {
                     acts.push(Action::Ops {
-                        label: format!("Fetch {}", remote.name),
+                        label: crate::i18n::message("Fetch {remote}", &[("remote", &remote.name)]),
                         ops: ops(&[&["fetch", "--prune", &remote.name]]),
                         refresh: Refresh::All,
                     });
@@ -903,7 +923,11 @@ impl RepoTab {
                 if eye_clicked {
                     acts.push(Action::BranchFilter(Change::Toggle(full.clone())));
                 }
-                let r = r.on_hover_text(format!("{}\nDouble-click to check out", b.name));
+                let r = r.on_hover_text(format!(
+                    "{}\n{}",
+                    b.name,
+                    crate::i18n::tr("Double-click to check out")
+                ));
                 if r.double_clicked() && idle {
                     acts.push(Action::CheckoutRemote(b.name.clone()));
                 } else if r.clicked() {
@@ -1152,7 +1176,11 @@ impl RepoTab {
                 egui::FontId::proportional(11.0),
                 t.text_faint,
             );
-            let r = r.on_hover_text(format!("{}\nDouble-click to open in the browser", pr.url));
+            let r = r.on_hover_text(format!(
+                "{}\n{}",
+                pr.url,
+                crate::i18n::tr("Double-click to open in the browser")
+            ));
             // The branch's tip, local or on a remote.
             let target = self
                 .refs
@@ -1234,18 +1262,18 @@ pub(super) fn stash_menu_items(ui: &mut Ui, acts: &mut Vec<Action>, name: &str, 
         .clicked()
     {
         acts.push(Action::Ops {
-            label: format!("Apply {name}"),
+            label: crate::i18n::message("Apply {name}", &[("name", name)]),
             ops: ops(&[&["stash", "apply", "--index", name]]),
             refresh: Refresh::All,
         });
     }
     if ui
-        .add_enabled(idle, egui::Button::new("Pop"))
+        .add_enabled(idle, egui::Button::new(crate::i18n::tr("Pop")))
         .on_hover_text(crate::i18n::tr("Bring the changes back and drop the stash"))
         .clicked()
     {
         acts.push(Action::Ops {
-            label: format!("Pop {name}"),
+            label: crate::i18n::message("Pop {name}", &[("name", name)]),
             ops: ops(&[&["stash", "pop", "--index", name]]),
             refresh: Refresh::All,
         });
@@ -1381,9 +1409,13 @@ impl RepoTab {
                 if ui.button(crate::i18n::tr("Open terminal here")).clicked() {
                     acts.push(Action::NewTerminal { shell: None, cwd: Some(wt.path.clone()) });
                 }
-                if ui.button(crate::i18n::tr(super::reveal_label())).clicked() {
+                if ui.button(super::reveal_label()).clicked() {
                     let _ = open::that_detached(crate::desktop_integration::desktop_path(&wt.path));
                 }
+                if ui.button(crate::i18n::tr("Open in editor")).clicked() {
+                    acts.push(Action::OpenInEditor(wt.path.clone()));
+                }
+                widgets::open_with_menu(ui, &wt.path, None, acts);
                 if ui.button(crate::i18n::tr("Copy path")).clicked() {
                     ui.ctx().copy_text(crate::desktop_integration::desktop_path(&wt.path).display().to_string());
                 }
@@ -1422,7 +1454,7 @@ impl RepoTab {
                     ui.separator();
                     if ui.add_enabled(idle, egui::Button::new(crate::i18n::tr("Prune missing worktrees"))).clicked() {
                         acts.push(Action::Ops {
-                            label: "Prune worktrees".into(),
+                            label: crate::i18n::tr("Prune worktrees").into(),
                             ops: ops(&[&["worktree", "prune"]]),
                             refresh: Refresh::All,
                         });

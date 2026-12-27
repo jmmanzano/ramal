@@ -393,6 +393,14 @@ pub struct Settings {
     pub avatars: bool,
     /// Command that opens a folder or file in the user's editor.
     pub editor: String,
+    /// Start editors, merge tools and files with Windows programs when Ramal runs in WSL.
+    pub windows_apps: bool,
+    /// Tool for `git mergetool` (empty: Git's `merge.tool`).
+    pub merge_tool: String,
+    /// Editors offered in "Open with…".
+    pub editors: Vec<crate::desktop_integration::ExternalEditor>,
+    /// Programs that open files by extension or MIME type.
+    pub file_apps: Vec<crate::desktop_integration::FileApp>,
     /// Desktop notifications when a long operation ends while the window is in the background.
     pub notifications: bool,
     /// Ask GitHub every 12 hours whether a newer release exists.
@@ -442,6 +450,10 @@ impl Default for Settings {
             auto_fetch_minutes: 10,
             avatars: true,
             editor: "code".to_owned(),
+            windows_apps: false,
+            merge_tool: String::new(),
+            file_apps: Vec::new(),
+            editors: crate::desktop_integration::default_editors(),
             notifications: true,
             check_updates: true,
             update_channel: crate::update::UpdateChannel::Stable,
@@ -460,6 +472,65 @@ impl Default for Settings {
     }
 }
 
+/// The groups of the settings page, one per tab.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SettingsTab {
+    #[default]
+    General,
+    Appearance,
+    Branches,
+    Git,
+    Tools,
+    Ai,
+    Security,
+}
+
+impl SettingsTab {
+    pub(crate) const ALL: [Self; 7] = [
+        Self::General,
+        Self::Appearance,
+        Self::Branches,
+        Self::Git,
+        Self::Tools,
+        Self::Ai,
+        Self::Security,
+    ];
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::General => "General",
+            Self::Appearance => "Appearance",
+            Self::Branches => "Branches",
+            Self::Git => "Git",
+            Self::Tools => "Tools",
+            Self::Ai => "AI",
+            Self::Security => "Security",
+        }
+    }
+}
+
+/// A titled group inside a settings tab.
+pub(crate) fn section(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
+    let t = Tokens::get(ui.ctx());
+    ui.add_space(14.0);
+    ui.label(
+        RichText::new(crate::i18n::tr(title))
+            .font(crate::theme::semibold(12.0))
+            .color(t.text_dim),
+    );
+    ui.separator();
+    ui.add_space(4.0);
+    ui.push_id(title, body);
+}
+
+/// A text field with a fixed width, also inside a grid.
+fn field(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> egui::Response {
+    ui.add_sized(
+        [width, ui.spacing().interact_size.y],
+        egui::TextEdit::singleline(text).hint_text(crate::i18n::tr(hint)),
+    )
+}
+
 /// Portable global preferences. Machine-specific paths and identities stay on this machine.
 const NON_PORTABLE: &[&str] = &[
     "repository_git",
@@ -467,6 +538,9 @@ const NON_PORTABLE: &[&str] = &[
     "profiles",
     "shell",
     "editor",
+    "windows_apps",
+    "file_apps",
+    "editors",
     "wsl_integration",
 ];
 
@@ -586,16 +660,15 @@ impl Settings {
     pub(crate) fn ui(
         &mut self,
         ui: &mut Ui,
+        tab: SettingsTab,
         git_config: &mut crate::git_config::Editor,
         monitor: Option<MonitorResolution>,
     ) -> bool {
         let t = Tokens::get(ui.ctx());
         let before = self.clone();
-        egui::CollapsingHeader::new(crate::i18n::tr("INTERFACE"))
-            .id_salt("settings-section-0")
-            .default_open(false)
-            .show(ui, |ui| {
-        egui::Grid::new("settings-ui").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+        if tab == SettingsTab::General {
+            section(ui, "INTERFACE", |ui| {
+                egui::Grid::new("settings-ui").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
             ui.label(crate::i18n::tr("Language"));
             egui::ComboBox::from_id_salt("settings-language")
                 .selected_text(match self.language {
@@ -612,27 +685,6 @@ impl Settings {
             ui.end_row();
             ui.label(crate::i18n::tr("Zoom by resolution"));
             self.monitor_scale_ui(ui, monitor);
-            ui.end_row();
-            ui.label(crate::i18n::tr("Branch column width"));
-            slider(ui, &mut self.refs_width, 150.0..=2000.0, 10.0, SliderUnit::Suffix(" px"));
-            ui.end_row();
-            ui.label(crate::i18n::tr("Graph columns"));
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut self.show_author, crate::i18n::tr("Author"));
-                ui.checkbox(&mut self.show_date, crate::i18n::tr("Date"));
-                ui.checkbox(&mut self.show_hash, "Hash");
-            });
-            ui.end_row();
-            ui.label(crate::i18n::tr("Commit rows"));
-            ui.checkbox(&mut self.color_commit_rows, crate::i18n::tr("Colour row backgrounds"));
-            ui.end_row();
-            ui.label(crate::i18n::tr("Branch timeline"));
-            ui.checkbox(&mut self.show_branch_timeline, crate::i18n::tr("Enable branch timeline"));
-            ui.end_row();
-            ui.label(crate::i18n::tr("Avatars"));
-            ui.add_enabled(crate::enterprise::permissions(ui.ctx()).avatars, egui::Checkbox::new(&mut self.avatars, crate::i18n::tr("Load from GitHub, GitLab or Gravatar")))
-                .on_disabled_hover_text(crate::i18n::tr("Disabled by the enterprise policy."))
-                .on_hover_text(crate::i18n::tr("On a GitHub repository, its commit list says which account each author is; on GitLab, the host is asked by email. Other authors: an MD5 hash of the email goes to gravatar.com. Cached on disk."));
             ui.end_row();
             ui.label(crate::i18n::tr("Notifications"));
             ui.checkbox(&mut self.notifications, crate::i18n::tr("When a long operation ends in the background"));
@@ -680,25 +732,23 @@ impl Settings {
                 ui.end_row();
             }
         });
-
             });
+        }
 
-        egui::CollapsingHeader::new(crate::i18n::tr("GLOBAL BRANCH STYLES"))
-            .id_salt("settings-section-1")
-            .default_open(false)
-            .show(ui, |ui| {
+        if tab == SettingsTab::Branches {
+            section(ui, "GLOBAL BRANCH STYLES", |ui| {
                 crate::branch_styles::editor(ui, &mut self.branch_styles);
             });
+        }
 
-        egui::CollapsingHeader::new(crate::i18n::tr("GLOBAL BRANCH PRIORITIES"))
-            .id_salt("settings-branch-priorities")
-            .show(ui, |ui| {
+        if tab == SettingsTab::Branches {
+            section(ui, "GLOBAL BRANCH PRIORITIES", |ui| {
                 crate::branch_styles::priorities_editor(ui, &mut self.branch_priorities)
             });
+        }
 
-        egui::CollapsingHeader::new(crate::i18n::tr("GLOBAL BRANCH NAMES"))
-            .id_salt("settings-branch-names")
-            .show(ui, |ui| {
+        if tab == SettingsTab::Branches {
+            section(ui, "GLOBAL BRANCH NAMES", |ui| {
                 if let Some(rules) = crate::enterprise::branch_names(ui.ctx()) {
                     ui.label(crate::i18n::tr(
                         "Branch names are defined by the enterprise policy.",
@@ -710,26 +760,50 @@ impl Settings {
                     crate::branch_names::editor(ui, &mut self.branch_names)
                 }
             });
+        }
 
-        egui::CollapsingHeader::new(crate::i18n::tr("TASK LINKS"))
-            .id_salt("settings-section-2")
-            .default_open(false)
-            .show(ui, |ui| {
+        if tab == SettingsTab::Branches {
+            section(ui, "TASK LINKS", |ui| {
                 crate::task_links::editor(ui, &mut self.task_templates);
             });
+        }
 
-        egui::CollapsingHeader::new(crate::i18n::tr("THEMES"))
-            .id_salt("settings-section-3")
-            .default_open(false)
-            .show(ui, |ui| {
+        if tab == SettingsTab::Appearance {
+            section(ui, "DISPLAY", |ui| {
+                egui::Grid::new("settings-display").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+            ui.label(crate::i18n::tr("Branch column width"));
+            slider(ui, &mut self.refs_width, 150.0..=2000.0, 10.0, SliderUnit::Suffix(" px"));
+            ui.end_row();
+            ui.label(crate::i18n::tr("Graph columns"));
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut self.show_author, crate::i18n::tr("Author"));
+                ui.checkbox(&mut self.show_date, crate::i18n::tr("Date"));
+                ui.checkbox(&mut self.show_hash, "Hash");
+            });
+            ui.end_row();
+            ui.label(crate::i18n::tr("Commit rows"));
+            ui.checkbox(&mut self.color_commit_rows, crate::i18n::tr("Colour row backgrounds"));
+            ui.end_row();
+            ui.label(crate::i18n::tr("Branch timeline"));
+            ui.checkbox(&mut self.show_branch_timeline, crate::i18n::tr("Enable branch timeline"));
+            ui.end_row();
+            ui.label(crate::i18n::tr("Avatars"));
+            ui.add_enabled(crate::enterprise::permissions(ui.ctx()).avatars, egui::Checkbox::new(&mut self.avatars, crate::i18n::tr("Load from GitHub, GitLab or Gravatar")))
+                .on_disabled_hover_text(crate::i18n::tr("Disabled by the enterprise policy."))
+                .on_hover_text(crate::i18n::tr("On a GitHub repository, its commit list says which account each author is; on GitLab, the host is asked by email. Other authors: an MD5 hash of the email goes to gravatar.com. Cached on disk."));
+            ui.end_row();
+                });
+            });
+        }
+        if tab == SettingsTab::Appearance {
+            section(ui, "THEMES", |ui| {
                 self.themes(ui);
             });
+        }
 
-        egui::CollapsingHeader::new(crate::i18n::tr("GIT"))
-            .id_salt("settings-section-4")
-            .default_open(false)
-            .show(ui, |ui| {
-        egui::Grid::new("settings-git")
+        if tab == SettingsTab::Git {
+            section(ui, "GIT", |ui| {
+                egui::Grid::new("settings-git")
             .num_columns(2)
             .spacing([16.0, 8.0])
             .show(ui, |ui| {
@@ -756,7 +830,16 @@ impl Settings {
                     );
                 });
                 ui.end_row();
-                ui.label(crate::i18n::tr("Editor command"));
+            });
+                ui.add_space(8.0);
+                git_config.ui(ui);
+            });
+        }
+
+        if tab == SettingsTab::Tools {
+            section(ui, "EDITORS AND MERGE TOOL", |ui| {
+                egui::Grid::new("settings-editors").num_columns(2).spacing([16.0, 8.0]).show(ui, |ui| {
+                ui.label(crate::i18n::tr("Default editor"));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.editor)
                         .hint_text("code")
@@ -766,22 +849,75 @@ impl Settings {
                     "Run with a folder or file path, e.g. code, subl, idea",
                 ));
                 ui.end_row();
+                #[cfg(target_os = "linux")]
+                {
+                    if crate::desktop_integration::in_wsl() {
+                        ui.label("WSL");
+                        ui.checkbox(
+                            &mut self.windows_apps,
+                            crate::i18n::tr("Open editors and files with Windows programs"),
+                        )
+                        .on_hover_text(crate::i18n::tr(
+                            "Starts them through cmd.exe, so code, zed or notepad++ must be on the Windows PATH. Paths are converted with wslpath.",
+                        ));
+                        ui.end_row();
+                    }
+                }
+                ui.label(crate::i18n::tr("Merge tool"));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.merge_tool)
+                        .hint_text(crate::i18n::tr("merge.tool from Git"))
+                        .desired_width(200.0),
+                )
+                .on_hover_text(crate::i18n::tr(
+                    "Tool for git mergetool, e.g. meld, kdiff3, p4merge. Empty uses Git's merge.tool.",
+                ));
+                ui.end_row();
+                });
+                self.editor_list(ui);
             });
-        ui.add_space(8.0);
-        git_config.ui(ui);
+        }
+        if tab == SettingsTab::Tools {
+            section(ui, "FILE APPLICATIONS", |ui| {
+                ui.label(
+                    RichText::new(crate::i18n::tr(
+                        "Opens files by extension or MIME type with the program you choose. Other files use the system's default app.",
+                    ))
+                    .small()
+                    .color(t.text_faint),
+                );
+                let mut remove = None;
+                egui::Grid::new("settings-file-apps-grid")
+                    .num_columns(3)
+                    .spacing([8.0, 6.0])
+                    .show(ui, |ui| {
+                        for (i, rule) in self.file_apps.iter_mut().enumerate() {
+                            field(ui, &mut rule.pattern, "docx or application/pdf", 230.0);
+                            field(ui, &mut rule.command, "libreoffice --calc", 260.0);
+                            if ui.button(crate::i18n::tr("Remove")).clicked() {
+                                remove = Some(i);
+                            }
+                            ui.end_row();
+                        }
+                    });
+                if let Some(i) = remove {
+                    self.file_apps.remove(i);
+                }
+                if ui.button(crate::i18n::tr("Add rule")).clicked() {
+                    self.file_apps
+                        .push(crate::desktop_integration::FileApp::default());
+                }
             });
+        }
 
-        egui::CollapsingHeader::new(crate::i18n::tr("FORGE CLI SETUP"))
-            .id_salt("settings-forge-cli-setup")
-            .default_open(false)
-            .show(ui, |ui| {
+        if tab == SettingsTab::Git {
+            section(ui, "FORGE CLI SETUP", |ui| {
                 crate::forge_cli_setup::ui(ui, self.wsl_integration)
             });
+        }
 
-        egui::CollapsingHeader::new(crate::i18n::tr("AI COMMIT MESSAGES"))
-            .id_salt("settings-section-5")
-            .default_open(false)
-            .show(ui, |ui| {
+        if tab == SettingsTab::Ai {
+            section(ui, "AI COMMIT MESSAGES", |ui| {
                 ui.push_id("personal-ai-help", |ui| {
                     crate::ai_setup::ui(ui, self.wsl_integration);
                 });
@@ -946,10 +1082,10 @@ impl Settings {
                         });
                 }
             });
+        }
 
-        egui::CollapsingHeader::new(crate::i18n::tr("ENTERPRISE SECURITY"))
-            .id_salt("enterprise-security")
-            .show(ui, |ui| {
+        if tab == SettingsTab::Security {
+            section(ui, "ENTERPRISE SECURITY", |ui| {
                 enterprise_import_ui(ui, &t);
                 required_mail_ui(ui, &t);
                 ui.separator();
@@ -963,11 +1099,16 @@ impl Settings {
                 {
                     crate::enterprise_audit::export(ui.ctx(), path);
                 }
-                if ui.button(crate::i18n::tr("Copy audit public key")).clicked() {
+                if ui
+                    .button(crate::i18n::tr("Copy audit public key"))
+                    .clicked()
+                {
                     match crate::enterprise_audit::public_key() {
                         Ok(key) => {
                             ui.ctx().copy_text(key);
-                            ui.data_mut(|d| { d.remove::<String>(egui::Id::new("audit-key-error")); });
+                            ui.data_mut(|d| {
+                                d.remove::<String>(egui::Id::new("audit-key-error"));
+                            });
                         }
                         Err(error) => {
                             ui.data_mut(|d| d.insert_temp(egui::Id::new("audit-key-error"), error));
@@ -980,23 +1121,44 @@ impl Settings {
                         .set_file_name("verificador-auditoria.html")
                         .save_file()
                 {
-                    let result = std::fs::write(path, include_str!("../docs/verificador-auditoria.html"))
-                        .map(|_| ()).map_err(|e| e.to_string());
+                    let result =
+                        std::fs::write(path, include_str!("../docs/verificador-auditoria.html"))
+                            .map(|_| ())
+                            .map_err(|e| e.to_string());
                     ui.data_mut(|d| d.insert_temp(egui::Id::new("audit-html-save"), result));
                 }
-                if let Some(result) = ui.data(|d| d.get_temp::<Result<(), String>>(egui::Id::new("audit-html-save"))) {
+                if let Some(result) =
+                    ui.data(|d| d.get_temp::<Result<(), String>>(egui::Id::new("audit-html-save")))
+                {
                     match result {
-                        Ok(()) => { ui.small(crate::i18n::tr("HTML verifier saved.")); }
-                        Err(error) => { ui.colored_label(t.danger, error); }
+                        Ok(()) => {
+                            ui.small(crate::i18n::tr("HTML verifier saved."));
+                        }
+                        Err(error) => {
+                            ui.colored_label(t.danger, error);
+                        }
                     }
                 }
-                if let Some(error) = ui.data(|d| d.get_temp::<String>(egui::Id::new("audit-key-error"))) {
+                if let Some(error) =
+                    ui.data(|d| d.get_temp::<String>(egui::Id::new("audit-key-error")))
+                {
                     ui.colored_label(t.danger, crate::i18n::tr(&error));
                 }
                 if let Some(result) = crate::enterprise_audit::status() {
                     match result {
-                        Ok(message) => { ui.small(crate::i18n::tr(&message)); }
-                        Err(error) => { ui.colored_label(t.danger, format!("{} {}", crate::i18n::tr("Local audit error."), crate::i18n::tr(&error))); }
+                        Ok(message) => {
+                            ui.small(crate::i18n::tr(&message));
+                        }
+                        Err(error) => {
+                            ui.colored_label(
+                                t.danger,
+                                format!(
+                                    "{} {}",
+                                    crate::i18n::tr("Local audit error."),
+                                    crate::i18n::tr(&error)
+                                ),
+                            );
+                        }
                     }
                 }
                 if let Some(result) =
@@ -1072,11 +1234,10 @@ impl Settings {
                     crate::ai_setup::ui(ui, self.wsl_integration);
                 });
             });
+        }
 
-        egui::CollapsingHeader::new(crate::i18n::tr("TERMINAL"))
-            .id_salt("settings-section-6")
-            .default_open(false)
-            .show(ui, |ui| {
+        if tab == SettingsTab::Tools {
+            section(ui, "TERMINAL", |ui| {
                 egui::Grid::new("settings-term")
                     .num_columns(2)
                     .spacing([16.0, 8.0])
@@ -1087,7 +1248,7 @@ impl Settings {
                             .iter()
                             .find(|s| s.program == self.shell)
                             .map(|s| s.label.clone())
-                            .unwrap_or_else(|| "System default".to_owned());
+                            .unwrap_or_else(|| crate::i18n::tr("System default").to_owned());
                         egui::ComboBox::from_id_salt("settings-shell")
                             .selected_text(current)
                             .show_ui(ui, |ui| {
@@ -1116,11 +1277,10 @@ impl Settings {
                         ui.end_row();
                     });
             });
+        }
 
-        egui::CollapsingHeader::new(crate::i18n::tr("IDENTITIES"))
-            .id_salt("settings-section-7")
-            .default_open(false)
-            .show(ui, |ui| {
+        if tab == SettingsTab::Git {
+            section(ui, "IDENTITIES", |ui| {
                 ui.label(
                     RichText::new(crate::i18n::tr(
                         "Name and email pairs you can apply to a repository from its commit box.",
@@ -1158,11 +1318,55 @@ impl Settings {
                     self.profiles.push(Profile::default());
                 }
             });
+        }
         *self != before
     }
 }
 
 impl Settings {
+    /// The editors offered in "Open with…". The marked one is the default editor.
+    fn editor_list(&mut self, ui: &mut Ui) {
+        ui.add_space(8.0);
+        ui.label(crate::i18n::tr("Editors offered in “Open with…”"));
+        let mut remove = None;
+        egui::Grid::new("settings-editor-list")
+            .num_columns(4)
+            .spacing([8.0, 6.0])
+            .show(ui, |ui| {
+                ui.label(crate::i18n::tr("Default"));
+                ui.label(crate::i18n::tr("Name"));
+                ui.label(crate::i18n::tr("Command"));
+                ui.end_row();
+                for (i, entry) in self.editors.iter_mut().enumerate() {
+                    let default = !entry.command.is_empty() && self.editor == entry.command;
+                    if ui
+                        .radio(default, "")
+                        .on_hover_text(crate::i18n::tr("Use as the default editor"))
+                        .clicked()
+                        && !entry.command.trim().is_empty()
+                    {
+                        self.editor = entry.command.clone();
+                    }
+                    field(ui, &mut entry.name, "Name", 180.0);
+                    // Editing the default editor's command keeps it the default.
+                    if field(ui, &mut entry.command, "Command", 240.0).changed() && default {
+                        self.editor = entry.command.clone();
+                    }
+                    if ui.button(crate::i18n::tr("Remove")).clicked() {
+                        remove = Some(i);
+                    }
+                    ui.end_row();
+                }
+            });
+        if let Some(i) = remove {
+            self.editors.remove(i);
+        }
+        if ui.button(crate::i18n::tr("Add editor")).clicked() {
+            self.editors
+                .push(crate::desktop_integration::ExternalEditor::default());
+        }
+    }
+
     fn cli_models(&mut self, ui: &mut Ui) {
         let copilot = self.commit_ai.provider == crate::commit_ai::Provider::Copilot;
         let model = if copilot {

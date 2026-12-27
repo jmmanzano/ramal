@@ -13,7 +13,7 @@ Zoom by resolution	Zoom por resolución
 Current monitor: {resolution}	Monitor actual: {resolution}
 Add current resolution	Añadir resolución actual
 Current monitor resolution unavailable	No se ha podido detectar la resolución del monitor actual
-In Settings › Interface, use Add current resolution to save a zoom percentage for the monitor showing Ramal. Move the window to another monitor to add its resolution. Screens without a profile use Default zoom.	En Configuración › Interfaz, pulsa Añadir resolución actual para guardar un porcentaje de zoom para el monitor donde está Ramal. Mueve la ventana a otro monitor para añadir su resolución. Las pantallas sin perfil usan el Zoom predeterminado.
+In Settings › General, use Add current resolution to save a zoom percentage for the monitor showing Ramal. Move the window to another monitor to add its resolution. Screens without a profile use Default zoom.	En Configuración › General, pulsa Añadir resolución actual para guardar un porcentaje de zoom para el monitor donde está Ramal. Mueve la ventana a otro monitor para añadir su resolución. Las pantallas sin perfil usan el Zoom predeterminado.
 Branch column width	Anchura de la columna de ramas
 Graph columns	Columnas del gráfico
 Commit rows	Filas de commits
@@ -305,7 +305,7 @@ Copy the selection	Copiar la selección
 Open, create or clone a repository from the start page; recent ones are listed there.	Abre, crea o clona un repositorio desde la página inicial; allí aparecen los recientes.
 One tab per repository. Changes made elsewhere (editor, terminal) show up by themselves.	Una pestaña por repositorio. Los cambios hechos en otros programas (editor, terminal) aparecen automáticamente.
 Right-click a tab to give it its own icon and highlight colour.	Haz clic derecho en una pestaña para asignarle un icono y un color.
-Settings › Themes: four code styles, or a VS Code theme imported from your VS Code, which colours the whole window. The palette icon switches between Dark, Medium Gray and Light.	Configuración › Temas: cuatro estilos de código o un tema importado de VS Code que colorea toda la ventana. El icono de la paleta cambia entre oscuro, gris medio y claro.
+Settings › Appearance › Themes: four code styles, or a VS Code theme imported from your VS Code, which colours the whole window. The palette icon switches between Dark, Medium Gray and Light.	Configuración › Apariencia › Temas: cuatro estilos de código o un tema importado de VS Code que colorea toda la ventana. El icono de la paleta cambia entre oscuro, gris medio y claro.
 Drag a tab along the strip to reorder the tabs.	Arrastra una pestaña por la barra para cambiar su orden.
 Every branch with its pill on its latest commit: solid for the checked-out one, a laptop when it is local, a cloud when a remote has it.	Cada rama tiene una etiqueta en su último commit: sólida si está extraída, con un portátil si es local y una nube si existe en un remoto.
 Double-click a pill to check that branch out; hover +N to see every branch of the commit, and right-click any of them.	Haz doble clic en una etiqueta para hacer checkout de la rama; sitúa el puntero sobre +N para ver las ramas del commit y haz clic derecho en cualquiera de ellas.
@@ -607,7 +607,7 @@ Public key copied.	Clave pública copiada.
 This file is not an OpenSSH public key.	Este archivo no contiene una clave pública OpenSSH.
 Key filename	Nombre del archivo de la clave
 Comment	Comentario
-Create Ed25519 key	Crear clave Ed25519
+Create RSA 4096 key	Crear clave RSA 4096
 Click the terminal and enter a passphrase when asked. ssh-keygen creates the key in this environment.	Haz clic en el terminal e introduce una frase de protección cuando se solicite. ssh-keygen creará la clave en este entorno.
 Key generation process ended. Refresh public keys to inspect the result.	El proceso de creación ha terminado. Actualiza las claves públicas para comprobar el resultado.
 Close key terminal	Cerrar terminal de claves
@@ -820,7 +820,7 @@ Use default ({name})	Usar predeterminada ({name})
 Use default (none configured)	Usar predeterminada (ninguna configurada)
 When cherry-picking a commit, keep “Include source commit reference” checked to append a link to the original commit. Clear it to omit the reference.	Al aplicar cherry-pick a un commit, mantén marcada «Incluir referencia al commit de origen» para añadir un enlace al commit original. Desmárcala para omitir la referencia.
 Settings and repository settings are organised into collapsible sections; open a section to change its options.	Los ajustes generales y del repositorio se organizan en bloques plegables; abre uno para cambiar sus opciones.
-In Settings › Task links, add a URL template and mark Default for repositories to use it in repositories that inherit the default. In Repository settings › Repository task links, choose Use default, a specific template or None, then save. Right-click a branch to open its task.	En Ajustes › Enlaces a tareas, añade una plantilla de URL y marca Predeterminada para los repositorios para usarla en los repositorios que hereden la predeterminada. En Configuración del repositorio › Enlaces a tareas del repositorio, elige Usar predeterminada, una plantilla concreta o Ninguna y guarda. Haz clic derecho en una rama para abrir su tarea.
+In Settings › Branches › Task links, add a URL template and mark Default for repositories to use it in repositories that inherit the default. In Repository settings › Repository task links, choose Use default, a specific template or None, then save. Right-click a branch to open its task.	En Ajustes › Ramas › Enlaces a tareas, añade una plantilla de URL y marca Predeterminada para los repositorios para usarla en los repositorios que hereden la predeterminada. En Configuración del repositorio › Enlaces a tareas del repositorio, elige Usar predeterminada, una plantilla concreta o Ninguna y guarda. Haz clic derecho en una rama para abrir su tarea.
 In Repository settings › Repository author colours, enable Colour commits by author. Check an author and click their colour to pick a preset or a custom colour. Authors without a configured colour use the graph colour.	En Configuración del repositorio › Colores de autores del repositorio, activa Colorear commits por autor. Marca un autor y pulsa su color para elegir uno de la paleta o un color personalizado. Los autores sin color configurado usan el color del gráfico.
 Enable AI commit messages in Settings and choose Ollama, Codex CLI, GitHub Copilot CLI or Claude Code CLI. Configure Ollama's server and model, or install and sign in to the chosen CLI. Click Refresh models to query the Codex or Copilot CLI and choose a model, or enter one manually. Click the sparkle beside Commit to generate a summary and description from staged changes; Ramal fills both fields directly and asks before replacing existing text. CLI providers run in a temporary empty directory with execution restricted; Claude Code runs in print mode with tools disabled; the staged diff is sent to the selected provider. Copilot CLI stores its local session history in its usual data directory.	Activa los mensajes de commit con IA en Ajustes y elige Ollama, Codex CLI, GitHub Copilot CLI o Claude Code CLI. Configura el servidor y modelo de Ollama o instala e inicia sesión en la CLI elegida. Pulsa Actualizar modelos para consultar la CLI de Codex o Copilot y elegir un modelo, o introdúcelo manualmente. Con Claude Code CLI, deja el modelo vacío para usar el predeterminado de Claude Code o escribe un alias como sonnet u opus. Pulsa el icono de destellos junto a Commit para generar un resumen y una descripción a partir de los cambios preparados; Ramal rellena ambos campos y pregunta antes de sustituir texto existente. Los proveedores CLI se ejecutan en un directorio temporal vacío con ejecución restringida; Claude Code se ejecuta en modo de impresión con las herramientas desactivadas; el diff preparado se envía al proveedor elegido. Copilot CLI guarda su historial local en su directorio habitual de datos.
 On New tab, assign labels to recent repositories. Right-click a label heading to open or close all its repositories and choose a shared icon and colour. If several labels have a style, the first in label order takes precedence; without a styled label, the individual style is shown. Closing respects editor protection and skips busy repositories.	En Nueva pestaña, asigna etiquetas a los repositorios recientes. Haz clic derecho en la cabecera de una etiqueta para abrir o cerrar todos sus repositorios y elegir un icono y color compartidos. Si varias etiquetas tienen estilo, prevalece la primera según su orden; si ninguna tiene estilo, se muestra el estilo individual. El cierre respeta la protección del editor y omite los repositorios ocupados.
@@ -837,7 +837,7 @@ Using global branch priorities.	Se usan las prioridades globales de ramas.
 Save repository priorities	Guardar prioridades del repositorio
 Restore default priorities	Restaurar prioridades predeterminadas
 First matching pattern has priority. * matches any text, including /. Unmatched branches come last.	El primer patrón coincidente tiene prioridad. * coincide con cualquier texto, incluida /. Las ramas sin coincidencia van al final.
-In Settings › Global branch priorities, order branch name patterns to choose which branch owns shared history in the branch timeline. In Repository settings › Repository branch priorities, enable and save a separate list to override the global one.	En Ajustes › Prioridades globales de ramas, ordena los patrones de nombres para elegir qué rama ocupa el historial compartido en la vista de ramas. En Configuración del repositorio › Prioridades de ramas del repositorio, activa y guarda una lista propia para sustituir la global.
+In Settings › Branches › Global branch priorities, order branch name patterns to choose which branch owns shared history in the branch timeline. In Repository settings › Repository branch priorities, enable and save a separate list to override the global one.	En Ajustes › Ramas › Prioridades globales de ramas, ordena los patrones de nombres para elegir qué rama ocupa el historial compartido en la vista de ramas. En Configuración del repositorio › Prioridades de ramas del repositorio, activa y guarda una lista propia para sustituir la global.
 IMPORT, EXPORT AND RESET	IMPORTAR, EXPORTAR Y RESTABLECER
 Exported preferences can contain task URLs and AI instructions. Machine paths, Git identities and repository settings are excluded.	Las preferencias exportadas pueden contener direcciones de tareas e instrucciones para IA. Se excluyen las rutas del equipo, las identidades Git y la configuración de los repositorios.
 Export settings	Exportar configuración
@@ -852,7 +852,7 @@ Settings updated.	Configuración actualizada.
 Reset repository settings	Restablecer configuración del repositorio
 Reset repository settings?	¿Restablecer la configuración del repositorio?
 This removes repository styles, priorities, author colours, task link selection and Git/SSH overrides. Global settings will apply. Restart Ramal to apply Git and SSH changes.	Se eliminarán los estilos, prioridades, colores de autores, selección de enlace a tareas y ajustes de Git/SSH del repositorio. Se aplicará la configuración global. Reinicia Ramal para aplicar los cambios de Git y SSH.
-In Settings › Import, export and reset, export or import portable global preferences as JSON, or restore global defaults. Repository settings has a separate reset for its styles, priorities, author colours, task link and Git/SSH overrides. Both resets ask for confirmation.	En Ajustes › Importar, exportar y restablecer puedes exportar o importar preferencias globales portables en JSON, o restablecer los valores globales. La configuración del repositorio tiene un reinicio independiente de estilos, prioridades, colores de autores, enlace a tareas y ajustes de Git/SSH. Ambos reinicios solicitan confirmación.
+In Settings › General › Import, export and reset, export or import portable global preferences as JSON, or restore global defaults. Repository settings has a separate reset for its styles, priorities, author colours, task link and Git/SSH overrides. Both resets ask for confirmation.	En Ajustes › General › Importar, exportar y restablecer puedes exportar o importar preferencias globales portables en JSON, o restablecer los valores globales. La configuración del repositorio tiene un reinicio independiente de estilos, prioridades, colores de autores, enlace a tareas y ajustes de Git/SSH. Ambos reinicios solicitan confirmación.
 Could not find the home directory	No se pudo encontrar el directorio personal
 Git config changed on disk. Close and reopen it before saving.	La configuración de Git ha cambiado en disco. Ciérrala y vuelve a abrirla antes de guardar.
 Git config saved; newer edits are not saved.	Configuración de Git guardada; hay cambios posteriores sin guardar.
@@ -891,7 +891,7 @@ Staged changes changed before sending; review them again.	Los cambios preparados
 The enterprise destination changed; review the request again.	El destino empresarial ha cambiado. Revisa de nuevo la solicitud.
 Preparing or generating the enterprise commit message…	Preparando o generando el mensaje de commit empresarial…
 Enterprise AI checks the company policy and asks before sending the diff.	La IA empresarial comprueba la política de empresa y pide confirmación antes de enviar el diff.
-In Settings › Enterprise security, import an enterprise JSON policy and restart Ramal. The policy defines allowed features, optional branch names and approved company AI providers. Review the provider and staged diff before sending.	En Configuración › Seguridad empresarial, importa una política JSON y reinicia Ramal. La política define las funciones permitidas, los nombres de rama opcionales y los proveedores de IA corporativos. Revisa el proveedor y el diff preparado antes de enviar.
+In Settings › Security, import an enterprise JSON policy and restart Ramal. The policy defines allowed features, optional branch names and approved company AI providers. Review the provider and staged diff before sending.	En Configuración › Seguridad, importa una política JSON y reinicia Ramal. La política define las funciones permitidas, los nombres de rama opcionales y los proveedores de IA corporativos. Revisa el proveedor y el diff preparado antes de enviar.
 Go to current commit	Ir al commit actual
 A house marks the current commit. Use the floating house button to return to it when it is loaded.	Una casa señala el commit actual. Usa el botón flotante de la casa para volver a él cuando esté cargado.
 Same commit on both branches	El mismo commit en ambas ramas
@@ -1194,7 +1194,7 @@ Unsigned JSON policies are intended for local use.	Las políticas JSON sin firma
 The signed-in Codex email is checked against these patterns.	El correo de la cuenta conectada de Codex se comprueba con estos patrones.
 The public key differs from the trusted key.	La clave pública difiere de la clave de confianza.
 A trusted enterprise key is already installed.	Ya hay una clave empresarial de confianza instalada.
-In Settings › Enterprise security, use JWT / RPOL for signed policies or JSON for local unsigned policies. Verify the public key fingerprint with your administrator before trusting it. Review the provider and staged diff before sending.	En Configuración › Seguridad empresarial, usa JWT / RPOL para políticas firmadas o JSON para políticas locales sin firma. Verifica la huella de la clave pública con tu administrador antes de confiar en ella. Revisa el proveedor y el diff preparado antes de enviar.
+In Settings › Security, use JWT / RPOL for signed policies or JSON for local unsigned policies. Verify the public key fingerprint with your administrator before trusting it. Review the provider and staged diff before sending.	En Configuración › Seguridad, usa JWT / RPOL para políticas firmadas o JSON para políticas locales sin firma. Verifica la huella de la clave pública con tu administrador antes de confiar en ella. Revisa el proveedor y el diff preparado antes de enviar.
 Import an RPOL file to load its signed policy and public key together. Company AI email patterns are checked against the signed-in Codex account. Repository tabs show the associated company.	Importa un archivo RPOL para cargar juntos la política firmada y su clave pública. Los patrones de correo de IA se comparan con la cuenta conectada de Codex. Las pestañas de repositorio muestran la empresa asociada.
 Enterprise settings updated.	Configuración empresarial actualizada.
 Local enterprise audit	Auditoría empresarial local
@@ -1208,7 +1208,7 @@ Export a local audit file in Enterprise security to review signed policy observa
 Records startup, shutdown and policy changes. Local records can be deleted or replaced by the user.	Registra la apertura, el cierre y los cambios de política. El usuario puede borrar o sustituir los registros locales.
 Save HTML verifier…	Guardar verificador HTML…
 HTML verifier saved.	Verificador HTML guardado.
-In Settings › Enterprise security, open an RPOL file and verify its public key fingerprint with your administrator. If the policy requires an email, enter it before working. The email is included in the local audit.	En Configuración › Seguridad empresarial, abre un RPOL y verifica su huella con tu administrador. Si la política exige un correo, introdúcelo antes de trabajar. El correo se incluye en la auditoría local.
+In Settings › Security, open an RPOL file and verify its public key fingerprint with your administrator. If the policy requires an email, enter it before working. The email is included in the local audit.	En Configuración › Seguridad, abre un RPOL y verifica su huella con tu administrador. Si la política exige un correo, introdúcelo antes de trabajar. El correo se incluye en la auditoría local.
 Required email	Correo obligatorio
 Enter your required email to use Ramal.	Introduce tu correo para utilizar Ramal.
 Enterprise security	Seguridad empresarial
@@ -1223,7 +1223,7 @@ An enterprise policy can allow only repositories with authorised remotes, or als
 Update channel	Canal de actualizaciones
 Stable	Estable
 Latest, including release candidates	Más reciente, incluidas las candidatas
-Settings › Updates: choose the stable channel or the latest channel, which also includes release candidates. Changing the channel checks again when updates are enabled.	En Ajustes › Actualizaciones, elige el canal estable o el más reciente, que también incluye candidatas. Al cambiar de canal se realiza otra consulta si las actualizaciones están activadas.
+Settings › General › Updates: choose the stable channel or the latest channel, which also includes release candidates. Changing the channel checks again when updates are enabled.	En Ajustes › General › Actualizaciones, elige el canal estable o el más reciente, que también incluye candidatas. Al cambiar de canal se realiza otra consulta si las actualizaciones están activadas.
 Reset	RESTABLECER
 Create pull request	Crear pull request
 Install Claude Code with the official installer, then start claude in a terminal and sign in with /login.	Instala Claude Code con el instalador oficial, luego ejecuta claude en una terminal e inicia sesión con /login.
@@ -1236,3 +1236,156 @@ Signed in ({method})	Sesión iniciada ({method})
 Claude Code default	Predeterminado de Claude Code
 Other model or alias	Otro modelo o alias
 Could not read {program} sign-in status.	No se pudo leer el estado de inicio de sesión de {program}.
+Editor preset	Preset de editor
+Choose…	Elegir…
+Open editors and files with Windows programs	Abrir editores y archivos con programas de Windows
+Starts them through cmd.exe, so code, zed or notepad++ must be on the Windows PATH. Paths are converted with wslpath.	Se inician con cmd.exe; code, zed o notepad++ deben estar en el PATH de Windows. Las rutas se convierten con wslpath.
+Merge tool	Mergeador externo
+merge.tool from Git	merge.tool de Git
+Tool for git mergetool, e.g. meld, kdiff3, p4merge. Empty uses Git's merge.tool.	Herramienta para git mergetool, p. ej. meld, kdiff3 o p4merge. Vacío usa merge.tool de Git.
+FILE APPLICATIONS	APLICACIONES POR TIPO DE ARCHIVO
+Opens files by extension or MIME type with the program you choose. Other files use the system's default app.	Abre archivos por extensión o tipo MIME con el programa que elijas. Los demás usan la aplicación predeterminada del sistema.
+docx or application/pdf	docx o application/pdf
+libreoffice --calc	libreoffice --calc
+External merge tool	Mergeador externo
+Resolve this file with the merge tool, in its own window	Resolver este archivo con el mergeador, en su propia ventana
+In Settings › Tools, choose the default editor and the editors that Open with… offers. In WSL, turn on Windows programs to open editors and files from Windows. File applications open a file type with the program you choose, by extension or MIME type; other files use the system's default app. In the conflict editor, External merge tool runs git mergetool in its own window.	En Configuración › Herramientas, elige el editor predeterminado y los editores que ofrece «Abrir con…». En WSL, activa los programas de Windows para abrir editores y archivos desde Windows. Las aplicaciones por tipo de archivo abren un tipo con el programa que elijas, por extensión o tipo MIME; los demás archivos usan la aplicación predeterminada del sistema. En el editor de conflictos, Mergeador externo ejecuta git mergetool en su propia ventana.
+Upstream ({ref})	Rama de destino ({ref})
+Your commit ({ref})	Tu commit ({ref})
+Ours ({ref})	Nuestro ({ref})
+Theirs ({ref})	Suyo ({ref})
+Conflict {number} of {total}	Conflicto {number} de {total}
+{done} of {total} resolved	{done} de {total} resueltos
+(nothing)	(vacío)
+Commit {hash} is not in the loaded history	El commit {hash} no está en el historial cargado
+Rebase {branch} onto {target}	Rebase de {branch} sobre {target}
+Replays {branch}'s {commits} on top of {target}	Vuelve a aplicar {commits} de {branch} sobre {target}
+Merge {target} into {branch}	Merge de {target} en {branch}
+A merge commit joins the two	Un commit de merge une ambas ramas
+Reset {branch} to {target}	Reset de {branch} a {target}
+Moves {branch} to {target}, leaving out its {commits}; Undo brings them back	Mueve {branch} a {target} y deja fuera {commits}; Deshacer los recupera
+Checkout {target}	Checkout de {target}
+Fast-forward {branch} to {target}	Fast-forward de {branch} a {target}
+Checkout {branch} at {target}	Checkout de {branch} en {target}
+Edit the message of {hash}	Editar el mensaje de {hash}
+Drop {hash}	Eliminar {hash}
+Move {hash} up	Subir {hash}
+Move {hash} down	Bajar {hash}
+Push {branch} to {remote}	Push de {branch} a {remote}
+Undo {operation}	Deshacer {operation}
+Redo {operation}	Rehacer {operation}
+Background fetch	Fetch en segundo plano
+Added {pattern} to .gitignore	Se ha añadido {pattern} a .gitignore
+Ignore {pattern}	Ignorar {pattern}
+Update {branch}	Actualizar {branch}
+Create {kind}	Crear {kind}
+Interactive rebase onto {target}	Rebase interactivo sobre {target}
+Undo {operation} (Ctrl+Z)	Deshacer {operation} (Ctrl+Z)
+Redo {operation} (Ctrl+Y)	Rehacer {operation} (Ctrl+Y)
+Fetch all remotes (git fetch --all --prune)	Fetch de todos los remotos (git fetch --all --prune)
+Last fetched {time} ago	Último fetch hace {time}
+{operation} in progress	{operation} en curso
+Abort {operation}	Abortar {operation}
+Merge tool for {path}	Mergeador externo para {path}
+Set identity	Cambiar identidad
+{operation}: sign-in needed	{operation}: hay que iniciar sesión
+{operation}: done	{operation}: hecho
+{operation} failed: {error}	{operation} ha fallado: {error}
+Commit	Commit
+Amend	Enmendar
+Prune worktrees	Depurar worktrees
+Pop	Recuperar
+Pull	Pull
+Blame	Blame
+Confirm	Confirmar
+Committed by {author} · {date}	Commit de {author} · {date}
+Only what {target} changed since they diverged	Solo lo que cambió {target} desde que divergieron
+All conflicts resolved: commit to finish.	Todos los conflictos resueltos: haz commit para terminar.
+Fix the conflicted files, mark them resolved, then commit.	Corrige los archivos en conflicto, márcalos como resueltos y haz commit.
+Summary is {length} characters; 50–72 reads best	El resumen tiene {length} caracteres; se lee mejor entre 50 y 72
+No branches	No hay ramas
+Load older commits…	Cargar commits anteriores…
+Remote: {hash}	Remoto: {hash}
+Revert {hash}	Revert de {hash}
+Tip commit by {author} · {date}	Último commit de {author} · {date}
+Double-click a pill to check it out	Haz doble clic en una etiqueta para cambiar a ella
+Push tag {tag}	Push de la etiqueta {tag}
+Not tracking a remote branch	No sigue ninguna rama remota
+{upstream} was deleted on the remote	{upstream} se eliminó en el remoto
+Tracks {upstream}	Sigue a {upstream}
+Checked out in worktree {path}	Activa en el worktree {path}
+Double-click to open it	Haz doble clic para abrirlo
+Double-click to check out	Haz doble clic para cambiar a ella
+Fetch {remote}	Fetch de {remote}
+Double-click to open in the browser	Haz doble clic para abrirlo en el navegador
+Apply {name}	Aplicar {name}
+Pop {name}	Recuperar {name}
+(new file)	(archivo nuevo)
+(deleted)	(eliminado)
+Stage this hunk. Click lines to stage only some of them (Shift+click for a range).	Preparar este bloque. Haz clic en líneas para preparar solo algunas (Mayús+clic para un rango).
+Unstage this hunk. Click lines to unstage only some of them (Shift+click for a range).	Retirar este bloque. Haz clic en líneas para retirar solo algunas (Mayús+clic para un rango).
+Throw away this hunk's changes (Ctrl+Z brings them back).	Descartar los cambios de este bloque (Ctrl+Z los recupera).
+Create branch {name}	Crear rama {name}
+Create tag {name}	Crear etiqueta {name}
+Rename {old} to {new}	Renombrar {old} a {new}
+Remote {name}	Remoto {name}
+Cherry-pick {hash}	Cherry-pick de {hash}
+These commits include merges, which this editor would flatten. Use git rebase -i --rebase-merges in the terminal.	Estos commits incluyen merges que este editor aplanaría. Usa git rebase -i --rebase-merges en el terminal.
+Keep at least one commit (or reset the branch instead).	Conserva al menos un commit (o haz reset de la rama).
+A reworded commit needs a message.	Un commit con el mensaje editado necesita un mensaje.
+↓ into the commit below	↓ en el commit de abajo
+Interactive rebase · {branch} onto {target}	Rebase interactivo · {branch} sobre {target}
+Commits: {count}, newest on top · Ctrl+Z undoes the rebase	Commits: {count}, el más reciente arriba · Ctrl+Z deshace el rebase
+Pick	Pick
+Reword	Reword
+Fixup	Fixup
+Click: this commit's changes to the file	Clic: cambios de este commit en el archivo
+Double-click: show the commit in the graph	Doble clic: mostrar el commit en el grafo
+{author} · {time}	{author} · {time}
+Click to show the commit	Haz clic para mostrar el commit
+Open a git repository	Abrir un repositorio Git
+Choose a folder for the new repository	Elige una carpeta para el repositorio nuevo
+Clone into	Clonar en
+Those credentials were refused.	Se han rechazado las credenciales.
+This repository needs you to sign in.	Este repositorio requiere iniciar sesión.
+Trust this host?	¿Confiar en este servidor?
+SSH asks for your key's passphrase	SSH pide la frase de contraseña de tu clave
+Command palette (Ctrl+P)	Paleta de comandos (Ctrl+P)
+Manual and keyboard shortcuts (F1)	Manual y atajos de teclado (F1)
+VS Code theme: {name}	Tema de VS Code: {name}
+v{version} available	v{version} disponible
+ramal {version} is out (you have {current}).	Ya está disponible ramal {version} (tienes {current}).
+Cloning into {path}…	Clonando en {path}…
+Clone failed: {error}	Falló el clonado: {error}
+Add ‘{tag}’	Añadir «{tag}»
+Theme: {name}	Tema: {name}
+General	General
+Appearance	Apariencia
+Git	Git
+Tools	Herramientas
+AI	IA
+Security	Seguridad
+DISPLAY	VISUALIZACIÓN
+EDITORS AND MERGE TOOL	EDITORES Y MERGEADOR
+Default editor	Editor predeterminado
+Editors offered in “Open with…”	Editores que ofrece «Abrir con…»
+Default	Predeterminado
+Command	Comando
+Use as the default editor	Usar como editor predeterminado
+Add editor	Añadir editor
+Open with…	Abrir con…
+Open in {editor}	Abrir en {editor}
+{action} · {path}	{action} · {path}
+as {name} <{email}>	como {name} <{email}>
+conflict	conflicto
+conflicts	conflictos
+staged	preparados
+unstaged	sin preparar
+1 commit	1 commit
+{count} commits	{count} commits
+{branch} and {target} have diverged: {here} only on {branch}, {there} only on {target}.	{branch} y {target} han divergido: {here} solo en {branch} y {there} solo en {target}.
+Nothing to rebase: {name} already contains every commit of this branch	No hay nada que rebasar: {name} ya contiene todos los commits de esta rama
+Interactive rebase: {error}	Rebase interactivo: {error}
+Your changes didn't apply cleanly on top: fix the files marked as conflicted in Changes. They are kept in the stash as well.	Tus cambios no se han podido aplicar limpiamente: corrige los archivos en conflicto en Cambios. También se conservan en el stash.
+Cannot update {branch}: no valid upstream configured	No se puede actualizar {branch}: no tiene un upstream válido
+Could not open path	No se pudo abrir la ruta

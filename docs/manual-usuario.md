@@ -78,7 +78,7 @@ Con **Preparar el merge sin confirmar**, Git modifica los archivos y el área de
 
 ### Vista horizontal de ramas
 
-Activa **Ajustes → Interfaz → Vista de ramas** y selecciona la vista **Ramas** en el centro. La rueda desplaza la línea temporal horizontalmente; las flechas izquierda y derecha recorren commits y las de arriba y abajo siguen conexiones entre ramas. Al elegir una rama en el panel izquierdo, el gráfico busca su punta y carga historia adicional si es necesario. Un anillo adicional indica tags: pasa el puntero para verlos.
+Activa **Ajustes → Apariencia → Vista de ramas** y selecciona la vista **Ramas** en el centro. La rueda desplaza la línea temporal horizontalmente; las flechas izquierda y derecha recorren commits y las de arriba y abajo siguen conexiones entre ramas. Al elegir una rama en el panel izquierdo, el gráfico busca su punta y carga historia adicional si es necesario. Un anillo adicional indica tags: pasa el puntero para verlos.
 
 ![Vista horizontal de ramas con el tema claro](../assets/screenshots/historial-ramas.png)
 
@@ -146,6 +146,8 @@ Para fusionar una solicitud abierta de GitHub o Gitea, abre **Detalles de la pul
 
 ## Conflictos y operaciones avanzadas
 
+En el editor de conflictos, **Mergeador externo** resuelve el archivo con `git mergetool` en su propia ventana. Elige la herramienta en **Ajustes → Herramientas → Mergeador externo**; si está vacío, se usa `merge.tool` de Git.
+
 Cuando un merge, rebase, cherry-pick o revert encuentra conflictos, Ramal muestra un aviso y ofrece abortar la operación. Abre un archivo en conflicto para ver el editor de tres paneles: los dos lados y el resultado editable. Para cada conflicto puedes elegir **Nuestro**, **Suyo** o **Ambos**, o elegir un lado para todo el archivo. Revisa y guarda el resultado, marca el archivo como resuelto y utiliza la acción disponible para continuar o finalizar la operación.
 
 El rebase interactivo permite ordenar commits y elegir `pick`, `reword`, `squash`, `fixup` o `drop`. El más reciente aparece arriba. Reescribir commits publicados puede afectar al trabajo de otras personas; revisa la operación y los avisos antes de continuar. Un `reset --hard` modifica el árbol de trabajo, por lo que Ramal solicita confirmación.
@@ -159,7 +161,7 @@ El rebase interactivo permite ordenar commits y elegir `pick`, `reword`, `squash
 
 ## Mensajes de commit con IA
 
-1. Abre **Ajustes → Mensajes de commit con IA** y activa la función.
+1. Abre **Ajustes → IA** y activa la función.
 2. Selecciona Ollama, Codex CLI, GitHub Copilot CLI o Claude Code CLI. Para Ollama, configura la URL y un modelo instalado. Para las CLI, instala la herramienta e inicia sesión en ella. Ramal consulta los modelos disponibles; si no puede cargar la lista, permite escribir el nombre manualmente.
 3. Elige idioma, formato, instrucciones opcionales y tiempo límite. Prepara los cambios que quieras incluir.
 4. Pulsa el icono de destellos junto a **Commit**. Ramal genera resumen y descripción y los coloca en sus campos; pide confirmación si ya contienen texto. Revisa ambos campos antes de crear el commit.
@@ -174,7 +176,7 @@ En **Ajustes** puedes cambiar idioma, tema, zoom, columnas del gráfico, avatare
 
 Para ajustar el zoom según el monitor, abre **Configuración → Interfaz → Zoom por resolución** y pulsa **Añadir resolución actual**. Elige un porcentaje y pulsa **Aplicar**. Mueve Ramal a la otra pantalla y repite. Ramal cambia de perfil automáticamente y conserva la escala del sistema como base. Si dos pantallas tienen la misma resolución, comparten perfil. Las pantallas sin perfil usan el **Zoom predeterminado**. Dentro de WSL, Ramal detecta las resoluciones que comunica WSLg o el servidor gráfico utilizado.
 
-La configuración de cada repositorio reúne Git/SSH, enlaces a tareas y estilos de ramas. En Windows, Ramal detecta las carpetas de distribuciones WSL y utiliza su Git y configuración SSH; puedes elegir otro entorno, ejecutable Git o archivo SSH en la configuración del repositorio y reiniciar para aplicar el cambio. La gestión SSH de Ajustes permite crear claves Ed25519 mediante `ssh-keygen` y editar la configuración del entorno elegido.
+La configuración de cada repositorio reúne Git/SSH, enlaces a tareas y estilos de ramas. En Windows, Ramal detecta las carpetas de distribuciones WSL y utiliza su Git y configuración SSH; puedes elegir otro entorno, ejecutable Git o archivo SSH en la configuración del repositorio y reiniciar para aplicar el cambio. La gestión SSH de Ajustes permite crear claves RSA de 4096 bits mediante `ssh-keygen` y editar la configuración del entorno elegido.
 
 Para enlaces a tareas, crea una plantilla de URL en Ajustes, por ejemplo `https://empresa.atlassian.net/browse/{task}`, y asígnala al repositorio. El menú contextual de una rama puede extraer una clave como `NPH-12536` y abrirla en el navegador elegido.
 
