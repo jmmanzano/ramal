@@ -64,7 +64,9 @@ impl Environment {
         };
         args.extend([
             "-t".to_owned(),
-            "ed25519".to_owned(),
+            "rsa".to_owned(),
+            "-b".to_owned(),
+            "4096".to_owned(),
             "-f".to_owned(),
             path,
             "-C".to_owned(),
@@ -462,7 +464,7 @@ impl SshManager {
         if ui
             .add_enabled(
                 self.terminal.is_none(),
-                egui::Button::new(tr("Create Ed25519 key")),
+                egui::Button::new(tr("Create RSA 4096 key")),
             )
             .clicked()
         {
@@ -575,7 +577,8 @@ mod tests {
         };
         let spec = env.keygen("id_work", "work@example.com");
         assert_eq!(spec.program, "ssh-keygen");
-        assert!(spec.args.contains(&"ed25519".to_owned()));
+        assert!(spec.args.contains(&"rsa".to_owned()));
+        assert!(spec.args.contains(&"4096".to_owned()));
         assert!(!spec.args.iter().any(|arg| arg == "-N" || arg == "-P"));
     }
 

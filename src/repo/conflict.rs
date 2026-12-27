@@ -200,13 +200,16 @@ impl ConflictEditor {
     fn side_names(&self) -> (String, String) {
         if self.rebase {
             (
-                format!("Upstream ({})", short(&self.ours_label)),
-                format!("Your commit ({})", short(&self.theirs_label)),
+                crate::i18n::message("Upstream ({ref})", &[("ref", &short(&self.ours_label))]),
+                crate::i18n::message(
+                    "Your commit ({ref})",
+                    &[("ref", &short(&self.theirs_label))],
+                ),
             )
         } else {
             (
-                format!("Ours ({})", short(&self.ours_label)),
-                format!("Theirs ({})", short(&self.theirs_label)),
+                crate::i18n::message("Ours ({ref})", &[("ref", &short(&self.ours_label))]),
+                crate::i18n::message("Theirs ({ref})", &[("ref", &short(&self.theirs_label))]),
             )
         }
     }
@@ -237,9 +240,12 @@ impl RepoTab {
                 ui.label(RichText::new(&ed.path).font(theme::medium(13.0)));
                 super::widgets::chip(
                     ui,
-                    &format!(
-                        "{} of {total} resolved",
-                        total.saturating_sub(left).min(total)
+                    &crate::i18n::message(
+                        "{done} of {total} resolved",
+                        &[
+                            ("done", &total.saturating_sub(left).min(total).to_string()),
+                            ("total", &total.to_string()),
+                        ],
                     ),
                     if left == 0 { t.success } else { t.warning },
                 );
@@ -247,43 +253,62 @@ impl RepoTab {
                     if icons::small_button(ui, "x", "Close (Esc)").clicked() {
                         acts.push(Action::CloseDiff);
                     }
-                    if super::widgets::primary_button(
-                        ui,
-                        "Save and mark resolved",
-                        idle && left == 0,
-                        0.0,
-                    )
-                    .on_disabled_hover_text(crate::i18n::tr("Resolve every conflict first"))
-                    .clicked()
-                    {
-                        acts.push(Action::SaveConflict);
-                    }
-                    // Whole file: git's own sides (swapped during a rebase).
-                    let (mine, theirs) = if ed.rebase {
-                        ("--theirs", "--ours")
-                    } else {
-                        ("--ours", "--theirs")
-                    };
-                    for (label, side, tip) in [
-                        ("Use theirs", theirs, "Take their version of the whole file"),
-                        ("Use mine", mine, "Keep your version of the whole file"),
-                    ] {
-                        if ui
-                            .add_enabled(idle, egui::Button::new(crate::i18n::tr(label)))
-                            .on_hover_text(crate::i18n::tr(tip))
-                            .clicked()
-                        {
-                            acts.push(Action::Ops {
-                                label: format!("{label} for {}", ed.path),
-                                ops: ops(&[
-                                    &["checkout", side, "--", &ed.path],
-                                    &["add", "--", &ed.path],
-                                ]),
-                                refresh: Refresh::Status,
-                            });
-                        }
-                    }
                 });
+            });
+            // Their own row, wrapping: long labels would cover the file name.
+            ui.horizontal_wrapped(|ui| {
+                // Whole file: git's own sides (swapped during a rebase).
+                let (mine, theirs) = if ed.rebase {
+                    ("--theirs", "--ours")
+                } else {
+                    ("--ours", "--theirs")
+                };
+                for (label, side, tip) in [
+                    ("Use mine", mine, "Keep your version of the whole file"),
+                    ("Use theirs", theirs, "Take their version of the whole file"),
+                ] {
+                    if ui
+                        .add_enabled(idle, egui::Button::new(crate::i18n::tr(label)))
+                        .on_hover_text(crate::i18n::tr(tip))
+                        .clicked()
+                    {
+                        acts.push(Action::Ops {
+                            label: crate::i18n::message(
+                                "{action} · {path}",
+                                &[("action", crate::i18n::tr(label)), ("path", &ed.path)],
+                            ),
+                            ops: ops(&[
+                                &["checkout", side, "--", &ed.path],
+                                &["add", "--", &ed.path],
+                            ]),
+                            refresh: Refresh::Status,
+                        });
+                    }
+                }
+                // The merge tool of Git or of the settings, for the whole file.
+                if ui
+                    .add_enabled(
+                        idle,
+                        egui::Button::new(crate::i18n::tr("External merge tool")),
+                    )
+                    .on_hover_text(crate::i18n::tr(
+                        "Resolve this file with the merge tool, in its own window",
+                    ))
+                    .clicked()
+                {
+                    acts.push(Action::ExternalMergetool(ed.path.clone()));
+                }
+                if super::widgets::primary_button(
+                    ui,
+                    "Save and mark resolved",
+                    idle && left == 0,
+                    0.0,
+                )
+                .on_disabled_hover_text(crate::i18n::tr("Resolve every conflict first"))
+                .clicked()
+                {
+                    acts.push(Action::SaveConflict);
+                }
             });
         });
 
@@ -355,10 +380,16 @@ impl RepoTab {
                     egui::Frame::new()
                         .inner_margin(egui::Margin::symmetric(10, 8))
                         .show(ui, |ui| {
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 ui.label(
-                                    RichText::new(format!("Conflict {} of {total}", k + 1))
-                                        .font(theme::semibold(12.0)),
+                                    RichText::new(crate::i18n::message(
+                                        "Conflict {number} of {total}",
+                                        &[
+                                            ("number", &(k + 1).to_string()),
+                                            ("total", &total.to_string()),
+                                        ],
+                                    ))
+                                    .font(theme::semibold(12.0)),
                                 );
                                 ui.add_space(8.0);
                                 for (choice, label) in [
@@ -409,7 +440,7 @@ impl RepoTab {
                                                 RichText::new(name).color(t.text_faint).small(),
                                             );
                                             let body = if text.is_empty() {
-                                                "(nothing)"
+                                                crate::i18n::tr("(nothing)")
                                             } else {
                                                 text.trim_end_matches(['\r', '\n'])
                                             };

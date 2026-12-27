@@ -2,6 +2,7 @@
 
 use egui::{Align2, Color32, CornerRadius, Rect, Response, Sense, Ui, pos2, vec2};
 
+use super::Action;
 use crate::icons;
 use crate::theme::{self, Tokens};
 
@@ -714,6 +715,40 @@ mod shortcut_tests {
     }
 }
 
+/// The "Open with…" submenu: every editor of the settings, for `path` in the repository.
+pub(super) fn open_with_menu(
+    ui: &mut Ui,
+    path: &std::path::Path,
+    line: Option<u32>,
+    acts: &mut Vec<Action>,
+) {
+    let editors = crate::settings::Settings::get(ui.ctx()).editors;
+    let mut editors = editors
+        .iter()
+        .filter(|editor| !editor.command.trim().is_empty())
+        .peekable();
+    if editors.peek().is_none() {
+        return;
+    }
+    ui.menu_button(crate::i18n::tr("Open with…"), |ui| {
+        for editor in editors {
+            let name = if editor.name.trim().is_empty() {
+                &editor.command
+            } else {
+                &editor.name
+            };
+            if ui.button(name).clicked() {
+                acts.push(Action::OpenWith(
+                    path.to_path_buf(),
+                    editor.command.clone(),
+                    line,
+                ));
+                ui.close();
+            }
+        }
+    });
+}
+
 pub fn file_view_menu_item(ui: &mut Ui, label: &str, key: egui::Key) -> bool {
     context_menu_item(ui, crate::i18n::tr(label), key, true)
 }
@@ -744,7 +779,8 @@ pub fn file_menu(
             if context_menu_item(ui, crate::i18n::tr("Open in editor"), egui::Key::E, true) {
                 acts.push(Action::OpenInEditor(rel.clone()));
             }
-            if ui.button(crate::i18n::tr(super::reveal_label())).clicked() {
+            open_with_menu(ui, &rel, None, acts);
+            if ui.button(super::reveal_label()).clicked() {
                 acts.push(Action::OpenPath(
                     rel.parent().map(|p| p.to_path_buf()).unwrap_or_default(),
                 ));

@@ -718,32 +718,44 @@ impl RepoTab {
             .id_salt("repository_settings")
             .show(ui, |ui| {
                 ui.add_space(8.0);
-                if ui
-                    .button(crate::i18n::tr("Reset repository settings"))
+                ui.collapsing(
+                    crate::i18n::tr("Repository Git and SSH").to_uppercase(),
+                    |ui| self.repo_git_settings(ui),
+                );
+                ui.collapsing(
+                    crate::i18n::tr("Repository task links").to_uppercase(),
+                    |ui| self.task_link_settings(ui),
+                );
+                ui.collapsing(
+                    crate::i18n::tr("Repository branch styles").to_uppercase(),
+                    |ui| self.branch_styles_settings(ui),
+                );
+                ui.collapsing(
+                    crate::i18n::tr("Repository branch names").to_uppercase(),
+                    |ui| self.branch_names_settings(ui),
+                );
+                ui.collapsing(
+                    crate::i18n::tr("Repository branch priorities").to_uppercase(),
+                    |ui| self.branch_priorities_settings(ui),
+                );
+                ui.collapsing(
+                    crate::i18n::tr("Repository author colours").to_uppercase(),
+                    |ui| self.author_colors_settings(ui),
+                );
+                ui.collapsing(crate::i18n::tr("Reset").to_uppercase(), |ui| {
+                    if crate::repo::widgets::secondary_button(
+                        ui,
+                        "Reset repository settings",
+                        true,
+                        0.0,
+                    )
                     .clicked()
-                {
-                    self.confirm_repo_settings_reset = true;
-                }
-                if let Some(error) = &self.repo_settings_reset_error {
-                    ui.colored_label(Tokens::get(ui.ctx()).danger, error);
-                }
-                ui.collapsing(crate::i18n::tr("Repository Git and SSH"), |ui| {
-                    self.repo_git_settings(ui)
-                });
-                ui.collapsing(crate::i18n::tr("Repository task links"), |ui| {
-                    self.task_link_settings(ui)
-                });
-                ui.collapsing(crate::i18n::tr("Repository branch styles"), |ui| {
-                    self.branch_styles_settings(ui)
-                });
-                ui.collapsing(crate::i18n::tr("Repository branch names"), |ui| {
-                    self.branch_names_settings(ui)
-                });
-                ui.collapsing(crate::i18n::tr("Repository branch priorities"), |ui| {
-                    self.branch_priorities_settings(ui)
-                });
-                ui.collapsing(crate::i18n::tr("Repository author colours"), |ui| {
-                    self.author_colors_settings(ui)
+                    {
+                        self.confirm_repo_settings_reset = true;
+                    }
+                    if let Some(error) = &self.repo_settings_reset_error {
+                        ui.colored_label(Tokens::get(ui.ctx()).danger, error);
+                    }
                 });
             });
         if self.confirm_repo_settings_reset {
@@ -1533,7 +1545,7 @@ impl RepoTab {
         });
         branches.dedup_by(|a, b| a.0 == b.0);
         if branches.is_empty() {
-            ui.label("No branches");
+            ui.label(crate::i18n::tr("No branches"));
             return;
         }
 
@@ -2223,7 +2235,10 @@ impl RepoTab {
                                     ui.id().with(("remote-tip", lane, remote_number)),
                                     egui::Sense::click(),
                                 )
-                                .on_hover_text(format!("Remote: {}", &tip[..tip.len().min(8)]));
+                                .on_hover_text(crate::i18n::message(
+                                    "Remote: {hash}",
+                                    &[("hash", &tip[..tip.len().min(8)])],
+                                ));
                             if response.clicked() || response.secondary_clicked() {
                                 ui.data_mut(|d| d.insert_temp(lane_id, Some(name.clone())));
                                 acts.push(Action::Select(row));
@@ -2720,7 +2735,7 @@ impl RepoTab {
                     });
             }
         });
-        if self.has_more && ui.button("Load older commits…").clicked() {
+        if self.has_more && ui.button(crate::i18n::tr("Load older commits…")).clicked() {
             acts.push(Action::LoadMore);
         }
     }
@@ -3088,7 +3103,7 @@ impl RepoTab {
             .clicked()
         {
             acts.push(Action::UndoableOps {
-                label: format!("Revert {short}"),
+                label: crate::i18n::message("Revert {hash}", &[("hash", &short)]),
                 ops: ops(&[&["revert", "--no-edit", &hash]]),
                 refresh: Refresh::All,
                 undo: Undo::HeadMove { mode: "--keep" },
@@ -3576,10 +3591,13 @@ impl RepoTab {
             if !stack_open && ui.rect_contains_pointer(refs_cell) {
                 let lines: Vec<String> = badges.iter().map(Badge::describe).collect();
                 resp = resp.on_hover_text(format!(
-                    "{}\nTip commit by {} · {}\nDouble-click a pill to check it out",
+                    "{}\n{}\n{}",
                     lines.join("\n"),
-                    commit.author,
-                    commit.date
+                    crate::i18n::message(
+                        "Tip commit by {author} · {date}",
+                        &[("author", &commit.author), ("date", &commit.date)]
+                    ),
+                    crate::i18n::tr("Double-click a pill to check it out")
                 ));
             }
         }
@@ -3715,7 +3733,7 @@ impl RepoTab {
             let r = painter.text(
                 pos2(x, mid),
                 Align2::LEFT_CENTER,
-                "Uncommitted changes",
+                crate::i18n::tr("Uncommitted changes"),
                 font,
                 t.text,
             );
@@ -3725,10 +3743,15 @@ impl RepoTab {
             } else {
                 "conflicts"
             };
+            let conflicts = crate::i18n::tr(conflicts);
             for (n, label, color) in [
                 (self.work.conflicted.len(), conflicts, t.danger),
-                (self.work.staged.len(), "staged", t.success),
-                (self.work.unstaged.len(), "unstaged", t.warning),
+                (self.work.staged.len(), crate::i18n::tr("staged"), t.success),
+                (
+                    self.work.unstaged.len(),
+                    crate::i18n::tr("unstaged"),
+                    t.warning,
+                ),
             ] {
                 if n > 0 {
                     x += pill(&painter, pos2(x, mid), &format!("{n} {label}"), color) + 6.0;

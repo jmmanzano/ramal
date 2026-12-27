@@ -1262,6 +1262,7 @@ impl RepoTab {
                         None => Action::OpenInEditor(path.clone().into()),
                     });
                 }
+                super::widgets::open_with_menu(ui, std::path::Path::new(&path), line, acts);
             });
 
         if let Some(view) = &mut self.diff {
@@ -1752,9 +1753,9 @@ fn image_view(ui: &mut Ui, images: &ImagePair) {
                     }
                     None => {
                         let note = if side == "old" {
-                            "(new file)"
+                            crate::i18n::tr("(new file)")
                         } else {
-                            "(deleted)"
+                            crate::i18n::tr("(deleted)")
                         };
                         ui.label(egui::RichText::new(note).color(t.text_faint));
                     }

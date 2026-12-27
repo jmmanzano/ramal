@@ -1,4 +1,5 @@
 //! Pull request details and explicit reviews through the forge CLI.
+use super::diff::{DiffLine, Kind, pair_lines, parse};
 use super::*;
 
 pub(super) struct View {
@@ -19,6 +20,9 @@ pub(super) struct View {
     pub(super) diff: Option<Result<forge::PrDiff, String>>,
     diff_loading: bool,
     selected_file: Option<String>,
+    /// Whether the file diff is shown side by side, and its shared horizontal offset.
+    diff_split: bool,
+    diff_offset: f32,
     sending: bool,
     submitted_comment: bool,
     body: String,
@@ -71,6 +75,8 @@ impl RepoTab {
             diff: None,
             diff_loading: false,
             selected_file: None,
+            diff_split: false,
+            diff_offset: 0.0,
             sending: false,
             submitted_comment: false,
             body: String::new(),
@@ -247,11 +253,22 @@ impl RepoTab {
             .show(ctx, |ui| {
                 ui.set_width(900.0_f32.min((ctx.content_rect().width() - 48.0).max(280.0)));
                 ui.horizontal(|ui| {
-                    ui.add_sized(
-                        egui::vec2((ui.available_width() - 34.0).max(1.0), 24.0),
-                        egui::Label::new(egui::RichText::new(format!("#{} {}", view.number, view.title)).heading()).truncate(),
-                    )
-                        .on_hover_text(&view.title);
+                    let width = (ui.available_width() - 34.0).max(1.0);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(width, 24.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.set_width(width);
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(format!("#{} {}", view.number, view.title))
+                                        .font(crate::theme::semibold(15.0)),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(&view.title);
+                        },
+                    );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.add_enabled_ui(!view.sending, |ui| crate::icons::small_button(ui, "x", "Close (Esc)")).inner.clicked() {
                             close = true;
@@ -275,7 +292,14 @@ impl RepoTab {
                                 ("Review status", detail.review.as_str()),
                             ] {
                                 ui.label(crate::i18n::tr(label));
-                                ui.label(if value.is_empty() { crate::i18n::tr("Unknown") } else { crate::i18n::tr(value) });
+                                let text = crate::i18n::tr(if value.is_empty() { "Unknown" } else { value });
+                                let t = Tokens::get(ui.ctx());
+                                match (label, value.to_ascii_uppercase().as_str()) {
+                                    ("State", "OPEN") => ui.colored_label(t.success, text),
+                                    ("State", "CLOSED") => ui.colored_label(t.danger, text),
+                                    ("State", "MERGED") => ui.colored_label(t.accent, text),
+                                    _ => ui.label(text),
+                                };
                                 ui.end_row();
                             }
                         });
@@ -284,9 +308,16 @@ impl RepoTab {
                         }
                         ui.separator();
                         ui.horizontal(|ui| {
-                            ui.selectable_value(&mut view.tab, 0, crate::i18n::tr("Description"));
-                            ui.selectable_value(&mut view.tab, 1, crate::i18n::tr("Files"));
-                            ui.selectable_value(&mut view.tab, 2, crate::i18n::tr("Comments"));
+                            for (index, label) in [(0, "Description"), (1, "Files"), (2, "Comments")] {
+                                let on = view.tab == index;
+                                let response = ui.selectable_label(on, crate::i18n::tr(label));
+                                if response.clicked() {
+                                    view.tab = index;
+                                }
+                                if on {
+                                    super::widgets::active_underline(ui, response.rect, Tokens::get(ctx).accent);
+                                }
+                            }
                         });
                         if view.tab == 1 {
                             if view.forge == Forge::GitHub && view.files.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|files| files.len() >= 3000)) {
@@ -366,13 +397,14 @@ impl RepoTab {
                 } else {
                     let enabled = !view.sending && view.result.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|d| d.state.eq_ignore_ascii_case("open")));
                     ui.horizontal_wrapped(|ui| {
-                        for (action, label) in [
-                            (forge::PrSubmission::Approve, "Approve pull request"),
-                            (forge::PrSubmission::RequestChanges, "Request changes"),
-                            (forge::PrSubmission::Comment, "Publish comment"),
+                        let t = Tokens::get(ctx);
+                        for (action, label, fill) in [
+                            (forge::PrSubmission::Approve, "Approve pull request", t.success),
+                            (forge::PrSubmission::RequestChanges, "Request changes", t.warning),
+                            (forge::PrSubmission::Comment, "Publish comment", t.hover),
                         ] {
                             let available = enabled || (action == forge::PrSubmission::Comment && !view.sending && view.result.as_ref().is_some_and(|r| r.is_ok()));
-                            if ui.add_enabled(available, egui::Button::new(crate::i18n::tr(label))).clicked() {
+                            if tone_button(ui, label, available, fill).clicked() {
                                 view.confirming = Some(action);
                                 if !view.notice.as_ref().is_some_and(|(_, error)| *error) {
                                     view.body.clear();
@@ -380,15 +412,16 @@ impl RepoTab {
                                 view.notice = None;
                             }
                         }
-                        if ui.add_enabled(enabled, egui::Button::new(crate::i18n::tr("Close pull request"))).clicked() {
-                            view.confirm_close = true;
-                            view.notice = None;
-                        }
+                        ui.add_space(12.0);
                         let can_merge = enabled && view.result.as_ref().is_some_and(|r| r.as_ref().is_ok_and(|d| {
                             matches!(d.head_oid.len(), 40 | 64) && d.head_oid.bytes().all(|b| b.is_ascii_hexdigit())
                         }));
-                        if ui.add_enabled(can_merge, egui::Button::new(crate::i18n::tr("Merge pull request"))).clicked() {
+                        if tone_button(ui, "Merge pull request", can_merge, t.accent).clicked() {
                             view.merge_method = Some(forge::MergeMethod::Merge);
+                            view.notice = None;
+                        }
+                        if tone_button(ui, "Close pull request", enabled, t.danger).clicked() {
+                            view.confirm_close = true;
                             view.notice = None;
                         }
                     });
@@ -497,29 +530,31 @@ fn files_and_diff_ui(ui: &mut Ui, view: &mut View) {
     }
     let panel_height = (ui.ctx().content_rect().height() * 0.32).clamp(120.0, 280.0);
     let list = |ui: &mut Ui, selected: &mut Option<String>| {
-        egui::ScrollArea::vertical()
-            .id_salt("pr-file-list")
-            .min_scrolled_height(panel_height)
-            .max_height(panel_height)
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for file in files {
-                    let label = match (file.additions, file.deletions) {
-                        (Some(add), Some(del)) => format!("{}  +{add} −{del}", file.path),
-                        _ => file.path.clone(),
-                    };
-                    if ui
-                        .add(
-                            egui::Button::selectable(selected.as_ref() == Some(&file.path), label)
+        framed(ui, panel_height, |ui, height| {
+            egui::ScrollArea::vertical()
+                .id_salt("pr-file-list")
+                .min_scrolled_height(height)
+                .max_height(height)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for file in files {
+                        if ui
+                            .add(
+                                egui::Button::selectable(
+                                    selected.as_ref() == Some(&file.path),
+                                    file_label(ui, file),
+                                )
+                                .min_size(egui::vec2(ui.available_width(), 26.0))
                                 .truncate(),
-                        )
-                        .on_hover_text(&file.status)
-                        .clicked()
-                    {
-                        *selected = Some(file.path.clone());
+                            )
+                            .on_hover_text(format!("{} · {}", file.path, file.status))
+                            .clicked()
+                        {
+                            *selected = Some(file.path.clone());
+                        }
                     }
-                }
-            });
+                });
+        });
     };
     // Reserve a single bounded rectangle. Child content must not enlarge the
     // modal, even for very long lines or scrollable diffs.
@@ -552,33 +587,86 @@ fn files_and_diff_ui(ui: &mut Ui, view: &mut View) {
             .id_salt("pr-diff-panel"),
     );
     diff_panel.set_clip_rect(ui.clip_rect().intersect(right));
-    file_diff_ui(
-        &mut diff_panel,
-        &view.selected_file,
-        &view.diff,
-        view.diff_loading,
-        panel_height,
-    );
+    file_diff_ui(&mut diff_panel, view, panel_height);
 }
 
-fn file_diff_ui(
-    ui: &mut Ui,
-    selected: &Option<String>,
-    diff: &Option<Result<forge::PrDiff, String>>,
-    loading: bool,
-    height: f32,
-) {
-    if let Some(path) = selected.as_ref() {
-        ui.add(egui::Label::new(egui::RichText::new(path).strong()).truncate())
-            .on_hover_text(path);
-        ui.separator();
-        egui::ScrollArea::both()
-            .id_salt(("pr-file-diff", path))
-            .min_scrolled_height((height - 36.0).max(80.0))
-            .max_height((height - 36.0).max(80.0))
-            .auto_shrink([false, false])
-            .show(ui, |ui| diff_ui(ui, diff, loading, path));
+/// A bordered box of the given outer height, like the text fields.
+fn framed(ui: &mut Ui, height: f32, content: impl FnOnce(&mut Ui, f32)) {
+    let t = Tokens::get(ui.ctx());
+    egui::Frame::new()
+        .fill(t.field)
+        .stroke(egui::Stroke::new(1.0, t.field_border))
+        .corner_radius(t.radius_sm)
+        .inner_margin(egui::Margin::same(4))
+        .show(ui, |ui| {
+            let inner = (height - 10.0).max(1.0);
+            ui.set_height(inner);
+            ui.set_width(ui.available_width());
+            content(ui, inner);
+        });
+}
+
+fn file_label(ui: &Ui, file: &forge::PrFile) -> egui::text::LayoutJob {
+    let t = Tokens::get(ui.ctx());
+    let (letter, color) = match file.status.to_ascii_lowercase().as_str() {
+        "added" => ("A", t.success),
+        "removed" | "deleted" => ("D", t.danger),
+        "renamed" => ("R", t.accent),
+        _ => ("M", t.warning),
+    };
+    let mut job = egui::text::LayoutJob::default();
+    let mut add = |text: &str, font: egui::FontId, color: egui::Color32, space: f32| {
+        job.append(text, space, egui::TextFormat::simple(font, color));
+    };
+    add(letter, crate::theme::semibold(11.0), color, 0.0);
+    add(&file.path, egui::FontId::proportional(12.5), t.text, 8.0);
+    if let (Some(added), Some(deleted)) = (file.additions, file.deletions) {
+        let font = egui::FontId::proportional(11.0);
+        add(&format!("+{added}"), font.clone(), t.success, 8.0);
+        add(&format!("−{deleted}"), font, t.danger, 4.0);
     }
+    job
+}
+
+fn file_diff_ui(ui: &mut Ui, view: &mut View, height: f32) {
+    let Some(path) = view.selected_file.clone() else {
+        return;
+    };
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), 24.0),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            // Right to left, so the buttons keep their place whatever the path's length.
+            // Their own left-to-right box keeps the order the other diffs use.
+            let split = ui
+                .allocate_ui_with_layout(
+                    egui::vec2(56.0, 24.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| super::widgets::diff_layout_buttons(ui, view.diff_split),
+                )
+                .inner;
+            if let Some(split) = split {
+                view.diff_split = split;
+                view.diff_offset = 0.0;
+            }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(egui::Label::new(egui::RichText::new(&path).strong()).truncate())
+                    .on_hover_text(&path);
+            });
+        },
+    );
+    let body = (height - 24.0 - ui.spacing().item_spacing.y).max(80.0);
+    framed(ui, body, |ui, height| {
+        diff_ui(
+            ui,
+            &view.diff,
+            view.diff_loading,
+            &path,
+            view.diff_split,
+            &mut view.diff_offset,
+            height,
+        );
+    });
 }
 
 fn comments_ui(ui: &mut Ui, comments: &Option<Result<Vec<forge::PrComment>, String>>) {
@@ -679,65 +767,185 @@ fn file_diff<'a>(diff: &'a str, path: &str) -> Option<&'a str> {
     None
 }
 
-fn diff_ui(ui: &mut Ui, diff: &Option<Result<forge::PrDiff, String>>, loading: bool, path: &str) {
-    match diff {
-        None if loading => {
-            ui.spinner();
+const DIFF_ROW: f32 = 19.0;
+
+fn diff_ui(
+    ui: &mut Ui,
+    diff: &Option<Result<forge::PrDiff, String>>,
+    loading: bool,
+    path: &str,
+    split: bool,
+    offset: &mut f32,
+    height: f32,
+) {
+    let t = Tokens::get(ui.ctx());
+    let diff = match diff {
+        None => {
+            if loading {
+                ui.spinner();
+            }
+            return;
         }
-        None => {}
         Some(Err(error)) => {
-            ui.colored_label(Tokens::get(ui.ctx()).warning, crate::i18n::tr(error));
+            ui.colored_label(t.warning, crate::i18n::tr(error));
+            return;
         }
-        Some(Ok(diff)) => {
-            if diff.truncated {
-                ui.colored_label(
-                    Tokens::get(ui.ctx()).warning,
-                    crate::i18n::tr("Diff truncated at 2 MiB."),
-                );
-            }
-            let Some(text) = file_diff(&diff.text, path) else {
-                ui.label(crate::i18n::tr("No diff available"));
-                return;
-            };
-            if text.lines().any(|line| {
-                line.starts_with("Binary files ") || line.starts_with("GIT binary patch")
-            }) {
-                ui.label(crate::i18n::tr(
-                    "Binary changes are shown without file contents.",
-                ));
-            }
-            let t = Tokens::get(ui.ctx());
-            let mut job = egui::text::LayoutJob::default();
-            let font = crate::theme::mono(11.5);
-            for line in text.split_inclusive('\n') {
-                let color = if line.starts_with("+++")
-                    || line.starts_with("---")
-                    || line.starts_with("diff ")
-                {
-                    t.text
-                } else if line.starts_with('+') {
-                    t.success
-                } else if line.starts_with('-') {
-                    t.warning
-                } else if line.starts_with("@@") {
-                    t.accent
-                } else {
-                    t.text_dim
-                };
-                job.append(
-                    line,
-                    0.0,
-                    egui::TextFormat {
-                        font_id: font.clone(),
-                        color,
-                        ..Default::default()
-                    },
-                );
-            }
-            job.wrap.max_width = f32::INFINITY;
-            ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
-        }
+        Some(Ok(diff)) => diff,
+    };
+    let top = ui.cursor().top();
+    if diff.truncated {
+        ui.colored_label(t.warning, crate::i18n::tr("Diff truncated at 2 MiB."));
     }
+    let Some(text) = file_diff(&diff.text, path) else {
+        ui.label(crate::i18n::tr("No diff available"));
+        return;
+    };
+    if text
+        .lines()
+        .any(|line| line.starts_with("Binary files ") || line.starts_with("GIT binary patch"))
+    {
+        ui.label(crate::i18n::tr(
+            "Binary changes are shown without file contents.",
+        ));
+        return;
+    }
+    let lines = parse(text);
+    if lines.is_empty() {
+        ui.label(crate::i18n::tr("No diff available"));
+        return;
+    }
+    let font = crate::theme::mono(12.0);
+    let char_width = ui
+        .painter()
+        .layout_no_wrap("m".to_owned(), font.clone(), t.text)
+        .size()
+        .x;
+    let longest = lines.iter().map(|l| l.text.chars().count()).max();
+    let text_width = longest.unwrap_or(0) as f32 * char_width + 12.0;
+    ui.spacing_mut().item_spacing.y = 0.0;
+    if split {
+        let pairs = pair_lines(&lines).1;
+        let half = (ui.available_width() / 2.0).floor();
+        let gutter = char_width * 5.0 + 8.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for label in ["Before", "After"] {
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(half, DIFF_ROW), egui::Sense::hover());
+                ui.painter().text(
+                    rect.left_center() + egui::vec2(8.0, 0.0),
+                    egui::Align2::LEFT_CENTER,
+                    crate::i18n::tr(label),
+                    crate::theme::semibold(11.0),
+                    t.text_faint,
+                );
+            }
+        });
+        let max_offset = (text_width - (half - gutter)).max(0.0);
+        let bar = if max_offset > 0.0 { 14.0 } else { 0.0 };
+        let rows = (height - (ui.cursor().top() - top) - bar).max(DIFF_ROW);
+        let shift = offset.min(max_offset);
+        egui::ScrollArea::vertical()
+            .id_salt(("pr-file-diff-split", path))
+            .max_height(rows)
+            .auto_shrink([false, false])
+            .show_rows(ui, DIFF_ROW, pairs.len(), |ui, range| {
+                for (old, new) in pairs[range].iter().copied() {
+                    let (rect, _) = ui.allocate_exact_size(
+                        egui::vec2(half * 2.0, DIFF_ROW),
+                        egui::Sense::hover(),
+                    );
+                    let mid = rect.left() + half;
+                    for (side, index) in [(0, old), (1, new)] {
+                        let cell = egui::Rect::from_min_size(
+                            egui::pos2(rect.left() + half * side as f32, rect.top()),
+                            egui::vec2(half, DIFF_ROW),
+                        );
+                        let Some(line) = index.and_then(|i| lines.get(i)) else {
+                            ui.painter()
+                                .rect_filled(cell, 0.0, t.hover.gamma_multiply(0.35));
+                            continue;
+                        };
+                        let number = if side == 0 { line.old } else { line.new };
+                        paint_diff_row(ui, cell, line, &[number], shift, &font, char_width);
+                    }
+                    ui.painter()
+                        .vline(mid, rect.y_range(), egui::Stroke::new(1.0, t.separator));
+                }
+            });
+        if max_offset > 0.0 {
+            // One scrollbar moves both sides together.
+            let scrolled = egui::ScrollArea::horizontal()
+                .id_salt(("pr-file-diff-shift", path))
+                .show(ui, |ui| {
+                    ui.allocate_exact_size(
+                        egui::vec2(ui.available_width() + max_offset, 1.0),
+                        egui::Sense::hover(),
+                    );
+                });
+            *offset = scrolled.state.offset.x;
+        }
+    } else {
+        let gutter = char_width * 10.0 + 8.0;
+        let rows = (height - (ui.cursor().top() - top)).max(DIFF_ROW);
+        egui::ScrollArea::both()
+            .id_salt(("pr-file-diff", path))
+            .max_height(rows)
+            .auto_shrink([false, false])
+            .show_rows(ui, DIFF_ROW, lines.len(), |ui, range| {
+                let width = ui.available_width().max(gutter + text_width);
+                for line in &lines[range] {
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(width, DIFF_ROW), egui::Sense::hover());
+                    let numbers = [line.old, line.new];
+                    paint_diff_row(ui, rect, line, &numbers, 0.0, &font, char_width);
+                }
+            });
+    }
+}
+
+/// One line of a diff: its numbers, its sign and its text over a full-width tint.
+fn paint_diff_row(
+    ui: &Ui,
+    rect: egui::Rect,
+    line: &DiffLine,
+    numbers: &[Option<u32>],
+    shift: f32,
+    font: &egui::FontId,
+    char_width: f32,
+) {
+    let t = Tokens::get(ui.ctx());
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    let (sign, fill, color) = match line.kind {
+        Kind::Add => ("+", Some(t.diff_add_bg), t.text),
+        Kind::Del => ("−", Some(t.diff_del_bg), t.text),
+        Kind::Context => (" ", None, t.text),
+        _ => ("", None, t.text_faint),
+    };
+    if let Some(fill) = fill {
+        painter.rect_filled(rect, 0.0, fill);
+    }
+    let y = rect.center().y;
+    let write = |painter: &egui::Painter, x: f32, text: &str, color| {
+        painter.text(
+            egui::pos2(x, y),
+            egui::Align2::LEFT_CENTER,
+            text,
+            font.clone(),
+            color,
+        );
+    };
+    let mut x = rect.left() + 4.0;
+    for number in numbers {
+        let text = number.map_or_else(String::new, |n| n.to_string());
+        write(&painter, x, &format!("{text:>4}"), t.text_faint);
+        x += char_width * 4.0 + 4.0;
+    }
+    write(&painter, x + 2.0, sign, color);
+    x += char_width + 8.0;
+    let clip = egui::Rect::from_min_max(egui::pos2(x, rect.top()), rect.max);
+    let painter = painter.with_clip_rect(clip.intersect(painter.clip_rect()));
+    write(&painter, x - shift, &line.text, color);
 }
 
 #[cfg(test)]
@@ -747,6 +955,8 @@ mod tests {
     #[test]
     fn file_panels_do_not_expand_the_modal() {
         let ctx = egui::Context::default();
+        // The diff uses the app's named font families.
+        crate::theme::install_fonts(&ctx);
         let mut view = View {
             id: 1,
             forge: Forge::GitHub,
@@ -781,6 +991,8 @@ mod tests {
             })),
             diff_loading: false,
             selected_file: None,
+            diff_split: false,
+            diff_offset: 0.0,
             sending: false,
             submitted_comment: false,
             body: String::new(),
@@ -829,4 +1041,21 @@ mod tests {
         assert!(file_diff(diff, "café").is_some());
         assert!(decode_git_path("\"bad\\x\"").is_none());
     }
+}
+
+/// An action button whose fill says what kind of operation it performs. Disabled buttons
+/// keep the neutral fill so that only available actions carry colour.
+fn tone_button(ui: &mut Ui, label: &str, enabled: bool, fill: egui::Color32) -> egui::Response {
+    let fill = if enabled {
+        fill
+    } else {
+        Tokens::get(ui.ctx()).hover
+    };
+    let text = crate::theme::contrasting_text(fill);
+    ui.add_enabled(
+        enabled,
+        egui::Button::new(egui::RichText::new(crate::i18n::tr(label)).color(text))
+            .fill(fill)
+            .min_size(egui::vec2(0.0, 30.0)),
+    )
 }

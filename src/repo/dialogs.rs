@@ -371,7 +371,7 @@ impl RepoTab {
                             }
                             undo.push(vec!["branch".to_owned(), "-D".to_owned(), name.clone()]);
                             outcome = Outcome::Done(Action::UndoableOps {
-                                label: format!("Create branch {name}"),
+                                label: crate::i18n::message("Create branch {name}", &[("name", &name)]),
                                 ops: vec![args.clone()],
                                 refresh: Refresh::All,
                                 undo: Undo::Custom { undo, redo: vec![args] },
@@ -394,7 +394,7 @@ impl RepoTab {
                     buttons(ui, "Cherry-pick", true, enter, || {
                         let args = cherry_pick_args(hash, *include_source);
                         Action::UndoableOps {
-                            label: format!("Cherry-pick {}", super::short(hash)),
+                            label: crate::i18n::message("Cherry-pick {hash}", &[("hash", super::short(hash))]),
                             ops: vec![args],
                             refresh: Refresh::All,
                             undo: Undo::HeadMove { mode: "--keep" },
@@ -655,7 +655,7 @@ impl RepoTab {
                             steps.push(vec!["push".to_owned(), remote.clone(), format!("refs/tags/{name}")]);
                         }
                         Action::UndoableOps {
-                            label: format!("Create tag {name}"),
+                            label: crate::i18n::message("Create tag {name}", &[("name", &name)]),
                             ops: steps,
                             refresh: Refresh::All,
                             undo: Undo::Custom {
@@ -676,7 +676,7 @@ impl RepoTab {
                     buttons(ui, "Rename", valid, enter, || {
                         let new = new.trim().to_owned();
                         Action::UndoableOps {
-                            label: format!("Rename {old} to {new}"),
+                            label: crate::i18n::message("Rename {old} to {new}", &[("old", old), ("new", &new)]),
                             ops: vec![vec!["branch".into(), "-m".into(), old.clone(), new.clone()]],
                             refresh: Refresh::All,
                             undo: Undo::Custom {
@@ -718,7 +718,7 @@ impl RepoTab {
                             }
                         };
                         Action::Ops {
-                            label: format!("Remote {name}"),
+                            label: crate::i18n::message("Remote {name}", &[("name", &name)]),
                             ops: steps,
                             refresh: Refresh::All,
                         }
@@ -771,8 +771,9 @@ impl RepoTab {
                         ("Source", &mut *source_remote, &mut *branch),
                         ("Target", &mut *target_remote, &mut *base),
                     ] {
-                        egui::Frame::new().fill(t.field).corner_radius(t.radius_sm)
+                        egui::Frame::new().fill(t.chrome).stroke(egui::Stroke::new(1.0, t.separator)).corner_radius(t.radius_sm)
                             .inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
                         ui.label(RichText::new(crate::i18n::tr(label)).color(t.text_dim).font(theme::semibold(12.0)));
                         ui.horizontal(|ui| {
                             egui::ComboBox::from_id_salt(("pr-remote", label))
