@@ -407,6 +407,14 @@ pub(crate) enum Action {
         refresh: Refresh,
         undo: Undo,
     },
+    /// Merges with a message written in the merge dialog (see `Dialog::MergeMessage`).
+    MergeWithMessage {
+        branch: String,
+        current: String,
+        summary: String,
+        body: String,
+        no_ff: bool,
+    },
     Checkout(String),
     /// Checks out a local branch behind its upstream, then fast-forwards it.
     /// Hides, shows or solos a branch in the graph.
@@ -685,6 +693,8 @@ pub struct RepoTab {
     conflict: Option<conflict::ConflictEditor>,
 
     commit_summary: String,
+    /// Messages written in Ramal in this repository, newest first (see `commit_messages`).
+    pub(super) commit_history: Vec<crate::commit_messages::Entry>,
     commit_body: String,
     /// Source already incorporated into the current cherry-pick draft.
     cherry_pick_draft_source: Option<String>,
@@ -816,6 +826,7 @@ impl RepoTab {
                 Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
             ),
         };
+        let commit_history = crate::commit_messages::load(&path);
         let repo_git_draft = Settings::get(ctx)
             .repository_git
             .into_iter()
@@ -919,6 +930,7 @@ impl RepoTab {
             conflict: None,
             commit_summary: String::new(),
             commit_body: String::new(),
+            commit_history,
             cherry_pick_draft_source: None,
             ai_generation: 0,
             ai_cancel: None,
@@ -2280,6 +2292,8 @@ impl RepoTab {
             ));
             return;
         }
+        self.commit_history =
+            crate::commit_messages::record(&self.path, summary, self.commit_body.trim());
         let mut commit = vec!["commit".to_owned()];
         if self.amend {
             commit.push("--amend".to_owned());
@@ -2314,6 +2328,46 @@ impl RepoTab {
             steps,
             Refresh::All,
             Undo::HeadMove { mode: "--soft" },
+            ctx,
+        );
+    }
+
+    /// Merges `branch` with a message the user wrote, and keeps that message in the history.
+    fn merge_with_message(
+        &mut self,
+        branch: &str,
+        current: &str,
+        summary: &str,
+        body: &str,
+        no_ff: bool,
+        ctx: &egui::Context,
+    ) {
+        self.commit_history = crate::commit_messages::record(&self.path, summary, body);
+        let mut merge = vec!["merge".to_owned()];
+        if no_ff {
+            merge.push("--no-ff".to_owned());
+        }
+        // One -m keeps the summary and description as a single message.
+        let message = if body.is_empty() {
+            summary.to_owned()
+        } else {
+            format!("{summary}\n\n{body}")
+        };
+        merge.extend([
+            "--no-edit".to_owned(),
+            "-m".to_owned(),
+            message,
+            branch.to_owned(),
+        ]);
+        let label = crate::i18n::message(
+            "Merge {branch} into {current}",
+            &[("branch", branch), ("current", current)],
+        );
+        self.run_undoable(
+            &label,
+            vec![merge],
+            Refresh::All,
+            Undo::HeadMove { mode: "--keep" },
             ctx,
         );
     }
@@ -3192,6 +3246,13 @@ impl RepoTab {
                 refresh,
                 undo,
             } => self.run_undoable(&label, ops, refresh, undo, ctx),
+            Action::MergeWithMessage {
+                branch,
+                current,
+                summary,
+                body,
+                no_ff,
+            } => self.merge_with_message(&branch, &current, &summary, &body, no_ff, ctx),
             Action::Checkout(name) => self.checkout(&name, ctx),
             Action::MoveBranch { branch, target } => self.move_branch(&branch, &target, ctx),
             Action::BranchFilter(change) => {

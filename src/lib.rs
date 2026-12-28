@@ -10,6 +10,7 @@ mod branch_names;
 mod branch_styles;
 mod code_theme;
 mod commit_ai;
+mod commit_messages;
 mod desktop_entry;
 mod desktop_integration;
 mod enterprise;

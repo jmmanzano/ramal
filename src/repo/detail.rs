@@ -1285,6 +1285,8 @@ impl RepoTab {
             && !rebasing
             && !self.work.staged.is_empty();
         let mut start_ai_generation = false;
+        // A message picked from the history fills the fields once the row is drawn.
+        let mut picked: Option<crate::commit_messages::Entry> = None;
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(crate::i18n::tr(if rebasing {
@@ -1326,8 +1328,37 @@ impl RepoTab {
                         self.commit_body = body.trim().to_owned();
                     }
                 }
+                ui.menu_button(crate::i18n::tr("History"), |ui| {
+                    ui.set_max_width(360.0);
+                    if self.commit_history.is_empty() {
+                        ui.label(
+                            RichText::new(crate::i18n::tr(
+                                "No messages written in Ramal in this repository yet.",
+                            ))
+                            .color(t.text_dim),
+                        );
+                    }
+                    egui::ScrollArea::vertical()
+                        .max_height(320.0)
+                        .show(ui, |ui| {
+                            for entry in &self.commit_history {
+                                if ui
+                                    .button(entry.summary.as_str())
+                                    .on_hover_text(entry.text())
+                                    .clicked()
+                                {
+                                    picked = Some(entry.clone());
+                                    ui.close();
+                                }
+                            }
+                        });
+                });
             });
         });
+        if let Some(entry) = picked {
+            self.commit_summary = entry.summary;
+            self.commit_body = entry.body;
+        }
         if start_ai_generation {
             self.ai_generation = self.ai_generation.wrapping_add(1);
             let generation = self.ai_generation;

@@ -51,7 +51,7 @@ Git distingue los cambios del árbol de trabajo de los cambios **preparados** en
 1. Selecciona la fila de cambios sin confirmar en el gráfico. En el panel derecho aparecen los archivos con conflictos, sin preparar y preparados, según corresponda.
 2. Haz clic en un archivo para examinar su diff. Usa su botón de preparar o selecciona varios con las casillas y utiliza la acción de preparación de la selección. Los botones superiores permiten preparar o retirar todos los archivos. El selector cambia entre vista de lista y árbol.
 3. Para preparar solo parte de un archivo, abre su diff y utiliza la acción del bloque. También puedes seleccionar líneas; **Mayús+clic** selecciona un intervalo. Del mismo modo puedes retirar de preparación bloques o líneas ya preparados.
-4. Escribe un resumen y, si lo necesitas, una descripción. Comprueba la identidad mostrada y pulsa **Commit**. **Ctrl+Intro**, desde los campos del mensaje, también crea el commit. Si no hay nada preparado, esta acción prepara todo antes de confirmar: revisa la lista si solo quieres incluir algunos cambios.
+4. Escribe un resumen y, si lo necesitas, una descripción. **Historial** reutiliza mensajes escritos antes en este repositorio; se guardan localmente y no se sincronizan. Comprueba la identidad mostrada y pulsa **Commit**. **Ctrl+Intro**, desde los campos del mensaje, también crea el commit. Si no hay nada preparado, esta acción prepara todo antes de confirmar: revisa la lista si solo quieres incluir algunos cambios.
 5. Para añadir cambios al último commit, utiliza la opción de modificarlo. Ramal avisa si ese commit ya se publicó.
 
 **Precaución con nombres que contienen `*`, `?` o `[`**: hay un problema conocido al descartar un archivo individual cuyo nombre incluye caracteres de patrones de Git; la operación puede afectar a otros archivos que coincidan. Hasta corregirlo, no uses esa acción para esos nombres.
@@ -69,6 +69,8 @@ El gráfico central muestra los commits y sus referencias. Selecciona un commit 
 Para crear una rama, selecciona el commit base y utiliza el botón de rama o **Ctrl+Mayús+N**. Si está seleccionada la fila de cambios o no hay selección, se utiliza `HEAD`. En el panel izquierdo, haz doble clic en una rama para hacer checkout y clic derecho para ver sus operaciones. Pasando el puntero aparece un ojo para ocultarla del gráfico; su menú permite aislarla. La rama activa permanece visible. El filtro de ramas no elimina referencias Git.
 
 Para integrar un commit, arrástralo sobre la punta visible de una rama local y elige **Merge** o **Hacer cherry-pick**. Si varias ramas comparten la punta, elige la rama de destino. El árbol de trabajo debe estar limpio y no puede haber otra operación en curso. Ramal cambia a la rama de destino si es necesario y permanece en ella si la operación falla. El diálogo no permite hacer cherry-pick de un commit de merge.
+
+Con **Merge … con mensaje…** (clic derecho sobre una rama) escribes el mensaje del merge. Puedes añadir mensajes de los commits que trae la rama, que se muestran primero, o del historial de Ramal, y se crea un commit de merge aunque Git pudiera avanzar la rama; desactiva esa opción para dejar que Git avance sin commit, en cuyo caso el mensaje no se usa.
 
 Con **Preparar el merge sin confirmar**, Git modifica los archivos y el área de preparación, pero deja la fusión pendiente para revisar los cambios, resolver los conflictos y confirmar o abortar la operación. En la vista horizontal, desactiva la mano para arrastrar commits.
 
