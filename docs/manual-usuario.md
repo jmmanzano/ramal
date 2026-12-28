@@ -78,7 +78,7 @@ Con **Preparar el merge sin confirmar**, Git modifica los archivos y el área de
 
 ### Vista horizontal de ramas
 
-Activa **Ajustes → Apariencia → Vista de ramas** y selecciona la vista **Ramas** en el centro. La rueda desplaza la línea temporal horizontalmente; las flechas izquierda y derecha recorren commits y las de arriba y abajo siguen conexiones entre ramas. Al elegir una rama en el panel izquierdo, el gráfico busca su punta y carga historia adicional si es necesario. Un anillo adicional indica tags: pasa el puntero para verlos.
+Activa **Ajustes → Apariencia → Vista de ramas** y selecciona la vista **Ramas** en el centro. La rueda desplaza la línea temporal horizontalmente; las flechas izquierda y derecha recorren commits y las de arriba y abajo siguen conexiones entre ramas. Al elegir una rama en el panel izquierdo, el gráfico busca su punta y carga historia adicional si es necesario. Un anillo adicional indica tags: pasa el puntero para verlos. Cada worktree activo tiene una casita junto a su commit: la de esta pestaña aparece rellena y las demás contorneadas. Haz clic en una contorneada para abrir ese worktree en su pestaña.
 
 ![Vista horizontal de ramas con el tema claro](../assets/screenshots/historial-ramas.png)
 

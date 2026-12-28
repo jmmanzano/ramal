@@ -81,6 +81,7 @@ const FEATURES: &[(&str, &[&str])] = &[
             "Use + and − to adjust branch graph spacing, and enable the hand to drag its background.",
             "A house marks the current commit. Use the floating house button to return to it when it is loaded.",
             "In the branch timeline, an extra ring marks commits with Git tags. Hover to see the tags and use the context menu to check one out. Branch names stay visible while scrolling along their lanes.",
+            "In the branch timeline, each commit checked out in a worktree has a house badge beside it: filled for the worktree open in this tab, outlined for the others, named when there are at most four worktrees. Click an outlined badge to open that worktree in its own tab; hover for its name and path.",
             "In the branch timeline, loaded stashes appear in their own lanes; select one or use its context menu to apply, pop or drop it. Dashed accent-coloured lines mark recorded cherry-pick sources and error-coloured lines mark recorded reverts. These links require the original Git message reference and both commits to be loaded and visible.",
             "Click a connection to select it and its destination commit. Connected branches use separate rows.",
             "Hover over a merge, cherry-pick or revert connection to see its commits. Right-click the connection to navigate to the destination or a loaded and visible parent or source.",

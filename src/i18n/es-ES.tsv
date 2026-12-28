@@ -1389,3 +1389,6 @@ Interactive rebase: {error}	Rebase interactivo: {error}
 Your changes didn't apply cleanly on top: fix the files marked as conflicted in Changes. They are kept in the stash as well.	Tus cambios no se han podido aplicar limpiamente: corrige los archivos en conflicto en Cambios. También se conservan en el stash.
 Cannot update {branch}: no valid upstream configured	No se puede actualizar {branch}: no tiene un upstream válido
 Could not open path	No se pudo abrir la ruta
+Current worktree	Worktree actual
+Click to open this worktree in a tab	Haz clic para abrir este worktree en una pestaña
+In the branch timeline, each commit checked out in a worktree has a house badge beside it: filled for the worktree open in this tab, outlined for the others, named when there are at most four worktrees. Click an outlined badge to open that worktree in its own tab; hover for its name and path.	En la vista de ramas, cada commit con un worktree activo lleva una casita junto a él: rellena para el worktree abierto en esta pestaña y contorneada para los demás, con nombre si hay como máximo cuatro worktrees. Haz clic en una casita contorneada para abrir ese worktree en su propia pestaña; pasa el puntero para ver su nombre y su ruta.
