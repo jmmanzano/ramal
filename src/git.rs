@@ -951,6 +951,7 @@ fn prepare_command(
         set_git_env(&mut cmd, "RAMAL_GIT_USERNAME", &c.username);
         set_git_env(&mut cmd, "RAMAL_GIT_PASSWORD", &c.password);
     }
+    cmd.args(crate::commit_identity::config_args(dir, args));
     cmd.args(command_args(args)?);
     record_command(dir, args);
     Ok(cmd)

@@ -565,6 +565,23 @@ impl RepoTab {
                 .add_enabled(
                     idle,
                     egui::Button::new(crate::i18n::message(
+                        "Merge {branch} into {current} with message…",
+                        &[("branch", &b.name), ("current", current)],
+                    )),
+                )
+                .clicked()
+            {
+                acts.push(Action::Dialog(Dialog::merge_message(
+                    &self.path,
+                    &b.name,
+                    current,
+                    &self.commit_history,
+                )));
+            }
+            if ui
+                .add_enabled(
+                    idle,
+                    egui::Button::new(crate::i18n::message(
                         "Rebase {current} onto {branch}",
                         &[("current", current), ("branch", &b.name)],
                     )),

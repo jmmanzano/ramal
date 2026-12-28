@@ -409,6 +409,21 @@ pub(crate) fn closed(ctx: &egui::Context) {
     }
 }
 
+/// Records that Ramal committed with a personal identity in a company repository.
+pub(crate) fn personal_commit(ctx: &egui::Context) {
+    if let Some(s) =
+        ctx.data(|d| d.get_temp::<Snapshot>(egui::Id::new("enterprise-audit-snapshot")))
+        && s.state == "managed"
+    {
+        submit(Job::Record(
+            s,
+            "personal_identity_commit",
+            OffsetDateTime::now_utc(),
+            ctx.clone(),
+        ));
+    }
+}
+
 pub(crate) fn export(ctx: &egui::Context, path: PathBuf) {
     if let Some(s) =
         ctx.data(|d| d.get_temp::<Snapshot>(egui::Id::new("enterprise-audit-snapshot")))

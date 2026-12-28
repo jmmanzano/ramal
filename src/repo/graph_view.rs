@@ -35,6 +35,46 @@ const HANDLE_WIDTH: f32 = 2.0;
 /// How far a handle sits left of the column it resizes.
 const HANDLE_GAP: f32 = 5.0;
 const AVATAR_D: f32 = 20.0;
+/// Worktrees get a small house badge beside the commit they have checked out.
+const WORKTREE_BADGE_R: f32 = 7.0;
+/// Names are drawn next to the badges only while there are at most this many worktrees;
+/// the tooltip always gives the name and path.
+const WORKTREE_LABEL_LIMIT: usize = 4;
+
+fn worktree_badge_center(point: Pos2) -> Pos2 {
+    point + egui::vec2(14.0, -14.0)
+}
+
+/// A worktree's badge: a filled house for the open worktree, an outlined one for the others.
+fn paint_worktree_badge(p: &egui::Painter, center: Pos2, t: Tokens, current: bool) {
+    let r = WORKTREE_BADGE_R;
+    if current {
+        p.circle_filled(center, r, t.accent);
+        p.circle_stroke(center, r, Stroke::new(1.0, t.accent_text));
+    } else {
+        p.circle_filled(center, r, t.dock);
+        p.circle_stroke(center, r, Stroke::new(1.5, t.accent));
+    }
+    let color = if current { t.accent_text } else { t.accent };
+    let stroke = Stroke::new(1.2, color);
+    p.add(egui::Shape::line(
+        vec![
+            center + egui::vec2(-3.5, -0.5),
+            center + egui::vec2(0.0, -4.0),
+            center + egui::vec2(3.5, -0.5),
+        ],
+        stroke,
+    ));
+    p.add(egui::Shape::line(
+        vec![
+            center + egui::vec2(-2.5, -0.5),
+            center + egui::vec2(-2.5, 3.0),
+            center + egui::vec2(2.5, 3.0),
+            center + egui::vec2(2.5, -0.5),
+        ],
+        stroke,
+    ));
+}
 
 /// A high-contrast marker for the checked-out commit, independent of branch decorations.
 fn paint_head(p: &egui::Painter, point: Pos2, t: Tokens) {
@@ -1488,6 +1528,53 @@ impl RepoTab {
     }
 
     /// Plastic-inspired timeline: branches are horizontal lanes and commits are placed by date.
+    /// Badges for the worktrees checked out at `hash`: a click opens another worktree in its tab.
+    fn paint_worktree_marks(
+        &self,
+        ui: &mut Ui,
+        p: &egui::Painter,
+        acts: &mut Vec<Action>,
+        point: Pos2,
+        hash: &str,
+        t: Tokens,
+    ) {
+        let labelled = self.worktrees.len() <= WORKTREE_LABEL_LIMIT;
+        for wt in self
+            .worktrees
+            .iter()
+            .filter(|wt| wt.prunable.is_none() && wt.head == hash)
+        {
+            let center = worktree_badge_center(point);
+            paint_worktree_badge(p, center, t, wt.current);
+            let color = if wt.current { t.accent } else { t.text_dim };
+            if labelled {
+                p.text(
+                    center + egui::vec2(WORKTREE_BADGE_R + 4.0, 0.0),
+                    egui::Align2::LEFT_CENTER,
+                    wt.name(),
+                    egui::FontId::proportional(10.5),
+                    color,
+                );
+            }
+            let hit = egui::Rect::from_center_size(center, egui::vec2(18.0, 18.0));
+            let hint = if wt.current {
+                crate::i18n::tr("Current worktree")
+            } else {
+                crate::i18n::tr("Click to open this worktree in a tab")
+            };
+            let response = ui
+                .interact(
+                    hit,
+                    ui.id().with(("worktree-badge", &wt.path)),
+                    egui::Sense::click(),
+                )
+                .on_hover_text(format!("{}\n{}\n{hint}", wt.name(), wt.path.display()));
+            if response.clicked() && !wt.current {
+                acts.push(Action::OpenTab(wt.path.clone()));
+            }
+        }
+    }
+
     fn branch_history_view(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
         let t = Tokens::get(ui.ctx());
         let index: std::collections::HashMap<_, _> = self
@@ -2386,6 +2473,7 @@ impl RepoTab {
                             egui::Sense::click_and_drag()
                         },
                     );
+                    self.paint_worktree_marks(ui, &p, acts, point, &c.hash, t);
                     if response.drag_started() && !self.is_busy() {
                         ui.data_mut(|d| d.insert_temp(drag_id, c.hash.clone()));
                     }
@@ -2886,6 +2974,23 @@ impl RepoTab {
                     .clicked()
                 {
                     acts.push(merge_action(branch, current));
+                }
+                if ui
+                    .add_enabled(
+                        idle,
+                        egui::Button::new(crate::i18n::message(
+                            "Merge {branch} into {current} with message…",
+                            &[("branch", branch), ("current", current)],
+                        )),
+                    )
+                    .clicked()
+                {
+                    acts.push(Action::Dialog(Dialog::merge_message(
+                        &self.path,
+                        branch,
+                        current,
+                        &self.commit_history,
+                    )));
                 }
                 if ui
                     .add_enabled(

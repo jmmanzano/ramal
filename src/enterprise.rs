@@ -1063,6 +1063,65 @@ pub(crate) fn company_name(remotes: &[crate::git::Remote]) -> Option<String> {
         .map(|company| company.name.clone())
 }
 
+/// The company that owns a repository's remotes, and the emails its commits may use.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CompanyCommits {
+    pub name: String,
+    pub(crate) emails: Vec<String>,
+    pub(crate) patterns: Vec<String>,
+}
+
+impl CompanyCommits {
+    /// Whether a commit may be made with this email.
+    pub(crate) fn permits(&self, email: &str) -> bool {
+        self.emails.iter().any(|e| e.eq_ignore_ascii_case(email))
+            || self.patterns.iter().any(|p| email_matches(p, email))
+    }
+
+    /// The emails the company lists, plus the one the user saved; patterns alone are not listed.
+    pub(crate) fn listed(&self) -> &[String] {
+        &self.emails
+    }
+}
+
+/// The company whose remotes match `urls`, when exactly one does.
+pub(crate) fn commit_company(urls: &[String]) -> Option<CompanyCommits> {
+    let policy = load(&path()).ok()??;
+    let company = policy.company_for_urls(urls).ok()?;
+    let mut emails = company.git_emails.clone();
+    if !company.git_email_patterns.is_empty()
+        && let Some(saved) = selected_email(&company.id, false)
+        && !emails.iter().any(|e| e.eq_ignore_ascii_case(&saved))
+    {
+        emails.push(saved);
+    }
+    Some(CompanyCommits {
+        name: company.name.clone(),
+        emails,
+        patterns: company.git_email_patterns.clone(),
+    })
+}
+
+/// Whether an email is one that some company in the policy permits for commits.
+pub(crate) fn belongs_to_company(email: &str) -> bool {
+    if email.is_empty() {
+        return false;
+    }
+    let Ok(Some(policy)) = load(&path()) else {
+        return false;
+    };
+    policy.companies.iter().any(|company| {
+        company
+            .git_emails
+            .iter()
+            .any(|e| e.eq_ignore_ascii_case(email))
+            || company
+                .git_email_patterns
+                .iter()
+                .any(|p| email_matches(p, email))
+    })
+}
+
 pub(crate) fn authorize(repo: &Path) -> Result<Target, String> {
     let policy = load(&path())?.ok_or(INVALID_POLICY)?;
     if !policy.permissions.enterprise_ai {

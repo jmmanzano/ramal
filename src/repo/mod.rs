@@ -167,6 +167,7 @@ struct Loaded {
     company_name: Option<String>,
     forge: Option<Forge>,
     identity: Identity,
+    commit_plan: crate::commit_identity::Plan,
     /// How many commits were asked for (more exist when that many came back).
     requested: usize,
 }
@@ -224,6 +225,67 @@ pub(crate) struct Prompt {
     text: String,
     /// (label, tooltip, what it does, whether it throws something away)
     options: Vec<(String, String, Action, bool)>,
+}
+
+/// Operations waiting for the answer to the commit identity question.
+struct PendingOps {
+    label: String,
+    ops: Vec<Vec<String>>,
+    refresh: Refresh,
+    kind: OpKind,
+    quiet: bool,
+    autostash: bool,
+}
+
+/// A push that would send company-email commits to a remote that is not a company's.
+struct PushAsk {
+    warning: crate::commit_identity::PushWarning,
+    pending: PendingOps,
+}
+
+/// The question about the commit identity, and what the user has typed for a new personal one.
+struct IdentityAsk {
+    plan: crate::commit_identity::Plan,
+    name: String,
+    email: String,
+    error: Option<String>,
+    pending: PendingOps,
+}
+
+/// How an option of the commit identity question is written.
+fn identity_option_label(
+    candidate: &crate::commit_identity::Candidate,
+    current: &Identity,
+) -> String {
+    use crate::commit_identity::{Choice, Source};
+    let message = crate::i18n::message;
+    match (&candidate.source, &candidate.identity, &candidate.choice) {
+        (Source::Company(company), Some(id), _) => message(
+            "{company} email: {name} <{email}>",
+            &[
+                ("company", company.as_str()),
+                ("name", id.name.as_str()),
+                ("email", id.email.as_str()),
+            ],
+        ),
+        (Source::Profile(label), Some(id), _) => message(
+            "{label}: {name} <{email}>",
+            &[
+                ("label", label.as_str()),
+                ("name", id.name.as_str()),
+                ("email", id.email.as_str()),
+            ],
+        ),
+        (Source::NewPersonal, _, _) => crate::i18n::tr("Add a personal identity").to_owned(),
+        (_, _, Choice::Git) => message(
+            "Keep Git's identity: {name} <{email}>",
+            &[
+                ("name", current.name.as_str()),
+                ("email", current.email.as_str()),
+            ],
+        ),
+        _ => String::new(),
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -407,6 +469,14 @@ pub(crate) enum Action {
         refresh: Refresh,
         undo: Undo,
     },
+    /// Merges with a message written in the merge dialog (see `Dialog::MergeMessage`).
+    MergeWithMessage {
+        branch: String,
+        current: String,
+        summary: String,
+        body: String,
+        no_ff: bool,
+    },
     Checkout(String),
     /// Checks out a local branch behind its upstream, then fast-forwards it.
     /// Hides, shows or solos a branch in the graph.
@@ -487,6 +557,11 @@ pub(crate) enum Action {
     /// Resolves a conflicted file with the merge tool (`git mergetool`).
     ExternalMergetool(String),
     SetIdentity(String, String),
+    /// Answers the question about the commit identity with the option at this index.
+    IdentityAnswer(usize),
+    IdentityCancel,
+    /// Answers the push question: true sends the commits anyway.
+    PushAnswer(bool),
     /// How diffs show: side by side, without whitespace changes, the whole file.
     SetDiffOptions {
         split: bool,
@@ -631,6 +706,14 @@ pub struct RepoTab {
     stashes: Vec<Stash>,
     remotes: Vec<Remote>,
     identity: Identity,
+    /// The identity commits will use, from the enterprise policy and the saved answers.
+    commit_plan: Option<crate::commit_identity::Plan>,
+    /// The question about the commit identity, shown before the commit runs.
+    identity_ask: Option<IdentityAsk>,
+    /// Set when the answer to that question has been applied, so the commit does not ask again.
+    identity_confirmed: bool,
+    /// The question shown before a push that sends company-email commits elsewhere.
+    push_ask: Option<PushAsk>,
     forge: Option<Forge>,
     prs: Vec<PullRequest>,
     prs_remote: Option<(Forge, Remote)>,
@@ -685,6 +768,8 @@ pub struct RepoTab {
     conflict: Option<conflict::ConflictEditor>,
 
     commit_summary: String,
+    /// Messages written in Ramal in this repository, newest first (see `commit_messages`).
+    pub(super) commit_history: Vec<crate::commit_messages::Entry>,
     commit_body: String,
     /// Source already incorporated into the current cherry-pick draft.
     cherry_pick_draft_source: Option<String>,
@@ -720,7 +805,10 @@ pub struct RepoTab {
     branch_history_view: bool,
     history_view_error: Option<String>,
     history_view_load_failed: bool,
+    /// When this tab last started a fetch (or opened, before any).
     last_fetch: Instant,
+    /// The repository's common Git directory, shared by its worktrees; resolved on first use.
+    common_dir: Option<PathBuf>,
 
     terminals: Vec<Terminal>,
     active_terminal: usize,
@@ -816,6 +904,7 @@ impl RepoTab {
                 Some(crate::i18n::tr("Could not find the Git directory").to_owned()),
             ),
         };
+        let commit_history = crate::commit_messages::load(&path);
         let repo_git_draft = Settings::get(ctx)
             .repository_git
             .into_iter()
@@ -875,6 +964,10 @@ impl RepoTab {
             remotes: Vec::new(),
             company_name: None,
             identity: Identity::default(),
+            commit_plan: None,
+            identity_ask: None,
+            identity_confirmed: false,
+            push_ask: None,
             forge: None,
             prs: Vec::new(),
             prs_remote: None,
@@ -919,6 +1012,7 @@ impl RepoTab {
             conflict: None,
             commit_summary: String::new(),
             commit_body: String::new(),
+            commit_history,
             cherry_pick_draft_source: None,
             ai_generation: 0,
             ai_cancel: None,
@@ -944,6 +1038,7 @@ impl RepoTab {
             history_view_load_failed: history_view_error.is_some(),
             history_view_error,
             last_fetch: Instant::now(),
+            common_dir: None,
             terminals: Vec::new(),
             active_terminal: 0,
             terminal_open: false,
@@ -968,6 +1063,59 @@ impl RepoTab {
         self.loading || self.busy_op.is_some()
     }
 
+    /// Minutes between automatic fetches, or 0 when they are off (setting or enterprise policy).
+    fn auto_fetch_minutes(&self, ctx: &egui::Context) -> u32 {
+        if !crate::enterprise::permissions(ctx).background_fetch {
+            0
+        } else {
+            Settings::get(ctx).auto_fetch_minutes
+        }
+    }
+
+    /// The repository's common Git directory: the same for every worktree of it.
+    pub(crate) fn common_dir(&mut self) -> PathBuf {
+        if let Some(dir) = &self.common_dir {
+            return dir.clone();
+        }
+        let dir = crate::fetch_schedule::common_dir(&self.path);
+        self.common_dir = Some(dir.clone());
+        dir
+    }
+
+    /// Starts a background `git fetch --all --prune` if automatic fetches are on, the repository
+    /// has remotes and nothing else runs. Without `force`, it only starts when the last fetch of
+    /// the repository, from any worktree, is older than the configured interval; `force` ignores
+    /// the interval (a group of tabs opening). Returns whether it started.
+    pub(crate) fn auto_fetch(&mut self, ctx: &egui::Context, force: bool) -> bool {
+        let minutes = self.auto_fetch_minutes(ctx);
+        if minutes == 0 || self.remotes.is_empty() || self.busy_op.is_some() {
+            return false;
+        }
+        let common = self.common_dir();
+        let now = Instant::now();
+        if !force {
+            // The tab's own last fetch counts too, so a tab opened just now waits a full interval.
+            let last = crate::fetch_schedule::last_fetch(&common)
+                .map_or(self.last_fetch, |shared| shared.max(self.last_fetch));
+            let interval = Duration::from_secs(u64::from(minutes) * 60);
+            if !crate::fetch_schedule::is_due(Some(last), now, interval) {
+                return false;
+            }
+        }
+        crate::fetch_schedule::mark_fetch(&common, now);
+        self.last_fetch = now;
+        self.run_ops_ex(
+            crate::i18n::tr("Background fetch"),
+            ops(&[&["fetch", "--all", "--prune", "--quiet"]]),
+            Refresh::All,
+            OpKind::Normal(Undo::None, String::new()),
+            true,
+            false,
+            ctx,
+        );
+        true
+    }
+
     /// Queues an action from outside the tab (the command palette).
     pub(crate) fn queue(&mut self, action: Action) {
         self.queued.push(action);
@@ -984,6 +1132,7 @@ impl RepoTab {
         let count = self.history.len().clamp(git::LOG_PAGE, MAX_HISTORY);
         let revs = self.graph_filter.revs();
         let pull_requests = crate::enterprise::permissions(ctx).pull_requests;
+        let profiles = crate::settings::Settings::get(ctx).profiles;
         spawn(&self.tx, ctx, move || {
             Msg::Loaded((|| {
                 crate::enterprise::repository_allowed(&path)?;
@@ -996,6 +1145,7 @@ impl RepoTab {
                 let remotes = git::remotes(&path).unwrap_or_default();
                 let company_name = crate::enterprise::company_name(&remotes);
                 let identity = git::identity(&path);
+                let commit_plan = crate::commit_identity::plan(&path, &profiles);
                 let forge = if pull_requests {
                     forge::detect_with_gt(&path, &remotes)
                 } else {
@@ -1011,6 +1161,7 @@ impl RepoTab {
                     company_name,
                     forge,
                     identity,
+                    commit_plan,
                     requested: count,
                 }))
             })())
@@ -1643,7 +1794,68 @@ impl RepoTab {
         autostash: bool,
         ctx: &egui::Context,
     ) {
+        let confirmed = std::mem::take(&mut self.identity_confirmed);
         if self.busy_op.is_some() {
+            return;
+        }
+        // Commits take the identity the policy and the saved answers give. When it does not fit,
+        // the operation waits for the answer to the question.
+        if !confirmed
+            && ops
+                .iter()
+                .any(|op| crate::commit_identity::creates_commits(op))
+        {
+            let profiles = crate::settings::Settings::get(ctx).profiles;
+            match crate::commit_identity::plan(&self.path, &profiles) {
+                crate::commit_identity::Plan::Git => {
+                    crate::commit_identity::use_for(&self.path, None);
+                }
+                crate::commit_identity::Plan::Use {
+                    identity,
+                    personal_in_company,
+                } => {
+                    crate::commit_identity::use_for(&self.path, Some(&identity));
+                    if personal_in_company {
+                        crate::enterprise_audit::personal_commit(ctx);
+                    }
+                }
+                plan @ crate::commit_identity::Plan::Ask { .. } => {
+                    self.identity_ask = Some(IdentityAsk {
+                        plan,
+                        name: String::new(),
+                        email: String::new(),
+                        error: None,
+                        pending: PendingOps {
+                            label: label.to_owned(),
+                            ops,
+                            refresh,
+                            kind,
+                            quiet,
+                            autostash,
+                        },
+                    });
+                    return;
+                }
+            }
+        }
+        // A push that would send company-email commits to another company's or a personal remote
+        // waits for confirmation, the same as a commit with an identity that does not fit.
+        if !confirmed
+            && let Some(warning) = ops
+                .iter()
+                .find_map(|op| crate::commit_identity::push_warning(&self.path, op.as_slice()))
+        {
+            self.push_ask = Some(PushAsk {
+                warning,
+                pending: PendingOps {
+                    label: label.to_owned(),
+                    ops,
+                    refresh,
+                    kind,
+                    quiet,
+                    autostash,
+                },
+            });
             return;
         }
         self.prompt = None;
@@ -2280,6 +2492,8 @@ impl RepoTab {
             ));
             return;
         }
+        self.commit_history =
+            crate::commit_messages::record(&self.path, summary, self.commit_body.trim());
         let mut commit = vec!["commit".to_owned()];
         if self.amend {
             commit.push("--amend".to_owned());
@@ -2314,6 +2528,46 @@ impl RepoTab {
             steps,
             Refresh::All,
             Undo::HeadMove { mode: "--soft" },
+            ctx,
+        );
+    }
+
+    /// Merges `branch` with a message the user wrote, and keeps that message in the history.
+    fn merge_with_message(
+        &mut self,
+        branch: &str,
+        current: &str,
+        summary: &str,
+        body: &str,
+        no_ff: bool,
+        ctx: &egui::Context,
+    ) {
+        self.commit_history = crate::commit_messages::record(&self.path, summary, body);
+        let mut merge = vec!["merge".to_owned()];
+        if no_ff {
+            merge.push("--no-ff".to_owned());
+        }
+        // One -m keeps the summary and description as a single message.
+        let message = if body.is_empty() {
+            summary.to_owned()
+        } else {
+            format!("{summary}\n\n{body}")
+        };
+        merge.extend([
+            "--no-edit".to_owned(),
+            "-m".to_owned(),
+            message,
+            branch.to_owned(),
+        ]);
+        let label = crate::i18n::message(
+            "Merge {branch} into {current}",
+            &[("branch", branch), ("current", current)],
+        );
+        self.run_undoable(
+            &label,
+            vec![merge],
+            Refresh::All,
+            Undo::HeadMove { mode: "--keep" },
             ctx,
         );
     }
@@ -2480,7 +2734,9 @@ impl RepoTab {
     }
 
     /// Drains finished background work and file-system events.
-    pub fn poll(&mut self, ctx: &egui::Context) {
+    /// Drains the results of background work. `focused` says whether this tab is the one shown:
+    /// only it fetch periodically (see [`Self::auto_fetch`]).
+    pub fn poll(&mut self, ctx: &egui::Context, focused: bool) {
         self.check_repository_policy(ctx);
         if !matches!(self.policy_result, Some(Ok(()))) {
             return;
@@ -2519,30 +2775,12 @@ impl RepoTab {
             }
         }
 
-        // Background fetch.
-        let minutes = if !crate::enterprise::permissions(ctx).background_fetch {
-            0
-        } else {
-            Settings::get(ctx).auto_fetch_minutes
-        };
-        if minutes > 0
-            && !self.remotes.is_empty()
-            && self.busy_op.is_none()
-            && self.last_fetch.elapsed() > Duration::from_secs(u64::from(minutes) * 60)
-        {
-            self.last_fetch = Instant::now();
-            self.run_ops_ex(
-                crate::i18n::tr("Background fetch"),
-                ops(&[&["fetch", "--all", "--prune", "--quiet"]]),
-                Refresh::All,
-                OpKind::Normal(Undo::None, String::new()),
-                true,
-                false,
-                ctx,
-            );
-        }
-        if minutes > 0 {
-            ctx.request_repaint_after(Duration::from_secs(30));
+        // Background fetch: only the tab shown. The others wait until they take the focus.
+        if focused {
+            self.auto_fetch(ctx, false);
+            if self.auto_fetch_minutes(ctx) > 0 {
+                ctx.request_repaint_after(Duration::from_secs(30));
+            }
         }
 
         // Debounced search while typing.
@@ -2611,6 +2849,7 @@ impl RepoTab {
                         self.stash_view =
                             viewed.and_then(|h| self.stashes.iter().position(|s| s.hash == h));
                         self.identity = loaded.identity;
+                        self.commit_plan = Some(loaded.commit_plan);
                         let forge = loaded.forge;
                         self.remotes = loaded.remotes;
                         self.company_name = loaded.company_name;
@@ -3192,6 +3431,13 @@ impl RepoTab {
                 refresh,
                 undo,
             } => self.run_undoable(&label, ops, refresh, undo, ctx),
+            Action::MergeWithMessage {
+                branch,
+                current,
+                summary,
+                body,
+                no_ff,
+            } => self.merge_with_message(&branch, &current, &summary, &body, no_ff, ctx),
             Action::Checkout(name) => self.checkout(&name, ctx),
             Action::MoveBranch { branch, target } => self.move_branch(&branch, &target, ctx),
             Action::BranchFilter(change) => {
@@ -3221,6 +3467,9 @@ impl RepoTab {
             Action::Commit => self.commit(ctx),
             Action::Fetch => {
                 self.last_fetch = Instant::now();
+                // Worktrees share the remotes: the automatic fetch of the others waits too.
+                let common = self.common_dir();
+                crate::fetch_schedule::mark_fetch(&common, self.last_fetch);
                 self.run_ops(
                     "Fetch",
                     ops(&[&["fetch", "--all", "--prune"]]),
@@ -3513,6 +3762,9 @@ impl RepoTab {
                 plain,
                 ctx,
             ),
+            Action::IdentityAnswer(index) => self.identity_answer(index, ctx),
+            Action::IdentityCancel => self.identity_ask = None,
+            Action::PushAnswer(go) => self.push_answer(go, ctx),
             Action::SetDiffOptions {
                 split,
                 ignore_ws,
@@ -3853,7 +4105,7 @@ impl RepoTab {
             });
             return;
         }
-        self.poll(&ctx);
+        self.poll(&ctx, true);
         if !detached
             && !self.keys_blocked
             && self.dialog.is_none()
@@ -4170,6 +4422,8 @@ impl RepoTab {
     }
 
     fn toolbar(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
+        self.identity_window(ui.ctx(), acts);
+        self.push_window(ui.ctx(), acts);
         if self.prompt.is_some() {
             return self.prompt_bar(ui, acts);
         }
@@ -4889,6 +5143,241 @@ fn short_duration(d: Duration) -> String {
 impl RepoTab {
     /// A question in place of the toolbar: what happened, the choices, and a close button
     /// (Esc) that puts the toolbar back.
+    /// Applies the option the user picked in the identity question, then runs the commit.
+    fn identity_answer(&mut self, index: usize, ctx: &egui::Context) {
+        use crate::commit_identity::{Choice, Plan, Source};
+        let Some(mut ask) = self.identity_ask.take() else {
+            return;
+        };
+        let Plan::Ask {
+            options,
+            in_company,
+            ..
+        } = ask.plan.clone()
+        else {
+            return;
+        };
+        let Some(candidate) = options.get(index).cloned() else {
+            return;
+        };
+        let (identity, choice) = match (&candidate.identity, &candidate.choice) {
+            (Some(identity), choice) => (Some(identity.clone()), choice.clone()),
+            (None, Choice::Personal { .. }) => {
+                let name = ask.name.trim().to_owned();
+                let email = ask.email.trim().to_owned();
+                if name.is_empty() || !email.contains('@') {
+                    ask.error = Some(
+                        crate::i18n::tr("Enter a name and an email with an @ sign").to_owned(),
+                    );
+                    self.identity_ask = Some(ask);
+                    return;
+                }
+                let identity = git::Identity {
+                    name: name.clone(),
+                    email: email.clone(),
+                    local: false,
+                };
+                (Some(identity), Choice::Personal { name, email })
+            }
+            // Keep Git's own identity.
+            (None, choice) => (None, choice.clone()),
+        };
+        if let Err(error) = crate::commit_identity::save_choice(&self.path, &choice) {
+            ask.error = Some(error);
+            self.identity_ask = Some(ask);
+            return;
+        }
+        if matches!(candidate.source, Source::NewPersonal)
+            && let Some(identity) = &identity
+        {
+            let mut settings = crate::settings::Settings::get(ctx);
+            settings.profiles.push(crate::settings::Profile {
+                label: crate::i18n::tr("Personal").to_owned(),
+                name: identity.name.clone(),
+                email: identity.email.clone(),
+            });
+            settings.set(ctx);
+        }
+        crate::commit_identity::use_for(&self.path, identity.as_ref());
+        if in_company && matches!(choice, Choice::Personal { .. }) {
+            crate::enterprise_audit::personal_commit(ctx);
+        }
+        let PendingOps {
+            label,
+            ops,
+            refresh,
+            kind,
+            quiet,
+            autostash,
+        } = ask.pending;
+        self.identity_confirmed = true;
+        self.run_ops_ex(&label, ops, refresh, kind, quiet, autostash, ctx);
+    }
+
+    /// Sends the push that waited for the question, when the user chose to send it.
+    fn push_answer(&mut self, go: bool, ctx: &egui::Context) {
+        let Some(ask) = self.push_ask.take() else {
+            return;
+        };
+        if !go {
+            return;
+        }
+        let PendingOps {
+            label,
+            ops,
+            refresh,
+            kind,
+            quiet,
+            autostash,
+        } = ask.pending;
+        self.identity_confirmed = true;
+        self.run_ops_ex(&label, ops, refresh, kind, quiet, autostash, ctx);
+    }
+
+    /// The question before a push of company-email commits, shown above the repository.
+    fn push_window(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
+        let idle = self.busy_op.is_none();
+        let Some(ask) = self.push_ask.as_ref() else {
+            return;
+        };
+        let t = Tokens::get(ctx);
+        let warning = &ask.warning;
+        let remote = if warning.remote.is_empty() {
+            crate::i18n::tr("The destination remote").to_owned()
+        } else {
+            warning.remote.clone()
+        };
+        let mut answer = None;
+        egui::Window::new(crate::i18n::tr("Confirm the push"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_TOP, [0.0, 90.0])
+            .show(ctx, |ui| {
+                ui.set_max_width(480.0);
+                ui.label(
+                    egui::RichText::new(crate::i18n::message(
+                        "{remote} is not a company repository, and these commits use a company email:",
+                        &[("remote", remote.as_str())],
+                    ))
+                    .color(t.text),
+                );
+                for commit in warning.commits.iter().take(10) {
+                    ui.label(egui::RichText::new(commit).color(t.text_faint).monospace());
+                }
+                if warning.commits.len() > 10 {
+                    let more = (warning.commits.len() - 10).to_string();
+                    ui.label(
+                        egui::RichText::new(crate::i18n::message(
+                            "and {count} more",
+                            &[("count", more.as_str())],
+                        ))
+                        .color(t.text_faint),
+                    );
+                }
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(idle, egui::Button::new(crate::i18n::tr("Push anyway")))
+                        .clicked()
+                    {
+                        answer = Some(true);
+                    }
+                    if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+        if let Some(go) = answer {
+            acts.push(Action::PushAnswer(go));
+        }
+    }
+
+    /// The question about the commit identity, shown above the repository until answered.
+    fn identity_window(&mut self, ctx: &egui::Context, acts: &mut Vec<Action>) {
+        use crate::commit_identity::{Choice, Plan, Reason};
+        let idle = self.busy_op.is_none();
+        let Some(ask) = self.identity_ask.as_mut() else {
+            return;
+        };
+        let Plan::Ask {
+            reason,
+            current,
+            options,
+            ..
+        } = &ask.plan
+        else {
+            return;
+        };
+        let t = Tokens::get(ctx);
+        let question = match reason {
+            Reason::NoEmail => crate::i18n::tr(
+                "This company's repository has no permitted email saved for you. Choose a profile, or keep Git's identity.",
+            ),
+            Reason::Pick => crate::i18n::tr(
+                "This company accepts several emails. Choose the one for this repository.",
+            ),
+            Reason::NotPermitted => crate::i18n::tr(
+                "This repository sets its own email, and the company policy does not permit it.",
+            ),
+            Reason::CompanyEmail => crate::i18n::tr(
+                "Git would commit with a company email in a repository that is not the company's. Choose your personal identity.",
+            ),
+        };
+        let mut chosen = None;
+        let mut cancel = false;
+        egui::Window::new(crate::i18n::tr("Confirm the commit identity"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_TOP, [0.0, 90.0])
+            .show(ctx, |ui| {
+                ui.set_max_width(460.0);
+                ui.label(egui::RichText::new(question).color(t.text));
+                ui.label(
+                    egui::RichText::new(crate::i18n::message(
+                        "Git would commit as {name} <{email}>",
+                        &[
+                            ("name", current.name.as_str()),
+                            ("email", current.email.as_str()),
+                        ],
+                    ))
+                    .color(t.text_faint),
+                );
+                ui.add_space(6.0);
+                for (i, candidate) in options.iter().enumerate() {
+                    let label = identity_option_label(candidate, current);
+                    if ui.add_enabled(idle, egui::Button::new(label)).clicked() {
+                        chosen = Some(i);
+                    }
+                }
+                if options
+                    .iter()
+                    .any(|c| c.identity.is_none() && matches!(c.choice, Choice::Personal { .. }))
+                {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut ask.name)
+                            .hint_text(crate::i18n::tr("Name")),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut ask.email)
+                            .hint_text(crate::i18n::tr("Email")),
+                    );
+                }
+                if let Some(error) = &ask.error {
+                    ui.colored_label(t.danger, error);
+                }
+                ui.add_space(6.0);
+                if ui.button(crate::i18n::tr("Cancel")).clicked() {
+                    cancel = true;
+                }
+            });
+        if let Some(i) = chosen {
+            acts.push(Action::IdentityAnswer(i));
+        }
+        if cancel {
+            acts.push(Action::IdentityCancel);
+        }
+    }
+
     fn prompt_bar(&mut self, ui: &mut Ui, acts: &mut Vec<Action>) {
         let t = Tokens::get(ui.ctx());
         let mut chosen = None;
