@@ -1,6 +1,6 @@
 //! Window shell: git check, browser-like tabs, the start page and cloning.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::askpass;
 use crate::code_theme::{self, CodeColors, SyntaxStyle};
+use crate::fetch_schedule;
 use crate::git;
 use crate::icons;
 use crate::repo::{BranchFilter, RepoTab};
@@ -79,6 +80,9 @@ pub struct App {
     tabs: Vec<Tab>,
     diff_windows: Vec<Box<crate::repo::RepoTab>>,
     active: usize,
+    /// Repositories of a group just opened, waiting their turn to fetch (staggered).
+    fetch_queue: VecDeque<PathBuf>,
+    fetch_next: Option<std::time::Instant>,
     recent: Vec<PathBuf>,
     repository_tags: BTreeMap<PathBuf, String>,
     tag_looks: BTreeMap<String, TabLook>,
@@ -202,6 +206,8 @@ impl App {
             tabs: Vec::new(),
             diff_windows: Vec::new(),
             active: 0,
+            fetch_queue: VecDeque::new(),
+            fetch_next: None,
             recent: saved.recent,
             repository_tags: saved.repository_tags,
             tag_looks: saved.tag_looks,
@@ -1121,12 +1127,13 @@ impl App {
         if let Some((opening, paths)) = group_action {
             if opening {
                 let mut errors = Vec::new();
-                for path in paths {
-                    self.open_repo(&path, &ctx);
+                for path in &paths {
+                    self.open_repo(path, &ctx);
                     if let Some(error) = self.error.take() {
                         errors.push(format!("{}: {error}", path.display()));
                     }
                 }
+                self.queue_group_fetch(&paths);
                 if !errors.is_empty() {
                     let error = errors.join("\n");
                     self.error = Some(error.clone());
@@ -1562,9 +1569,10 @@ impl eframe::App for App {
             if let Tab::Repo(r) = tab
                 && i != self.active
             {
-                r.poll(&ctx);
+                r.poll(&ctx, false);
             }
         }
+        self.run_fetch_queue(&ctx);
 
         // egui resolves Tab and arrow focus while widgets are drawn, including the tab strip
         // above the repository. Let the active repository claim its pane navigation first.
@@ -1970,6 +1978,69 @@ fn strip_verbatim(path: PathBuf) -> PathBuf {
 }
 
 impl App {
+    /// Queues a fetch for each repository of a group just opened: one per repository, even when
+    /// several of its worktrees are in the group, and staggered so the network is not flooded.
+    fn queue_group_fetch(&mut self, paths: &[PathBuf]) {
+        let mut dirs = Vec::new();
+        let mut opened = Vec::new();
+        for path in paths {
+            let Some(tab) = self.tabs.iter_mut().find_map(|tab| match tab {
+                Tab::Repo(repo) if same_path(&repo.path, path) => Some(repo),
+                _ => None,
+            }) else {
+                continue;
+            };
+            dirs.push(tab.common_dir());
+            opened.push(path.clone());
+        }
+        for position in fetch_schedule::group_positions(&dirs) {
+            let path = &opened[position];
+            if !self.fetch_queue.contains(path) {
+                self.fetch_queue.push_back(path.clone());
+            }
+        }
+        if !self.fetch_queue.is_empty() {
+            self.fetch_next.get_or_insert_with(std::time::Instant::now);
+        }
+    }
+
+    /// Starts the next queued group fetch once its turn comes; a busy repository goes to the back.
+    fn run_fetch_queue(&mut self, ctx: &egui::Context) {
+        let now = std::time::Instant::now();
+        let Some(next) = self.fetch_next else {
+            return;
+        };
+        if self.fetch_queue.is_empty() {
+            self.fetch_next = None;
+            return;
+        }
+        if now < next {
+            ctx.request_repaint_after(next - now);
+            return;
+        }
+        let Some(path) = self.fetch_queue.pop_front() else {
+            return;
+        };
+        let tab = self.tabs.iter_mut().find_map(|tab| match tab {
+            Tab::Repo(repo) if same_path(&repo.path, &path) => Some(repo),
+            _ => None,
+        });
+        match tab {
+            // The tab was closed meanwhile: nothing to fetch.
+            None => {}
+            Some(repo) if repo.is_busy() => self.fetch_queue.push_back(path),
+            Some(repo) => {
+                repo.auto_fetch(ctx, true);
+            }
+        }
+        if self.fetch_queue.is_empty() {
+            self.fetch_next = None;
+        } else {
+            self.fetch_next = Some(now + fetch_schedule::GROUP_STAGGER);
+            ctx.request_repaint_after(fetch_schedule::GROUP_STAGGER);
+        }
+    }
+
     fn open_palette(&mut self) {
         self.palette = Some(Palette {
             query: String::new(),

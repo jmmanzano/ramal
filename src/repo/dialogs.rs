@@ -6,6 +6,7 @@ use egui::{Key, RichText};
 
 use super::widgets;
 use super::{Action, Refresh, RepoTab, Undo};
+use crate::commit_messages::{Entry, Origin};
 use crate::theme::{self, Tokens};
 
 pub enum Dialog {
@@ -106,6 +107,17 @@ pub enum Dialog {
         draft: bool,
         focus: bool,
     },
+    /// Merge a branch with a message the user writes, adding earlier messages from the
+    /// branch's commits or from Ramal's history.
+    MergeMessage {
+        branch: String,
+        current: String,
+        summary: String,
+        body: String,
+        suggestions: Vec<(Origin, Entry)>,
+        no_ff: bool,
+        focus: bool,
+    },
     CreatePublishedPr {
         source_remote: String,
         target_remote: String,
@@ -126,6 +138,32 @@ impl Dialog {
             name: String::new(),
             prefix: String::new(),
             checkout: true,
+            focus: true,
+        }
+    }
+
+    /// The merge dialog, offering the messages of the commits `current..branch` first and then
+    /// the messages written in Ramal in this repository.
+    pub fn merge_message(repo: &Path, branch: &str, current: &str, history: &[Entry]) -> Self {
+        let mut suggestions: Vec<(Origin, Entry)> =
+            crate::commit_messages::branch_messages(repo, current, branch)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|entry| (Origin::Branch, entry))
+                .collect();
+        suggestions.extend(
+            history
+                .iter()
+                .cloned()
+                .map(|entry| (Origin::History, entry)),
+        );
+        Dialog::MergeMessage {
+            branch: branch.to_owned(),
+            current: current.to_owned(),
+            summary: format!("Merge branch '{branch}' into {current}"),
+            body: String::new(),
+            suggestions,
+            no_ff: true,
             focus: true,
         }
     }
@@ -620,6 +658,109 @@ impl RepoTab {
                         snapshot: snapshot.clone(),
                     })
                 }
+                Dialog::MergeMessage {
+                    branch,
+                    current,
+                    summary,
+                    body,
+                    suggestions,
+                    no_ff,
+                    focus,
+                } => {
+                    let sub = crate::i18n::message(
+                        "Merge {branch} into {current}",
+                        &[("branch", branch.as_str()), ("current", current.as_str())],
+                    );
+                    title(ui, "Merge with message", &sub, &t);
+                    let summary_edit = field(ui, summary, "Summary", focus);
+                    ui.add_space(4.0);
+                    ui.add(
+                        egui::TextEdit::multiline(body)
+                            .hint_text(crate::i18n::tr("Description (optional)"))
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(4)
+                            .margin(egui::Margin::symmetric(8, 6)),
+                    );
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new(crate::i18n::tr("Messages to add to the description"))
+                            .font(theme::semibold(12.0))
+                            .color(t.text_dim),
+                    );
+                    if suggestions.is_empty() {
+                        ui.label(
+                            RichText::new(crate::i18n::tr(
+                                "No earlier messages in this repository yet.",
+                            ))
+                            .small()
+                            .color(t.text_dim),
+                        );
+                    } else {
+                        egui::ScrollArea::vertical()
+                            .id_salt("merge-suggestions")
+                            .max_height(180.0)
+                            .show(ui, |ui| {
+                                for (origin, entry) in suggestions.iter() {
+                                    let text = entry.text();
+                                    let added = body.contains(&text);
+                                    ui.horizontal(|ui| {
+                                        let origin_label = match origin {
+                                            Origin::Branch => "From the branch",
+                                            Origin::History => "Ramal history",
+                                        };
+                                        ui.label(
+                                            RichText::new(crate::i18n::tr(origin_label))
+                                                .small()
+                                                .color(t.text_dim),
+                                        );
+                                        ui.add(
+                                            egui::Label::new(entry.summary.as_str()).truncate(),
+                                        )
+                                        .on_hover_text(text.as_str());
+                                        ui.with_layout(
+                                            egui::Layout::right_to_left(egui::Align::Center),
+                                            |ui| {
+                                                if added {
+                                                    ui.add_enabled(
+                                                        false,
+                                                        egui::Button::new(crate::i18n::tr("Added")),
+                                                    );
+                                                } else if ui
+                                                    .small_button(crate::i18n::tr("Add"))
+                                                    .clicked()
+                                                {
+                                                    append_message(body, &text);
+                                                }
+                                            },
+                                        );
+                                    });
+                                }
+                            });
+                    }
+                    ui.add_space(6.0);
+                    ui.checkbox(
+                        no_ff,
+                        crate::i18n::tr("Create a merge commit even if the branch can move forward"),
+                    );
+                    ui.label(
+                        RichText::new(crate::i18n::tr(
+                            "Without it Git moves the branch forward and creates no commit, so the message is not used.",
+                        ))
+                        .small()
+                        .color(t.text_dim),
+                    );
+                    ui.add_space(12.0);
+                    let valid = !summary.trim().is_empty();
+                    let submit = summary_edit.lost_focus()
+                        && ui.input(|i| i.key_pressed(Key::Enter));
+                    buttons(ui, "Merge", valid, submit, || Action::MergeWithMessage {
+                        branch: branch.clone(),
+                        current: current.clone(),
+                        summary: summary.trim().to_owned(),
+                        body: body.trim().to_owned(),
+                        no_ff: *no_ff,
+                    })
+                }
                 Dialog::Tag { at, at_label, name, message, remote, push, focus } => {
                     title(ui, "Create tag", &crate::i18n::message("At {ref}", &[("ref", at_label)]), &t);
                     field(ui, name, "v1.2.0", focus);
@@ -1027,6 +1168,16 @@ fn buttons(
         }
     });
     outcome
+}
+
+/// Adds a message to the description, after what is already there.
+fn append_message(body: &mut String, text: &str) {
+    let rest = body.trim_end();
+    *body = if rest.is_empty() {
+        text.to_owned()
+    } else {
+        format!("{rest}\n\n{text}")
+    };
 }
 
 fn cherry_pick_args(hash: &str, include_source: bool) -> Vec<String> {

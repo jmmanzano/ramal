@@ -33,7 +33,7 @@ Add identity	Añadir identidad
 Remove	Eliminar
 Apply	Aplicar
 Apply commit to branch	Aplicar commit a una rama
-Drag a commit onto a visible local branch tip to merge or cherry-pick it. Choose the destination if branches share the tip. Ramal requires a clean working tree and switches to the destination branch; it stays there if the operation fails. Choose “Prepare merge without committing” to review changes and resolve conflicts before committing or aborting. Turn off the hand tool to drag commits in the branch timeline. Cherry-picking merge commits is not available in this dialog.	Arrastra un commit sobre la punta visible de una rama local para hacer merge o cherry-pick. Si varias ramas comparten la punta, elige el destino. Ramal requiere el árbol de trabajo limpio y cambia a la rama de destino; si la operación falla, permanece en ella. Elige «Preparar el merge sin confirmar» para revisar los cambios y resolver conflictos antes de confirmar o cancelar. Desactiva la mano para arrastrar commits en la vista de ramas. Este diálogo no permite hacer cherry-pick de commits de merge.
+Drag a commit onto a visible local branch tip to merge or cherry-pick it. Choose the destination if branches share the tip. Ramal requires a clean working tree and switches to the destination branch; it stays there if the operation fails. Choose “Prepare merge without committing” to review changes and resolve conflicts before committing or aborting. Turn off the hand tool to drag commits in the branch timeline. Cherry-picking merge commits is not available in this dialog. Right-click a branch and choose “Merge … with message” to write the merge message yourself, add messages from the branch’s commits or from earlier Ramal messages, and keep a merge commit even when Git could fast-forward.	Arrastra un commit sobre la punta visible de una rama local para hacer merge o cherry-pick. Si varias ramas comparten la punta, elige el destino. Ramal requiere el árbol de trabajo limpio y cambia a la rama de destino; si la operación falla, permanece en ella. Elige «Preparar el merge sin confirmar» para revisar los cambios y resolver conflictos antes de confirmar o cancelar. Desactiva la mano para arrastrar commits en la vista de ramas. Este diálogo no permite hacer cherry-pick de commits de merge. Para escribir tú el mensaje del merge, añadir mensajes de los commits de la rama o de mensajes anteriores de Ramal, y conservar un commit de merge aunque Git pudiera avanzar la rama, usa el clic derecho sobre una rama y elige «Merge … con mensaje».
 Destination branch	Rama de destino
 Cherry-picking a merge commit requires choosing a mainline parent.	Para hacer cherry-pick de un commit de merge hay que elegir un padre principal.
 Prepare merge without committing	Preparar el merge sin confirmar
@@ -328,7 +328,7 @@ View changed files as a list of paths or a tree of folders using the switch abov
 In the folder tree, use a folder's checkbox to select or clear all its files, including subfolders. Then use Stage selected or Unstage selected.	En el árbol, usa la casilla de una carpeta para seleccionar o deseleccionar todos sus archivos, incluidos los de las subcarpetas. Después usa Preparar seleccionados o Sacar seleccionados de preparación.
 Select all files in folder	Seleccionar todos los archivos de la carpeta
 Double-click a line of a diff (or right-click it) to open the file in your editor at that line; the <> button opens it at the first change. The editor is set in Settings.	Haz doble clic o clic derecho en una línea del diff para abrir el archivo en el editor en esa línea; el botón <> lo abre en el primer cambio. El editor se elige en Configuración.
-Write the summary and description and commit; amend the last commit; pick the identity you commit as.	Escribe el resumen y la descripción para hacer commit; modifica el último commit o elige la identidad que lo firma.
+Write the summary and description and commit; reuse earlier messages from History; amend the last commit; pick the identity you commit as. In a company repository Ramal chooses a permitted email; when the identity does not fit, or a push would send company-email commits to a remote that is not the company's, Ramal asks first.	Escribe el resumen y la descripción para hacer commit; reutiliza mensajes anteriores desde Historial; modifica el último commit o elige la identidad que lo firma. En un repositorio de empresa, Ramal elige un correo permitido; si la identidad no encaja, o un envío llevaría commits con correo de empresa a un remoto que no es de la empresa, Ramal pregunta antes.
 Double-click a commit's message in the right pane to edit it (any commit of the checked-out branch with no merges after it).	Haz doble clic en el mensaje de un commit del panel derecho para editarlo (si pertenece a la rama extraída y no tiene merges posteriores).
 Undo and redo commits, merges, rebases, resets, checkouts, branches, tags and stashes.	Deshaz y rehace commits, merges, rebases, resets, checkouts, ramas, etiquetas y stashes.
 Left pane: local branches with ahead / behind counts, remotes, worktrees, stashes, pull requests and tags.	Panel izquierdo: ramas locales con commits por delante o detrás, remotos, worktrees, stashes, Pull Requests y etiquetas.
@@ -1392,3 +1392,34 @@ Could not open path	No se pudo abrir la ruta
 Current worktree	Worktree actual
 Click to open this worktree in a tab	Haz clic para abrir este worktree en una pestaña
 In the branch timeline, each commit checked out in a worktree has a house badge beside it: filled for the worktree open in this tab, outlined for the others, named when there are at most four worktrees. Click an outlined badge to open that worktree in its own tab; hover for its name and path.	En la vista de ramas, cada commit con un worktree activo lleva una casita junto a él: rellena para el worktree abierto en esta pestaña y contorneada para los demás, con nombre si hay como máximo cuatro worktrees. Haz clic en una casita contorneada para abrir ese worktree en su propia pestaña; pasa el puntero para ver su nombre y su ruta.
+Confirm the commit identity	Confirmar la identidad del commit
+Git would commit as {name} <{email}>	Git firmaría como {name} <{email}>
+{company} email: {name} <{email}>	Correo de {company}: {name} <{email}>
+Add a personal identity	Añadir una identidad personal
+Keep Git's identity: {name} <{email}>	Mantener la identidad de Git: {name} <{email}>
+This company's repository has no permitted email saved for you. Choose a profile, or keep Git's identity.	El repositorio de esta empresa no tiene un correo permitido guardado para ti. Elige un perfil o mantén la identidad de Git.
+This company accepts several emails. Choose the one for this repository.	Esta empresa admite varios correos. Elige el de este repositorio.
+This repository sets its own email, and the company policy does not permit it.	Este repositorio tiene un correo propio, y la política de la empresa no lo permite.
+Git would commit with a company email in a repository that is not the company's. Choose your personal identity.	Git usaría un correo de empresa en un repositorio que no es de la empresa. Elige tu identidad personal.
+Enter a name and an email with an @ sign	Escribe un nombre y un correo con @
+Could not save the identity choice	No se pudo guardar la elección de identidad
+Commit identity needs a decision	La identidad del commit necesita una decisión
+as {name} <{email}> · company policy	como {name} <{email}> · política de empresa
+Email	Correo
+Confirm the push	Confirmar el envío
+{remote} is not a company repository, and these commits use a company email:	{remote} no es un repositorio de empresa, y estos commits usan un correo de empresa:
+and {count} more	y {count} más
+Push anyway	Enviar igualmente
+The destination remote	El remoto de destino
+{label}: {name} <{email}>	{label}: {name} <{email}>
+Merge {branch} into {current} with message…	Merge de {branch} en {current} con mensaje…
+Merge with message	Merge con mensaje
+Messages to add to the description	Mensajes para añadir a la descripción
+No earlier messages in this repository yet.	Todavía no hay mensajes anteriores en este repositorio.
+No messages written in Ramal in this repository yet.	Todavía no hay mensajes escritos en Ramal en este repositorio.
+From the branch	De la rama
+Ramal history	Historial de Ramal
+Added	Añadido
+Create a merge commit even if the branch can move forward	Crear un commit de merge aunque la rama pueda avanzar
+Without it Git moves the branch forward and creates no commit, so the message is not used.	Sin esta opción, Git avanza la rama sin crear commit y el mensaje no se usa.
+Background fetch runs only in the visible tab. Other tabs fetch when they take focus, if their last fetch is older than the interval. Opening a group fetches each of its repositories, staggered. Manual fetch is unchanged.	El fetch en segundo plano solo se ejecuta en la pestaña visible. Las demás pestañas hacen fetch al tomar el foco si su último fetch es más antiguo que el intervalo. Al abrir un grupo, cada repositorio hace fetch de forma escalonada. El fetch manual no cambia.
