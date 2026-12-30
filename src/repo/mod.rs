@@ -813,8 +813,6 @@ pub struct RepoTab {
     terminals: Vec<Terminal>,
     active_terminal: usize,
     terminal_open: bool,
-    git_log_open: bool,
-    git_log_level: crate::git::CommandLevel,
     terminal_error: Option<String>,
 
     watcher: Option<notify::RecommendedWatcher>,
@@ -1042,8 +1040,6 @@ impl RepoTab {
             terminals: Vec::new(),
             active_terminal: 0,
             terminal_open: false,
-            git_log_open: false,
-            git_log_level: crate::git::CommandLevel::Operations,
             terminal_error: None,
             watcher: None,
             fs_rx: None,
@@ -2681,7 +2677,7 @@ impl RepoTab {
         cwd: Option<PathBuf>,
         ctx: &egui::Context,
     ) {
-        self.git_log_open = false;
+        set_git_log_open(ctx, false);
         let shell = shell.unwrap_or_else(|| crate::terminal::default_shell(ctx));
         let cwd = cwd.unwrap_or_else(|| self.path.clone());
         match Terminal::spawn(&cwd, &shell, ctx) {
@@ -3534,8 +3530,8 @@ impl RepoTab {
             } => self.stash_push(&message, &paths, &snapshot, ctx),
             Action::OpenTab(path) => self.open_request = Some(path),
             Action::ToggleTerminal => {
-                if self.git_log_open {
-                    self.git_log_open = false;
+                if git_log_open(ctx) {
+                    set_git_log_open(ctx, false);
                     self.terminal_open = false;
                 }
                 self.terminal_open = !self.terminal_open;
@@ -4369,14 +4365,16 @@ impl RepoTab {
         .size_range(280.0..=900.0)
         .frame(side)
         .show(ui, |ui| self.detail_panel(ui, &mut acts));
-        if (self.terminal_open || self.git_log_open) && !detached {
+        let git_log = git_log_open(ui.ctx());
+        if (self.terminal_open || git_log) && !detached {
             egui::Panel::bottom("repo_terminal")
                 .resizable(true)
                 .default_size(260.0)
                 .size_range(90.0..=900.0)
-                .frame(egui::Frame::new().fill(t.card))
+                // The command log reads like an output console: the input colour (white in the light theme).
+                .frame(egui::Frame::new().fill(if git_log { t.field } else { t.card }))
                 .show(ui, |ui| {
-                    if self.git_log_open {
+                    if git_log {
                         self.git_log_panel(ui);
                     } else {
                         self.terminal_panel(ui, &mut acts);
@@ -4540,12 +4538,13 @@ impl RepoTab {
             }
             let terminal = icons::tool_button(ui, "square-terminal", "Terminal", true)
                 .on_hover_text(crate::i18n::tr("Terminal in the repository folder"));
-            if self.terminal_open && !self.git_log_open {
+            let git_log = git_log_open(ui.ctx());
+            if self.terminal_open && !git_log {
                 widgets::active_underline(ui, terminal.rect, t.accent);
             }
             if terminal.clicked() {
-                if self.git_log_open {
-                    self.git_log_open = false;
+                if git_log {
+                    set_git_log_open(ui.ctx(), false);
                     self.terminal_open = true;
                     if self.terminals.is_empty() {
                         self.start_terminal(None, None, ui.ctx());
@@ -4554,14 +4553,14 @@ impl RepoTab {
                     acts.push(Action::ToggleTerminal);
                 }
             }
-            let git_log = icons::tool_button(ui, "list", "Git log", true)
+            let git_log_button = icons::tool_button(ui, "list", "Git log", true)
                 .on_hover_text(crate::i18n::tr("Show Git commands"));
-            if self.git_log_open {
-                widgets::active_underline(ui, git_log.rect, t.accent);
+            if git_log {
+                widgets::active_underline(ui, git_log_button.rect, t.accent);
             }
-            if git_log.clicked() {
-                self.git_log_open = !self.git_log_open;
-                if self.git_log_open {
+            if git_log_button.clicked() {
+                set_git_log_open(ui.ctx(), !git_log);
+                if !git_log {
                     self.terminal_open = false;
                 }
             }
@@ -4746,27 +4745,32 @@ impl RepoTab {
                     crate::git::CommandLevel::Detailed => "All commands",
                 })
             };
+            let mut settings = Settings::get(ui.ctx());
+            let before = settings.git_log_level;
             egui::ComboBox::from_id_salt("git_log_level")
-                .selected_text(level_name(self.git_log_level))
+                .selected_text(level_name(settings.git_log_level))
                 .show_ui(ui, |ui| {
                     for level in [
                         crate::git::CommandLevel::Operations,
                         crate::git::CommandLevel::Queries,
                         crate::git::CommandLevel::Detailed,
                     ] {
-                        ui.selectable_value(&mut self.git_log_level, level, level_name(level));
+                        ui.selectable_value(&mut settings.git_log_level, level, level_name(level));
                     }
                 });
+            if settings.git_log_level != before {
+                settings.set(ui.ctx());
+            }
             if ui.button(crate::i18n::tr("Clear")).clicked() {
                 crate::git::clear_command_log();
             }
             if ui.button(crate::i18n::tr("Close")).clicked() {
-                self.git_log_open = false;
+                set_git_log_open(ui.ctx(), false);
             }
         });
         let commands: Vec<_> = crate::git::recent_commands()
             .into_iter()
-            .filter(|command| command.level <= self.git_log_level)
+            .filter(|command| command.level <= Settings::get(ui.ctx()).git_log_level)
             .collect();
         if commands.is_empty() {
             ui.colored_label(t.text_dim, crate::i18n::tr("No commands at this level."));
@@ -4949,6 +4953,20 @@ impl RepoTab {
 
 /// Compares branch (or commit) `base` with `target`; `since_fork`: only what `target` changed
 /// since they diverged.
+/// Whether the Git commands panel is open. It is one setting for the whole app, so it
+/// stays open across repository tabs and restarts until it is closed.
+fn git_log_open(ctx: &egui::Context) -> bool {
+    Settings::get(ctx).git_log_open
+}
+
+fn set_git_log_open(ctx: &egui::Context, open: bool) {
+    let mut settings = Settings::get(ctx);
+    if settings.git_log_open != open {
+        settings.git_log_open = open;
+        settings.set(ctx);
+    }
+}
+
 pub(crate) fn compare_action(base: &str, target: &str, since_fork: bool) -> Action {
     Action::Compare {
         base: base.to_owned(),

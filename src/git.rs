@@ -7,7 +7,18 @@ use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
 /// Recent Git invocations, kept in memory only. Never record the credential environment.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum CommandLevel {
     #[default]
     Operations,
