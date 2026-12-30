@@ -125,3 +125,67 @@ jobs:
           args=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then args+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes "${args[@]}"
+
+  publish-apt:
+    name: Publish signed APT repository
+    if: ${{ startsWith(github.ref, 'refs/tags/') && vars.APT_REPOSITORY != '' }}
+    runs-on: ubuntu-latest
+    needs: [linux]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - name: Checkout APT repository
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ vars.APT_REPOSITORY }}
+          token: ${{ secrets.APT_REPOSITORY_TOKEN }}
+          ref: main
+          path: apt-repo
+      - uses: actions/download-artifact@v7
+        with:
+          name: ramal-linux-deb
+          path: apt-deb
+      - name: Install repository tools
+        run: sudo apt-get update && sudo apt-get install -y apt-utils gnupg
+      - name: Select APT distribution
+        id: distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            echo "name=unstable" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=stable" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Update, sign, commit and push APT repository
+        shell: bash
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+          APT_GPG_PASSPHRASE: ${{ secrets.APT_GPG_PASSPHRASE }}
+          APT_GPG_FINGERPRINT: ${{ vars.APT_GPG_FINGERPRINT }}
+          DISTRIBUTION: ${{ steps.distribution.outputs.name }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          git -C apt-repo config user.name "github-actions[bot]"
+          git -C apt-repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Otra publicación puede haber empujado a la vez: si el push se rechaza,
+          # se vuelve a la rama remota, se regenera el índice y se reintenta.
+          for attempt in 1 2 3; do
+            bash packaging/debian/publish-apt.sh apt-repo apt-deb "$DISTRIBUTION"
+            git -C apt-repo add .nojekyll key.gpg pool dists
+            if git -C apt-repo diff --cached --quiet; then
+              echo "APT repository already up to date"
+              exit 0
+            fi
+            git -C apt-repo commit -m "Publish Ramal ${RELEASE_TAG} to ${DISTRIBUTION}"
+            if git -C apt-repo push origin HEAD:main; then
+              exit 0
+            fi
+            echo "Push rejected on attempt ${attempt}; retrying from origin/main" >&2
+            git -C apt-repo fetch origin main
+            git -C apt-repo reset --hard origin/main
+          done
+          echo "APT publication failed after 3 attempts" >&2
+          exit 1

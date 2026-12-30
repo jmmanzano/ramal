@@ -387,6 +387,10 @@ pub struct Settings {
     pub diff_whole_file: bool,
     /// A commit's files in a tree of their folders rather than a list of paths.
     pub files_as_tree: bool,
+    /// The Git commands panel is open in every repository tab until it is closed.
+    pub git_log_open: bool,
+    /// Which Git commands the panel lists.
+    pub git_log_level: crate::git::CommandLevel,
     /// Background fetch interval in minutes; 0 turns it off.
     pub auto_fetch_minutes: u32,
     /// Load avatars: GitHub / GitLab accounts on repositories hosted there, Gravatar otherwise.
@@ -447,6 +451,8 @@ impl Default for Settings {
             diff_split: false,
             diff_whole_file: false,
             files_as_tree: false,
+            git_log_open: false,
+            git_log_level: crate::git::CommandLevel::default(),
             auto_fetch_minutes: 10,
             avatars: true,
             editor: "code".to_owned(),

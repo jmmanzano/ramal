@@ -916,7 +916,7 @@ The Git log button shows recent commands issued by Ramal across repositories; cl
 Operations	Operaciones
 Operations and queries	Operaciones y consultas
 All commands	Todos los comandos
-The Git log button shows recent commands across repositories. Choose operations, queries or all commands; use Clear to empty the temporary history.	El botón Registro Git muestra los comandos recientes de todos los repositorios. Elige operaciones, consultas o todos los comandos; usa Limpiar para vaciar el historial temporal.
+The Git log button shows recent commands across repositories. Choose operations, queries or all commands; use Clear to empty the temporary history. The panel stays open across repositories and restarts until you close it.	El botón Registro Git muestra los comandos recientes de todos los repositorios. Elige operaciones, consultas o todos los comandos; usa Limpiar para vaciar el historial temporal. El panel se mantiene abierto entre repositorios y reinicios hasta que lo cierres.
 No commands at this level.	No hay comandos en este nivel.
 Pull requests use gh for GitHub, glab for GitLab and gt for Gitea. Install and sign in to the corresponding CLI. For a custom Gitea host, sign in with gt auth login so Ramal can identify it. gt requires Gitea 28 or later. The origin remote is used, or the first remote if origin is absent.	Las pull requests usan gh para GitHub, glab para GitLab y gt para Gitea. Instala la CLI correspondiente e inicia sesión. Para un servidor Gitea con dominio propio, inicia sesión con gt auth login para que Ramal pueda identificarlo. gt requiere Gitea 28 o posterior. Se usa el remoto origin o el primero si no existe origin.
 FORGE CLI SETUP	CONFIGURACIÓN DE CLI DE FORGES
